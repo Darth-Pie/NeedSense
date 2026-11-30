@@ -315,9 +315,10 @@ function TestRank:test_range_margin_boundary_is_inclusive()
     return d
   end
   local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, SPELL_CRIT = 1 } })
-  -- mage low = 100/m - 1 ; choose m so low = 25%. warlock high = 114/x - 1.
-  local m = 100 / 1.25
-  local function run(lockHigh)
+  -- mage low = 100/m - 1 ; m chosen so low = mageLow (25% by default).
+  -- warlock high = 114/x - 1.
+  local function run(lockHigh, mageLow)
+    local m = 100 / (1 + (mageLow or 25) / 100)
     local mage = F.player({ guid = "m", name = "Mage", equipped = { CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = m } }) } })
     local lock = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
       equipped = { CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 114 / (1 + lockHigh / 100) } }) } })
@@ -328,6 +329,12 @@ function TestRank:test_range_margin_boundary_is_inclusive()
   near(v.bySpec[2].gainHigh, 20)
   lu.assertEquals(v.outcome, "close")
   lu.assertEquals(run(19.5).outcome, "clear") -- 5.5 > 5
+  -- low 20.5 vs high 15.5: exactly the margin, computed as 5.0000000000000089;
+  -- the consensus gap (+28.9 vs +7.0) is wide, so only the range decides.
+  v = run(15.5, 20.5)
+  near(v.bySpec[1].gainPct, 107 / (100 / 1.205) * 100 - 100)
+  near(v.bySpec[2].gainPct, 105.6 / (114 / 1.155) * 100 - 100)
+  lu.assertEquals(v.outcome, "close")
 end
 
 function TestRank:test_single_source_spec_in_top_two_uses_old_rule()
@@ -532,4 +539,51 @@ function TestRank:test_gain_range_build_reading_uses_each_source_scores()
   lu.assertEquals(r.consensus.incomparable, "TWO_HANDER")
   lu.assertNil(r.low)
   lu.assertNil(r.high)
+end
+
+-- ===== R30 / R31 (fix round 1) =====
+
+local function paladin(guid, name, worn)
+  return F.player({ guid = guid, name = name, class = "PALADIN", lootSpec = "PALADIN_RETRIBUTION",
+    equipped = { HEAD = F.item({ slot = "HEAD", stats = worn }) } })
+end
+
+function TestRank:test_consensus_outside_range_still_needs_consensus_gap()
+  -- R30. Retribution's consensus is not its sources' mean (STR floor-raised).
+  -- Plate helm AGI 22.7. Top: worn STR 10 -> consensus 11.35/10 = +13.5%, but
+  -- the guides say 12.712/8 = +58.9% and 9.988/7 = +42.7%. Second: worn AGI
+  -- 22.7/1.10 -> +10% under every guide. The ranges are 32.7 points apart,
+  -- yet the consensus gap shown in chat is 3.5 points: a close call.
+  local item = F.item({ slot = "HEAD", armorType = "PLATE", stats = { AGI = 22.7 } })
+  local top = paladin("t", "Top", { STR = 10 })
+  local second = paladin("s", "Second", { AGI = 22.7 / 1.10 })
+  local v = NS.Rank.Evaluate(item, { top, second }, F.data)
+  lu.assertEquals(names(v.bySpec), { "Top", "Second" })
+  near(v.bySpec[1].gainPct, 13.5)
+  near(v.bySpec[1].gainLow, 0.44 * 22.7 / 7 * 100 - 100)
+  near(v.bySpec[1].gainHigh, 0.56 * 22.7 / 8 * 100 - 100)
+  near(v.bySpec[2].gainHigh, 10)
+  lu.assertEquals(v.margin, 5)
+  lu.assertEquals(v.outcome, "close")
+  -- control: a second at +5 leaves an 8.5-point consensus gap -> clear
+  local far = paladin("s", "Second", { AGI = 22.7 / 1.05 })
+  lu.assertEquals(NS.Rank.Evaluate(item, { top, far }, F.data).outcome, "clear")
+end
+
+function TestRank:test_range_dominance_covers_every_entry()
+  -- R31. Chest SD 100 + MP5 10. Mage +30 and warlock +20 under every guide;
+  -- the priest's guides dispute MP5: +19 by consensus, [+2, +36] by guide.
+  -- Under the guide that rates MP5 highly the priest (+36) beats the mage
+  -- (+30): not clear, although the second entry is 10 points behind.
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, MP5 = 10 } })
+  local priestNew = 0.2 * 100 + F.data.Specs.PRIEST_HOLY.weights.MP5 * 10
+  local priest = F.player({ guid = "p", name = "Pri", class = "PRIEST", lootSpec = "PRIEST_HOLY",
+    equipped = { CHEST = old("CHEST", "HEALING", 0.5, priestNew, 19) } })
+  local v = NS.Rank.Evaluate(item, { mageAt(30), lockAt(20), priest }, F.data)
+  lu.assertEquals(names(v.bySpec), { "Mage", "Lock", "Pri" })
+  near(v.bySpec[3].gainLow, 2)
+  near(v.bySpec[3].gainHigh, 36)
+  lu.assertEquals(v.outcome, "close")
+  -- control: without the priest the mage wins under every guide
+  lu.assertEquals(NS.Rank.Evaluate(item, { mageAt(30), lockAt(20) }, F.data).outcome, "clear")
 end

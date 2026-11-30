@@ -65,6 +65,9 @@ local Classes = {
   DRUID = { name = "Druid", armor = { CLOTH = 1, LEATHER = 1 },
     weapons = set({ "STAFF", "MACE_1H", "MACE_2H", "DAGGER" }),
     dualWield = false, shield = false, conversions = {} },
+  PALADIN = { name = "Paladin", armor = { CLOTH = 1, LEATHER = 1, MAIL = 1, PLATE = 40 },
+    weapons = set({ "MACE_1H", "MACE_2H", "SWORD_1H", "SWORD_2H", "AXE_1H", "AXE_2H", "POLEARM" }),
+    dualWield = false, shield = true, conversions = {} },
   ROGUE = { name = "Rogue", armor = { CLOTH = 1, LEATHER = 1 },
     weapons = set({ "DAGGER", "SWORD_1H", "MACE_1H", "BOW", "THROWN" }),
     dualWield = true, shield = false, conversions = {} },
@@ -80,20 +83,11 @@ end
 local SOURCE_NAMES = { "Guide A", "Guide B", "Guide C" }
 local DISPUTE_SPREAD = 0.2
 
--- Every fixture spec has `nSources` (2 or 3) sources (design 5.5). They agree
--- on every stat except one secondary `disputed` stat: Guide A rates it
--- DISPUTE_SPREAD above the consensus score, Guide B the same amount below,
--- and Guide C (when present) matches the consensus. So the consensus is their
--- average, items without the disputed stat get the same gain under every
--- source, and items carrying it show a gain range.
+-- A spec with explicit per-source score tables (`sourceScores`).
 local Specs = {}
-local function spec(id, class, name, short, role, tree, aliases, scores, disputed, nSources)
+local function specWithSources(id, class, name, short, role, tree, aliases, scores, sourceScores)
   local sourceWeights, names = {}, {}
-  for i = 1, nSources do
-    local s = {}
-    for stat, score in pairs(scores) do s[stat] = score end
-    if i == 1 then s[disputed] = scores[disputed] + DISPUTE_SPREAD end
-    if i == 2 then s[disputed] = scores[disputed] - DISPUTE_SPREAD end
+  for i, s in ipairs(sourceScores) do
     names[i] = SOURCE_NAMES[i]
     sourceWeights[i] = { name = SOURCE_NAMES[i], weights = weightsOf(s) }
   end
@@ -102,6 +96,24 @@ local function spec(id, class, name, short, role, tree, aliases, scores, dispute
     aliases = aliases, scores = scores, weights = weightsOf(scores), caps = {},
     agreement = "high", sources = names, standins = 0, sourceWeights = sourceWeights,
   }
+end
+
+-- Most fixture specs have `nSources` (2 or 3) sources (design 5.5). They agree
+-- on every stat except one secondary `disputed` stat: Guide A rates it
+-- DISPUTE_SPREAD above the consensus score, Guide B the same amount below,
+-- and Guide C (when present) matches the consensus. So the consensus is their
+-- average, items without the disputed stat get the same gain under every
+-- source, and items carrying it show a gain range.
+local function spec(id, class, name, short, role, tree, aliases, scores, disputed, nSources)
+  local sourceScores = {}
+  for i = 1, nSources do
+    local s = {}
+    for stat, score in pairs(scores) do s[stat] = score end
+    if i == 1 then s[disputed] = scores[disputed] + DISPUTE_SPREAD end
+    if i == 2 then s[disputed] = scores[disputed] - DISPUTE_SPREAD end
+    sourceScores[i] = s
+  end
+  specWithSources(id, class, name, short, role, tree, aliases, scores, sourceScores)
 end
 
 spec("MAGE_FROST", "MAGE", "Frost", "Frost", "DPS", 3, { "frost" },
@@ -122,6 +134,15 @@ spec("DRUID_FERAL_DPS", "DRUID", "Feral (Cat)", "Cat", "DPS", 2, { "cat", "feral
   { AGI = 0.6, STR = 0.6, AP = 0.5, CRIT = 0.5, HIT = 0.5 }, "HIT", 2)
 spec("ROGUE_COMBAT", "ROGUE", "Combat", "Combat", "DPS", 2, { "combat" },
   { AGI = 0.6, STR = 0.4, AP = 0.5, CRIT = 0.5, HIT = 0.5, WEAPON_DPS = 0.8 }, "HIT", 3)
+
+-- R30: a consensus that is NOT the sources' mean, like the generator's
+-- game-math floor (applied after averaging). The sources' mean is STR 0.75,
+-- AGI 0.5; the floor raises STR to 1.0. The consensus STR:AGI ratio (2) lies
+-- outside both sources' (1.43 and 1.59), so for an STR-vs-AGI swap the
+-- consensus gain falls OUTSIDE [gainLow, gainHigh].
+specWithSources("PALADIN_RETRIBUTION", "PALADIN", "Retribution", "Ret", "DPS", 3, { "ret", "retribution" },
+  { STR = 1.0, AGI = 0.5, CRIT = 0.5, HIT = 0.5 },
+  { { STR = 0.8, AGI = 0.56, CRIT = 0.5, HIT = 0.5 }, { STR = 0.7, AGI = 0.44, CRIT = 0.5, HIT = 0.5 } })
 
 F.data = { Stats = Stats, Classes = Classes, Specs = Specs }
 

@@ -921,6 +921,13 @@ function TestReputation:test_rule1_gap_uses_range_bounds_and_base_margin()
     lu.assertEquals(v.bySpec[1].player.guid, "u")
     lu.assertEquals(v.margin, 15)
     lu.assertNotNil(R().EvaluateBiggerUpgrade(roller, true, v, d, CTX))
+    -- R30: the consensus check uses the base margin too. SD chest, roller +2,
+    -- warlock +16 under every guide: gap 14, between the base 10 and the
+    -- verdict's 15 -> offense.
+    local r2 = mage(2)
+    v = eval(chest(), { r2, lock(16), u }, d)
+    lu.assertEquals(v.margin, 15)
+    lu.assertNotNil(R().EvaluateBiggerUpgrade(r2, true, v, d, CTX))
   end)
 end
 
@@ -1106,4 +1113,112 @@ function TestReputation:test_greed_source_build_reading_blocks()
   lu.assertNil(o)
   -- control: both sources rate SD alike -> +2.94% at most -> offense
   lu.assertNotNil((greed(roller, { roller, n }, item, data(false))))
+end
+
+-- ===== R30 (fix round 1): the consensus can fall outside [gainLow, gainHigh] =====
+
+-- Retribution (fixture): consensus STR 1.0 / AGI 0.5, guides 0.8 / 0.56 and
+-- 0.7 / 0.44. An STR-vs-AGI swap puts the consensus gain outside the range.
+local function paladin(guid, name, slot, worn)
+  return F.player({ guid = guid, name = name, class = "PALADIN", lootSpec = "PALADIN_RETRIBUTION",
+    equipped = { [slot] = F.item({ slot = slot, stats = worn }) } })
+end
+
+local function plateHelm(stats) return F.item({ slot = "HEAD", armorType = "PLATE", stats = stats,
+  name = "Helm", link = "[Helm]" }) end
+
+function TestReputation:test_rule1_consensus_real_roller_blocks_although_every_source_is_small()
+  -- Case A. Plate helm STR 10.7; the roller wears AGI 20: consensus
+  -- 10.7/10 = +7.0% (a listed real upgrade), guides -23.6% and -14.9%.
+  -- The other wears STR 4: +167.5% under every guide.
+  local item = plateHelm({ STR = 10.7 })
+  local roller = paladin("r", "Roller", "HEAD", { AGI = 20 })
+  local other = paladin("o", "Other", "HEAD", { STR = 4 })
+  local v = eval(item, { roller, other })
+  lu.assertEquals(v.bySpec[2].player.guid, "r")
+  near(v.bySpec[2].gainPct, 7)
+  near(v.bySpec[2].gainHigh, 0.7 * 10.7 / (0.44 * 20) * 100 - 100)
+  lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, v, F.data, CTX))
+end
+
+function TestReputation:test_rule1_consensus_best_below_big_blocks_although_every_source_is_big()
+  -- Case B. Plate helm AGI 22.7; the roller wears the same (0%). The other
+  -- wears STR 10: consensus 11.35/10 = +13.5% (< 15), guides +58.9% / +42.7%.
+  local item = plateHelm({ AGI = 22.7 })
+  local roller = paladin("r", "Roller", "HEAD", { AGI = 22.7 })
+  local other = paladin("o", "Other", "HEAD", { STR = 10 })
+  local v = eval(item, { roller, other })
+  near(v.bySpec[1].gainPct, 13.5)
+  near(v.bySpec[1].gainLow, 0.44 * 22.7 / 7 * 100 - 100)
+  lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, v, F.data, CTX))
+  -- control: the other wears STR 9 -> consensus +26.1% -> offense
+  local o = R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, paladin("o", "Other", "HEAD", { STR = 9 }) }),
+    F.data, CTX)
+  lu.assertNotNil(o)
+  near(o.best.gainPct, 11.35 / 9 * 100 - 100)
+end
+
+function TestReputation:test_rule1_consensus_gap_is_required_too()
+  -- Margin raised to 20. Plate helm AGI 23.2; roller 0%. The other wears
+  -- STR 10: consensus +16% (gap 16 <= 20), guides +62.4% / +45.8% (gap > 20).
+  local item = plateHelm({ AGI = 23.2 })
+  local roller = paladin("r", "Roller", "HEAD", { AGI = 23.2 })
+  local other = paladin("o", "Other", "HEAD", { STR = 10 })
+  withDefaults({ closeMarginPts = 20 }, function()
+    local v = eval(item, { roller, other })
+    near(v.bySpec[1].gainPct, 16)
+    lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, v, F.data, CTX))
+  end)
+  withDefaults({ closeMarginPts = 15 }, function()
+    lu.assertNotNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, other }), F.data, CTX))
+  end)
+end
+
+function TestReputation:test_rule1_fallback_mixed_uses_best_consensus()
+  -- The roller's spec has one source, the best other's has two: the fallback
+  -- (today's rule) judges the best other by his consensus gain. Cloak AGI
+  -- 22.7: mage roller -100%; paladin consensus +13.5% (< 15) although his
+  -- guides say +42.7% and more.
+  local d = F.singleSource(F.clone(F.data), "MAGE_FROST")
+  local item = F.item({ slot = "BACK", stats = { AGI = 22.7 }, name = "Cloak", link = "[Cloak]" })
+  local roller = F.player({ guid = "m", name = "Roller", equipped = { BACK = F.item({ slot = "BACK", stats = { SPELL_DAMAGE = 10 } }) } })
+  local v = eval(item, { roller, paladin("o", "Other", "BACK", { STR = 10 }) }, d)
+  near(v.bySpec[1].gainLow, 0.44 * 22.7 / 7 * 100 - 100)
+  lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, v, d, CTX))
+  -- control: consensus +26.1% -> the fallback records
+  v = eval(item, { roller, paladin("o", "Other", "BACK", { STR = 9 }) }, d)
+  lu.assertNotNil(R().EvaluateBiggerUpgrade(roller, true, v, d, CTX))
+end
+
+function TestReputation:test_greed_consensus_real_upgrade_blocks_for_ranged_spec()
+  -- Rule 3 on a 2-source spec: the consensus +7.0% blocks although every
+  -- guide says the item is no upgrade (case A numbers). The verdict lists are
+  -- hidden so only scanSpecs decides; first for the roller, then for another.
+  local item = plateHelm({ STR = 10.7 })
+  local roller = paladin("r", "Roller", "HEAD", { AGI = 20 })
+  lu.assertNil((greed(roller, { roller }, item, nil, true, emptyLists)))
+  local calm = paladin("r", "Roller", "HEAD", { STR = 10.7 }) -- 0% everywhere
+  lu.assertNotNil((greed(calm, { calm }, item, nil, true, emptyLists)))
+  local cloak = F.item({ slot = "BACK", stats = { STR = 10.7 }, name = "Cloak", link = "[Cloak]" })
+  local m = F.player({ guid = "m", name = "Roller", equipped = { BACK = F.item({ slot = "BACK", stats = { SPELL_DAMAGE = 10 } }) } })
+  local other = paladin("o", "Other", "BACK", { AGI = 20 })
+  lu.assertNil((greed(m, { m, other }, cloak, nil, true, emptyLists)))
+  lu.assertNotNil((greed(m, { m, paladin("o", "Other", "BACK", { STR = 10.7 }) }, cloak, nil, true, emptyLists)))
+end
+
+function TestReputation:test_rule1_fallback_roller_judged_by_consensus()
+  -- Retribution left with one source (Guide A) -> the fallback. Case A: the
+  -- roller's consensus is +7.0% (a real upgrade) although that guide says
+  -- -23.6%: today's rule judges the consensus -> nil.
+  local d = F.clone(F.data)
+  d.Specs.PALADIN_RETRIBUTION.sourceWeights = { d.Specs.PALADIN_RETRIBUTION.sourceWeights[1] }
+  local item = plateHelm({ STR = 10.7 })
+  local other = paladin("o", "Other", "HEAD", { STR = 4 })
+  local roller = paladin("r", "Roller", "HEAD", { AGI = 20 })
+  local v = eval(item, { roller, other }, d)
+  near(v.bySpec[2].gainHigh, 0.8 * 10.7 / (0.56 * 20) * 100 - 100)
+  lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, v, d, CTX))
+  -- control: worn AGI 30 -> consensus -28.7% -> offense
+  roller = paladin("r", "Roller", "HEAD", { AGI = 30 })
+  lu.assertNotNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, other }, d), d, CTX))
 end

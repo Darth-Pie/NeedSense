@@ -140,20 +140,24 @@ local function perItem(top, data)
   return #top == 1 or Rank.UsesSources(top[2].specId, data)
 end
 
-local function isClose(a, b, usesRanges, margin)
+-- The consensus close call: two empty slots, or a gap within the margin.
+local function consensusClose(a, b, margin)
   local D = ns.Defaults
-  if usesRanges then
-    -- Two empty slots (by consensus) stay a close call.
-    if a.emptySlot and b.emptySlot then return true end
-    -- Clear only if the winner still wins by the base margin under every
-    -- combination of sources. A source reading an empty slot is math.huge:
-    -- huge minus a number beats any margin (every guide sees the top fill an
-    -- empty slot), while huge minus huge is NaN, which never compares
-    -- greater, so an empty slot under some guide for the second is close.
-    return not (a.gainLow - b.gainHigh > D.closeMarginPts + D.tolerance)
-  end
   return (a.emptySlot and b.emptySlot)
     or (not a.emptySlot and not b.emptySlot and a.gainPct - b.gainPct <= margin + D.tolerance)
+end
+
+-- R31: under every combination of sources the top entry beats EVERY other
+-- listed entry by more than the base margin. A source reading an empty slot
+-- is math.huge: huge minus a number beats any margin, while huge minus huge
+-- is NaN, which never compares greater (not dominated).
+local function rangesDominate(list)
+  local D = ns.Defaults
+  local top = list[1]
+  for i = 2, #list do
+    if not (top.gainLow - list[i].gainHigh > D.closeMarginPts + D.tolerance) then return false end
+  end
+  return true
 end
 
 function Rank.Evaluate(item, players, data)
@@ -201,7 +205,11 @@ function Rank.Evaluate(item, players, data)
     verdict.outcome = "none"
   elseif #verdict.byBuild > 0 and verdict.byBuild[1].player.guid ~= top[1].player.guid then
     verdict.outcome = "split"
-  elseif #top >= 2 and isClose(top[1], top[2], usesRanges, verdict.margin) then
+  elseif #top >= 2 and (consensusClose(top[1], top[2], verdict.margin)
+      or (usesRanges and not rangesDominate(top))) then
+    -- R30: on the per-item path (margin = closeMarginPts) a clear win needs
+    -- the consensus gap AND the range dominance; the consensus can fall
+    -- outside [gainLow, gainHigh] (game-math floor, build boost).
     verdict.outcome = "close"
   else
     verdict.outcome = "clear"

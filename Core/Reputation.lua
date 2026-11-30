@@ -34,14 +34,26 @@ local function agreementOk(data, specId)
   return a ~= nil and a ~= "low" and ns.Defaults.agreementMultiplier[a] ~= nil
 end
 
+-- Rule 1's three conditions on one set of numbers: (A) the roller's gain is
+-- below rollerMaxPct; (B) the best other's gain reaches bigUpgradePct, or he
+-- fills an empty slot; (C) the gap exceeds `margin`. Tolerance favours the
+-- roller on A and C.
+local function rule1Holds(rollerGain, bestGain, bestEmpty, margin)
+  local D = ns.Defaults
+  if not (rollerGain < D.rollerMaxPct - D.tolerance) then return false end
+  if bestEmpty then return true end
+  if not (bestGain ~= nil and bestGain >= D.bigUpgradePct - D.tolerance) then return false end
+  return bestGain - rollerGain > margin + D.tolerance
+end
+
 -- One reading (build nil: by spec; else by build). Returns
 -- { gain = consensus gain result, best = entry } or nil.
 -- Design 5.5: when the roller's and the best other's specs both have enough
--- sources, the checks use the gain ranges (the roller's highest gain, the best
--- other's lowest) and the base margin. The best other's empty slot only counts
--- through gainLow (R29): it must hold under every source. Otherwise today's
--- rule: consensus gains (an empty slot beats any number), the agreement margin
--- of the top two, and no offense on low agreement.
+-- sources, rule 1 must hold on the consensus gains (R30: the consensus can
+-- fall outside the range) AND on the ranges (the roller's highest gain, the
+-- best other's lowest; his empty slot counts only through gainLow, R29), both
+-- with the base margin. Otherwise today's rule: consensus gains, the agreement
+-- margin of the top two, and no offense on low agreement.
 local function reading(roller, item, verdict, data, build, list, tier2)
   local D = ns.Defaults
   local r = ns.Rank.GainRange(roller, item, roller.lootSpec, build, data)
@@ -50,29 +62,22 @@ local function reading(roller, item, verdict, data, build, list, tier2)
   if g.incomparable then return nil end
   local best = firstOther(list, roller.guid)
   if not best then return nil end
-  local ranged = ns.Rank.UsesSources(roller.lootSpec, data) and ns.Rank.UsesSources(best.specId, data)
   -- R16: a tier-2 roller counts as 0 only against a tier-1 best other.
-  local rollerGain
+  local rollerGain, rollerHigh
   if tier2 and best.tier == 1 then
-    rollerGain = 0
+    rollerGain, rollerHigh = 0, 0
   elseif g.emptySlot or g.gainPct == nil then
     return nil
-  elseif ranged then
-    rollerGain = r.high
   else
-    rollerGain = g.gainPct
+    rollerGain, rollerHigh = g.gainPct, r.high
   end
-  local bestGain, margin
-  if ranged then
-    bestGain, margin = best.gainLow, D.closeMarginPts
+  if ns.Rank.UsesSources(roller.lootSpec, data) and ns.Rank.UsesSources(best.specId, data) then
+    if not rule1Holds(rollerGain, best.gainPct, best.emptySlot, D.closeMarginPts) then return nil end
+    if not rule1Holds(rollerHigh, best.gainLow, false, D.closeMarginPts) then return nil end
   else
     if not (agreementOk(data, roller.lootSpec) and agreementOk(data, best.specId)) then return nil end
-    bestGain, margin = best.gainPct, ns.Rank.ConsensusMargin(verdict.bySpec, data)
-  end
-  if not (rollerGain < D.rollerMaxPct - D.tolerance) then return nil end
-  if ranged or not best.emptySlot then
-    if not (bestGain ~= nil and bestGain >= D.bigUpgradePct - D.tolerance) then return nil end
-    if not (bestGain - rollerGain > margin + D.tolerance) then return nil end
+    local margin = ns.Rank.ConsensusMargin(verdict.bySpec, data)
+    if not rule1Holds(rollerGain, best.gainPct, best.emptySlot, margin) then return nil end
   end
   return { gain = g, best = best }
 end
@@ -115,8 +120,9 @@ end
 -- blocked = true when any reading shows a real upgrade (empty slot and
 -- zero-current count) or, for a spec with fewer than minSources sources, a
 -- shaky positive gain. For a spec with enough sources (design 5.5) a reading
--- also blocks when ANY source rates the item a real upgrade or an empty slot
--- (gainHigh), and agreement is not consulted. An incomparable reading of
+-- blocks when the consensus OR ANY source rates the item a real upgrade or an
+-- empty slot (R30: the consensus can fall outside the range), and agreement
+-- is not consulted. An incomparable reading of
 -- ANOTHER player blocks too (R28); the roller's own incomparable readings are
 -- skipped. bestGain/comparable describe the roller's spec readings.
 local function scanSpecs(player, item, data, isRoller)
