@@ -17,7 +17,7 @@ Findings from the live Forever client, one section per design section 8 row. Eve
    1. `/nsprobe api`.
    2. Group up and run a dungeon with `/nsprobe autopost on`. Roll on at least one BoP item.
    3. `/nsprobe inspect` on a level-40+ player, once in range and once out of range.
-   4. `/nsprobe item <link>` on items carrying Expertise, spell damage and weapon DPS.
+   4. `/nsprobe item <link>` on items carrying spell damage and weapon DPS.
    5. `/nsprobe stats` before and after equipping a known Agility item and a known Intellect item.
    6. `/nsprobe guid` on two players.
    7. `/reload` to flush the saved variables.
@@ -65,7 +65,7 @@ Findings from the live Forever client, one section per design section 8 row. Eve
 
 ## #5
 
-**Question.** Item-stat API coverage vs. tooltip text for Forever stats (Expertise, spell damage variants, weapon DPS)
+**Question.** Item-stat API coverage vs. tooltip text for Forever stats (spell damage variants, weapon DPS). Expertise dropped: the owner reports Forever has no Expertise stat (2026-11-30).
 
 **Fallback if it fails.** Tooltip parsing only
 

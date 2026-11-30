@@ -13,10 +13,10 @@ name = "Method"
 url = "https://www.method.gg/wow-forever/class-guides/protection-paladin/bis-gear-and-stats"
 read_on = "2026-11-30"
 kind = "rank"
-order = [["DEFENSE"], ["STA"], ["HIT"], ["EXPERTISE"], ["SPELL_DAMAGE"], ["BLOCK"], ["CRIT"], ["BLOCK_VALUE"]]
+order = [["DEFENSE"], ["STA"], ["HIT"], ["SPELL_DAMAGE"], ["BLOCK"], ["CRIT"], ["BLOCK_VALUE"]]
 caps = { HIT = 8, DEFENSE = 440 }
 standin = false
-note = "Line: 'Defense > Stamina > Hit > Expertise > Spell Power > Block Chance > Crit Chance > Block'. Numbered list: 1 Critical Strike Immunity through 440 Defense Skill; 2 Stamina; 3 Hit Chance of 8% (Melee Hit Cap); 4 Expertise (Dodge/Parry Chance Reduction); 5 Spell Power; 6 Shield Block Chance; 7 Critical Strike Chance; 8 Shield Block Value. Line's final 'Block' read as BLOCK_VALUE per the numbered list (page does not reconcile). Defense 440 is skill points. Expertise has no numeric cap. Page calls this 'An early assumption' to be verified and updated."
+note = "Line: 'Defense > Stamina > Hit > Expertise > Spell Power > Block Chance > Crit Chance > Block'. Numbered list: 1 Critical Strike Immunity through 440 Defense Skill; 2 Stamina; 3 Hit Chance of 8% (Melee Hit Cap); 4 Expertise (Dodge/Parry Chance Reduction); 5 Spell Power; 6 Shield Block Chance; 7 Critical Strike Chance; 8 Shield Block Value. Line's final 'Block' read as BLOCK_VALUE per the numbered list (page does not reconcile). Defense 440 is skill points. Expertise has no numeric cap. Page calls this 'An early assumption' to be verified and updated. Owner (2026-11-30): WoW Forever has no Expertise stat, so EXPERTISE is left out of order."
 
 [[source]]
 name = "RankedBoost"

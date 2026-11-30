@@ -3,10 +3,10 @@ name = "Warcraft Tavern"
 url = "https://www.warcrafttavern.com/forever/guides/enhancement-shaman/"
 read_on = "2026-11-30"
 kind = "rank"
-order = [["WEAPON_DPS", "HIT", "EXPERTISE", "STR", "CRIT", "INT", "SPELL_DAMAGE", "SPI"]]
+order = [["WEAPON_DPS", "HIT", "STR", "CRIT", "INT", "SPELL_DAMAGE", "SPI"]]
 caps = {}
 standin = false
-note = "R24: page claims no order, so transcribed as ONE tie tier. Page says stats 'are going to be a bit in flux as Blizzard balances things'. Subsections listed (not ranked): Weapon Damage; Hit/Expertise; Strength; Critical Strike; Intellect; Spell Damage; Spirit. Incidental remarks: Intellect 'high up on the Enhancement priority list', Spirit 'not exactly the highest priority', Weapon Damage 'main point of scaling'. 'Weapon Damage' mapped to WEAPON_DPS; 'Hit/Expertise' to HIT + EXPERTISE. No caps."
+note = "R24: page claims no order, so transcribed as ONE tie tier. Page says stats 'are going to be a bit in flux as Blizzard balances things'. Subsections listed (not ranked): Weapon Damage; Hit/Expertise; Strength; Critical Strike; Intellect; Spell Damage; Spirit. Incidental remarks: Intellect 'high up on the Enhancement priority list', Spirit 'not exactly the highest priority', Weapon Damage 'main point of scaling'. 'Weapon Damage' mapped to WEAPON_DPS; 'Hit/Expertise' to HIT only: owner (2026-11-30) says WoW Forever has no Expertise stat. No caps."
 
 [[source]]
 name = "Method"

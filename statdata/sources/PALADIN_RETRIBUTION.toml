@@ -13,10 +13,10 @@ name = "Method"
 url = "https://www.method.gg/wow-forever/class-guides/retribution-paladin/bis-gear-and-stats"
 read_on = "2026-11-30"
 kind = "rank"
-order = [["HIT"], ["EXPERTISE"], ["SPELL_DAMAGE"], ["STR", "AP"], ["INT"], ["CRIT"]]
-caps = { HIT = 8, EXPERTISE = 6.5 }
+order = [["HIT"], ["SPELL_DAMAGE"], ["STR", "AP"], ["INT"], ["CRIT"]]
+caps = { HIT = 8 }
 standin = false
-note = "Line: 'Hit > Expertise > Spell Power > Strength/Attack Power > Intellect > Crit Chance'; numbered: Melee Hit Cap (8%); Soft Expertise Cap (6.5%); Spell Power; Strength/Attack Power; Intellect; Critical Strike Chance. 'Strength/Attack Power' treated as one tied tier. Caps in percent, no conversion. 'An early assumption'; work in progress."
+note = "Line: 'Hit > Expertise > Spell Power > Strength/Attack Power > Intellect > Crit Chance'; numbered: Melee Hit Cap (8%); Soft Expertise Cap (6.5%); Spell Power; Strength/Attack Power; Intellect; Critical Strike Chance. 'Strength/Attack Power' treated as one tied tier. Caps in percent, no conversion. 'An early assumption'; work in progress. Owner (2026-11-30): WoW Forever has no Expertise stat, so EXPERTISE is left out of order and caps."
 
 [[source]]
 name = "RankedBoost"

@@ -13,10 +13,10 @@ name = "Method"
 url = "https://www.method.gg/wow-forever/class-guides/assassination-rogue/bis-gear-and-stats"
 read_on = "2026-11-30"
 kind = "rank"
-order = [["WEAPON_DPS", "HIT", "EXPERTISE", "AGI", "CRIT", "STR", "STA"]]
+order = [["WEAPON_DPS", "HIT", "AGI", "CRIT", "STR", "STA"]]
 caps = {}
 standin = false
-note = "R24: section 'Stat Priorities' is a table of stats with descriptions and states no order or ranking, so transcribed as ONE tie tier. Table lists: Weapon Damage; Hit and Expertise; Agility; Critical Strike; Strength; Stamina. Page comments that Strength is 'slightly worse than Agility, but still good' and Weapon Damage is 'by far the biggest outright increase' (not transcribed as a ranking). 'Weapon Damage' mapped to WEAPON_DPS; 'Hit and Expertise' mapped to HIT and EXPERTISE. No caps."
+note = "R24: section 'Stat Priorities' is a table of stats with descriptions and states no order or ranking, so transcribed as ONE tie tier. Table lists: Weapon Damage; Hit and Expertise; Agility; Critical Strike; Strength; Stamina. Page comments that Strength is 'slightly worse than Agility, but still good' and Weapon Damage is 'by far the biggest outright increase' (not transcribed as a ranking). 'Weapon Damage' mapped to WEAPON_DPS; 'Hit and Expertise' mapped to HIT only: owner (2026-11-30) says WoW Forever has no Expertise stat. No caps."
 
 [[source]]
 name = "RankedBoost"

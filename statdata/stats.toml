@@ -1,11 +1,13 @@
 # NeedSense stat table for WoW Forever (level 60, 1.60.1).
 #
-# UNITS. Hit, crit, spell hit/crit, expertise, dodge, parry, block and haste are PERCENT:
+# UNITS. Hit, crit, spell hit/crit, dodge, parry, block and haste are PERCENT:
 # one point = 1% (owner-confirmed: Forever items show them as percentages, like vanilla's
 # "Improves your chance to hit by 1%"). An earlier guess of rating points was overruled.
 #   Evidence for percent: Warcraft Tavern says secondary stats are "generally provided as
 #   percentages on equipment" (https://www.warcrafttavern.com/forever/guides/stats/); Icy Veins
-#   quotes caps in percent (Ret Paladin: hit 8%, expertise 6.5%).
+#   quotes caps in percent (Ret Paladin: hit 8%).
+# NO EXPERTISE. Guides list an Expertise stat for Forever, but the owner reports (2026-11-30)
+# that WoW Forever has none, so there is no EXPERTISE key and sources leave it out.
 #   RankedBoost's item DB shows flat numbers and its stats page speaks of rating per 1%
 #   (https://rankedboost.com/world-of-warcraft/forever/stats/); that reading is not used.
 # Method.gg says Hit and Crit "now apply to Melee, Ranged and Spell instead of being
@@ -122,15 +124,6 @@ estimate = true
 # ESTIMATE: budget set equal to 1% crit (14).
 [stats.SPELL_HIT]
 name = "Spell Hit (%)"
-budget = 14
-budget_source = "estimated: 1% of this stat is assumed to cost the same as 1% crit (14), vanilla itemization tier; no source states it"
-estimate = true
-
-# Unit: percent, 1 point = 1% (Icy Veins quotes expertise caps in percent, e.g. 6.5%;
-# owner says Forever shows combat stats as percentages). Replaces weapon skill (Method.gg).
-# ESTIMATE: budget set equal to 1% crit (14); no source states it.
-[stats.EXPERTISE]
-name = "Expertise (%)"
 budget = 14
 budget_source = "estimated: 1% of this stat is assumed to cost the same as 1% crit (14), vanilla itemization tier; no source states it"
 estimate = true
@@ -278,7 +271,8 @@ budget_source = "estimated: 1% of this stat is assumed to cost the same as 1% cr
 estimate = true
 
 # Unit: skill points. WEAPON-TYPE SPECIFIC in vanilla ('+X Swords skill'), so one key stands
-# for all types. Method.gg: weapon skill items 'severely nerfed' and replaced by Expertise:
+# for all types. Method.gg: weapon skill items 'severely nerfed' and replaced by Expertise
+# (the owner reports Forever has no Expertise stat, see UNITS above):
 # https://www.method.gg/wow-classic/itemization-updates-in-world-of-warcraft-forever-
 # expertise-spell-damage-more
 # ESTIMATE: no source gives a budget; placeholder 1 skill point.

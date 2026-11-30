@@ -13,10 +13,10 @@ name = "Method"
 url = "https://www.method.gg/wow-forever/class-guides/protection-warrior/bis-gear-and-stats"
 read_on = "2026-11-30"
 kind = "rank"
-order = [["STA"], ["EXPERTISE"], ["HIT"], ["DEFENSE"], ["ARMOR"], ["CRIT"], ["AGI"], ["STR"], ["PARRY"], ["DODGE"]]
-caps = { EXPERTISE = 6.5, HIT = 8, DEFENSE = 440 }
+order = [["STA"], ["HIT"], ["DEFENSE"], ["ARMOR"], ["CRIT"], ["AGI"], ["STR"], ["PARRY"], ["DODGE"]]
+caps = { HIT = 8, DEFENSE = 440 }
 standin = false
-note = "'Balanced Stat Weights' numbered: 1 Stamina; 2 Reduced Chance to be Dodged/Parried (Expertise) until Soft Cap (6.5%); 3 Hit until Hard Cap (8%); 4 Defense until Soft Cap (440); 5 Armor; 6 Crit %; 7 Agility; 8 Strength; 9 Expertise After Soft Cap; 10 Defense After Soft Cap; 11 Parry %; 12 Dodge %. Expertise and Defense each appear twice; the loader forbids duplicates so each sits at its first position and items 9 and 10 are omitted from order. Caps: expertise 6.5 and hit 8 in percent, defense 440 in skill points (stats.toml unit). Page: 'Protection Warrior ... doesn't have a single fixed stat priority'; harder content weights defense higher."
+note = "'Balanced Stat Weights' numbered: 1 Stamina; 2 Reduced Chance to be Dodged/Parried (Expertise) until Soft Cap (6.5%); 3 Hit until Hard Cap (8%); 4 Defense until Soft Cap (440); 5 Armor; 6 Crit %; 7 Agility; 8 Strength; 9 Expertise After Soft Cap; 10 Defense After Soft Cap; 11 Parry %; 12 Dodge %. Expertise and Defense each appear twice; the loader forbids duplicates so each sits at its first position and items 9 and 10 are omitted from order. Caps: expertise 6.5 and hit 8 in percent, defense 440 in skill points (stats.toml unit). Page: 'Protection Warrior ... doesn't have a single fixed stat priority'; harder content weights defense higher. Owner (2026-11-30): WoW Forever has no Expertise stat, so EXPERTISE (items 2 and 9) is left out of order and caps."
 
 [[source]]
 name = "RankedBoost"
