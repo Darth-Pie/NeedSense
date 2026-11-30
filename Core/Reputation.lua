@@ -14,23 +14,18 @@ local function specProfile(spec)
   return { weights = spec.weights, caps = spec.caps }
 end
 
-local function hasOther(list, guid)
-  for _, e in ipairs(list or {}) do
-    if e.player.guid ~= guid then return true end
-  end
-  return false
-end
-
+-- R19: role-unclear players never anchor an accusation and never make a roll
+-- non-exempt.
 local function firstOther(list, guid)
   for _, e in ipairs(list or {}) do
-    if e.player.guid ~= guid then return e end
+    if e.player.guid ~= guid and not e.player.roleUnclear then return e end
   end
   return nil
 end
 
 -- True when nobody else gains really from the item under either reading.
 function Reputation.IsExempt(rollerGuid, verdict)
-  return not (hasOther(verdict.bySpec, rollerGuid) or hasOther(verdict.byBuild, rollerGuid))
+  return firstOther(verdict.bySpec, rollerGuid) == nil and firstOther(verdict.byBuild, rollerGuid) == nil
 end
 
 local function agreementOk(data, specId)
@@ -45,18 +40,18 @@ local function reading(roller, item, verdict, data, profile, list, tier2)
   local g = ns.Gain.Compute(roller, item, profile, data)
   -- R15: an unmeasurable roller gain means unsure -> no offense.
   if g.incomparable then return nil end
+  local best = firstOther(list, roller.guid)
+  if not best then return nil end
+  -- R16: a tier-2 roller counts as 0 only against a tier-1 best other.
   local effective
-  if tier2 then
+  if tier2 and best.tier == 1 then
     effective = 0
   elseif g.emptySlot or g.gainPct == nil then
     return nil
   else
     effective = g.gainPct
+    if not (effective < D.rollerMaxPct - D.tolerance) then return nil end
   end
-  if not tier2 and not (effective < D.rollerMaxPct - D.tolerance) then return nil end
-
-  local best = firstOther(list, roller.guid)
-  if not best then return nil end
   if not (best.emptySlot or (best.gainPct ~= nil and best.gainPct >= D.bigUpgradePct - D.tolerance)) then
     return nil
   end
@@ -69,6 +64,7 @@ end
 
 function Reputation.EvaluateBiggerUpgrade(roller, won, verdict, data, ctx)
   local item = verdict.item
+  if verdict.unscored then return nil end -- R18
   if #verdict.unchecked > 0 then return nil end
   if not roller.inspected or roller.roleUnclear then return nil end
   local spec = data.Specs[roller.lootSpec]
@@ -104,9 +100,12 @@ function Reputation.AttributeSpec(player, item, data)
   local D = ns.Defaults
   local loot = player.lootSpec
   local lootDef = data.Specs[loot]
+  -- R17: off-spec only when the loot spec gains nothing (or is unmeasurable).
   if lootDef then
     local g = ns.Gain.Compute(player, item, specProfile(lootDef), data)
-    if not g.incomparable and isRealGain(g) then return loot end
+    if not g.incomparable and (g.emptySlot or (g.gainPct ~= nil and g.gainPct > D.tolerance)) then
+      return loot
+    end
   end
 
   local ids = {}
@@ -118,7 +117,7 @@ function Reputation.AttributeSpec(player, item, data)
   local bestId, bestGain, bestEmpty
   for _, id in ipairs(ids) do
     local g = ns.Gain.Compute(player, item, specProfile(data.Specs[id]), data)
-    if not g.incomparable then
+    if not g.incomparable and isRealGain(g) then
       if g.emptySlot then
         if not bestEmpty then bestId, bestEmpty, bestGain = id, true, nil end
       elseif not bestEmpty and g.gainPct ~= nil and (bestGain == nil or g.gainPct > bestGain) then
@@ -137,6 +136,7 @@ function Reputation.NewRun()
 end
 
 function Run:RecordNeed(player, item, verdict, data, ctx)
+  if verdict.unscored then return nil end -- R18
   if #verdict.unchecked > 0 then return nil end
   if not player.inspected or player.roleUnclear then return nil end
   if Reputation.IsExempt(player.guid, verdict) then return nil end
