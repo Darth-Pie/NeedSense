@@ -25,8 +25,8 @@ estimate = false
 [stats.AP]
 name = "Attack power"
 budget = 0.5
-budget_source = "https://example.test/budget/AP"
-estimate = false
+budget_source = "estimated from RAP; no published budget"
+estimate = true
 
 [stats.RAP]
 name = "Ranged attack power"

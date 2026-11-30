@@ -1,0 +1,69 @@
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from needsense_data.__main__ import main
+
+EXPECTED = Path(__file__).parent / "fixtures" / "expected"
+FILES = ("Stats.lua", "Classes.lua", "Specs.lua")
+LUA = shutil.which("lua5.1") or shutil.which("luajit")
+
+
+def run_build(root, out):
+    assert main(["build", "--root", str(root), "--out", str(out)]) == 0
+
+
+def test_emit_matches_golden(fixture_root, tmp_path):
+    run_build(fixture_root, tmp_path)
+    for f in FILES:
+        assert (tmp_path / f).read_text() == (EXPECTED / f).read_text()
+
+
+def test_check_passes_when_fresh(fixture_root, tmp_path):
+    run_build(fixture_root, tmp_path)
+    assert main(["build", "--root", str(fixture_root), "--out", str(tmp_path), "--check"]) == 0
+
+
+def test_check_flags_stale(fixture_root, tmp_path):
+    run_build(fixture_root, tmp_path)
+    (tmp_path / "Specs.lua").write_text("-- edited")
+    assert main(["build", "--root", str(fixture_root), "--out", str(tmp_path), "--check"]) == 1
+
+
+def test_check_missing_files_is_stale(fixture_root, tmp_path):
+    assert main(["build", "--root", str(fixture_root), "--out", str(tmp_path), "--check"]) == 1
+
+
+def test_report_lists_estimates(fixture_root, tmp_path, capsys):
+    main(["build", "--root", str(fixture_root), "--out", str(tmp_path)])
+    out = capsys.readouterr().out
+    assert "estimated budget: AP" in out
+    assert "unverified conversions: HUNTER" in out
+    assert "unverified conversions: MAGE" not in out
+    assert out.index("HUNTER_MARKSMANSHIP") < out.index("MAGE_FROST")
+
+
+def test_data_error_returns_2(fixture_copy, tmp_path, capsys):
+    (fixture_copy / "statdata" / "stats.toml").write_text("[stats.X]\n")
+    assert main(["build", "--root", str(fixture_copy), "--out", str(tmp_path)]) == 2
+    assert capsys.readouterr().err.startswith("error: ")
+
+
+@pytest.mark.skipif(LUA is None, reason="no lua5.1/luajit on PATH")
+def test_golden_is_valid_lua(tmp_path):
+    chunk = (
+        "local ns = {}\n"
+        "for _, f in ipairs({...}) do assert(loadfile(f))('NeedSense', ns) end\n"
+        "assert(ns.Data.Stats.AGI.budget == 1)\n"
+        "assert(ns.Data.Classes.HUNTER.weapons.BOW == true)\n"
+        "assert(ns.Data.Specs.HUNTER_MARKSMANSHIP.aliases[1] == 'mm')\n"
+        "print('ok')\n"
+    )
+    script = tmp_path / "t.lua"
+    script.write_text(chunk)
+    r = subprocess.run([LUA, str(script)] + [str(EXPECTED / f) for f in FILES],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == "ok"
