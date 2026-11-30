@@ -39,6 +39,7 @@ class SpecResult:
     agreement: str
     source_names: list[str]
     standin_count: int
+    source_weights: list[tuple[str, dict[str, float]]]
 
 
 def rank_scores(order: list[list[str]]) -> dict[str, float]:
@@ -123,21 +124,39 @@ def agreement(sources: list[Source], budget: dict[str, float]) -> str:
     return "low"
 
 
-def build_spec(ds: Dataset, spec_id: str) -> SpecResult:
-    spec = ds.specs[spec_id]
-    sources = ds.sources[spec_id]
-    budget = {k: st.budget for k, st in ds.stats.items()}
+def _source_scores(source: Source, budget: dict[str, float]) -> dict[str, float]:
+    """Steps 1-2 for one source."""
+    if source.kind == "rank":
+        return rank_scores(source.order)
+    return weight_scores(source.weights, budget)
 
-    per_source = [rank_scores(s.order) if s.kind == "rank" else weight_scores(s.weights, budget)
-                  for s in sources]
-    scores = combine(per_source)
+
+def _weigh_and_floor(scores: dict[str, float], budget: dict[str, float],
+                     conversions: dict[str, dict[str, float]]
+                     ) -> tuple[dict[str, float], dict[str, float]]:
+    """Steps 4-5: per-point weights (score x budget), then the game-math floor.
+
+    Shared by the consensus and by each source's own weights. Returns (scores, weights)."""
+    scores = dict(scores)
     weights = {k: s * budget[k] for k, s in scores.items()}
-
-    conversions = spec.conversions if spec.conversions is not None else ds.classes[spec.cls].conversions
     for primary, targets in conversions.items():
         floor = sum(rate * weights.get(t, 0.0) for t, rate in targets.items())
         weights[primary] = max(weights.get(primary, 0.0), floor)
         scores[primary] = weights[primary] / budget[primary]
+    return scores, weights
+
+
+def build_spec(ds: Dataset, spec_id: str) -> SpecResult:
+    spec = ds.specs[spec_id]
+    sources = ds.sources[spec_id]
+    budget = {k: st.budget for k, st in ds.stats.items()}
+    conversions = spec.conversions if spec.conversions is not None else ds.classes[spec.cls].conversions
+
+    per_source = [_source_scores(s, budget) for s in sources]
+    scores, weights = _weigh_and_floor(combine(per_source), budget, conversions)
+    # Each source's own per-point weights: same steps 1-2, 4-5; no averaging, no caps.
+    source_weights = [(s.name, _weigh_and_floor(ps, budget, conversions)[1])
+                      for s, ps in zip(sources, per_source)]
 
     stated: dict[str, list[float]] = {}
     for s in sources:
@@ -146,4 +165,5 @@ def build_spec(ds: Dataset, spec_id: str) -> SpecResult:
     caps = {stat: statistics.median(vals) for stat, vals in stated.items()}
 
     return SpecResult(scores, weights, caps, agreement(sources, budget),
-                      [s.name for s in sources], sum(1 for s in sources if s.standin))
+                      [s.name for s in sources], sum(1 for s in sources if s.standin),
+                      source_weights)

@@ -97,3 +97,36 @@ def test_agreement_weights_source_ties_and_few_shared():
     w = src(weights={"A": 5, "B": 4, "C": 3, "D": 2, "E": 1})
     assert agreement([src(order=O1), w], BUDGET) == "high"
     assert agreement([src(order=[["A"], ["B"]]), src(order=[["A"], ["B"]])], BUDGET) == "low"
+
+
+def test_source_weights_one_per_source_in_order(fixture_ds):
+    r = build_spec(fixture_ds, "MAGE_FROST")
+    assert [n for n, _ in r.source_weights] == r.source_names
+    assert len(r.source_weights) == len(fixture_ds.sources["MAGE_FROST"])
+    r = build_spec(fixture_ds, "HUNTER_MARKSMANSHIP")
+    assert [n for n, _ in r.source_weights] == ["Example Guide", "Example Rank Two"]
+
+
+def test_source_weights_match_single_source_consensus(fixture_ds):
+    from dataclasses import replace
+    for spec_id, srcs in fixture_ds.sources.items():
+        for s in srcs:
+            ds = replace(fixture_ds, sources={**fixture_ds.sources, spec_id: [s]})
+            r = build_spec(ds, spec_id)
+            assert r.source_weights[0][1] == r.weights
+
+
+def test_source_weights_apply_floor(fixture_ds):
+    r = build_spec(fixture_ds, "HUNTER_MARKSMANSHIP")
+    for _, w in r.source_weights:
+        assert w["AGI"] >= 2 * w["RAP"] - 1e-12
+    # Example Rank Two does not list AGI, so AGI is purely the floor
+    w = r.source_weights[1][1]
+    assert w["RAP"] > 0
+    assert w["AGI"] == pytest.approx(2 * w["RAP"])
+
+
+def test_source_weights_not_averaged_or_capped(fixture_ds):
+    r = build_spec(fixture_ds, "MAGE_FROST")
+    assert len({tuple(sorted(w.items())) for _, w in r.source_weights}) > 1
+    assert r.caps  # caps are reported separately, not baked in

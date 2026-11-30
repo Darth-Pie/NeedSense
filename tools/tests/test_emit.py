@@ -59,6 +59,9 @@ def test_golden_is_valid_lua(tmp_path):
         "assert(ns.Data.Stats.AGI.budget == 1)\n"
         "assert(ns.Data.Classes.HUNTER.weapons.BOW == true)\n"
         "assert(ns.Data.Specs.HUNTER_MARKSMANSHIP.aliases[1] == 'mm')\n"
+        "local sw = ns.Data.Specs.HUNTER_MARKSMANSHIP.sourceWeights\n"
+        "assert(sw[1].name == 'Example Guide' and type(sw[1].weights.AGI) == 'number')\n"
+        "assert(#ns.Data.Specs.MAGE_FROST.sourceWeights == 4)\n"
         "print('ok')\n"
     )
     script = tmp_path / "t.lua"
