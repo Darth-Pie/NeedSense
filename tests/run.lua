@@ -1,6 +1,9 @@
 -- Test runner. Usage: lua5.1 tests/run.lua   (run from the repo root)
 -- Probe mode: `lua5.1 tests/run.lua probe` loads tests/wowstub.lua, skips
 -- CORE_FILES, and runs tests/probe/test_*.lua instead of tests/core/.
+-- Real-data mode: `lua5.1 tests/run.lua realdata` loads CORE_FILES like the
+-- default mode and runs tests/realdata/test_*.lua, which judge with the
+-- generated Data/ (NS.Data) instead of the hand-written F.data.
 
 package.path = "tests/lib/?.lua;tests/?.lua;" .. package.path
 
@@ -29,8 +32,10 @@ local CORE_FILES = {
   "Core/Reputation.lua",
 }
 
-local PROBE_MODE = arg and arg[1] == "probe"
-local TEST_DIR = PROBE_MODE and "tests/probe" or "tests/core"
+local MODE = arg and arg[1]
+local PROBE_MODE = MODE == "probe"
+local REALDATA_MODE = MODE == "realdata"
+local TEST_DIR = PROBE_MODE and "tests/probe" or REALDATA_MODE and "tests/realdata" or "tests/core"
 
 NS = {}
 
@@ -76,7 +81,7 @@ for _, name in ipairs(testFiles) do
   assert(loadfile(TEST_DIR .. "/" .. name))("NeedSense", NS)
 end
 
--- LuaUnit would treat `probe` as a test name
-if PROBE_MODE then arg[1] = nil end
+-- LuaUnit would treat `probe` / `realdata` as a test name
+if PROBE_MODE or REALDATA_MODE then arg[1] = nil end
 
 os.exit(lu.LuaUnit.run())
