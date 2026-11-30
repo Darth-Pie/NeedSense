@@ -7,33 +7,71 @@ ns.Fit = Fit
 
 local HUGE = math.huge
 
--- Not judged (R34): WEAPON_DPS and ARMOR are intrinsic to the item type,
--- not bought from its stat budget; STA is neutral (on nearly every item, it
--- counts neither for nor against).
-local NEUTRAL = { WEAPON_DPS = true, ARMOR = true, STA = true }
+-- Intrinsic to the item type, not bought from its stat budget (R34).
+local INTRINSIC = { WEAPON_DPS = true, ARMOR = true }
 
--- R34: the share of the item's stat budget spent on stats the profile
--- values. budget x amount of the VALUED stats / budget x amount of the
--- COUNTED stats. Counted: stats with a data.Stats budget, except NEUTRAL
--- ones. Valued: the profile's score (weight / budget, uncapped) reaches
--- buildLowScore, the cutoff build detection uses; tolerance favours the
--- item. nil when no positive counted budget is left (no fit check).
-function Fit.StatFit(stats, profile, data)
-  local D = ns.Defaults
-  local weights = (profile and profile.weights) or {}
+-- R34 core: the share of the item's stat budget (budget x amount) spent on
+-- valued stats, over the counted stats: those with a data.Stats budget,
+-- except INTRINSIC ones. R39: stamina is on nearly every item, so it counts
+-- only where valued (then for the item); otherwise it is neutral. nil when
+-- no positive counted budget is left (no fit check).
+local function share(stats, data, isValued)
   local defs = (data and data.Stats) or {}
   local valued, counted = 0, 0
   for stat, amount in pairs(stats or {}) do
     local def = defs[stat]
-    if not NEUTRAL[stat] and def and def.budget then
-      local spent = def.budget * amount
-      counted = counted + spent
-      local w = weights[stat]
-      if w and w / def.budget >= D.buildLowScore - D.tolerance then valued = valued + spent end
+    if not INTRINSIC[stat] and def and def.budget then
+      local ok = isValued(stat, def)
+      if ok or stat ~= "STA" then
+        local spent = def.budget * amount
+        counted = counted + spent
+        if ok then valued = valued + spent end
+      end
     end
   end
   if counted <= 0 then return nil end
   return valued / counted
+end
+
+-- A profile values a stat when its score (weight / budget, uncapped)
+-- reaches buildLowScore, the cutoff build detection uses; tolerance favours
+-- the item.
+local function scoreValued(w, def)
+  local D = ns.Defaults
+  return w ~= nil and w / def.budget >= D.buildLowScore - D.tolerance
+end
+
+-- Spec fit (R34, R39) under one profile: what Rank and the advisor use, and
+-- what the rules use where a GOOD fit would help accuse (R38).
+function Fit.StatFit(stats, profile, data)
+  local weights = (profile and profile.weights) or {}
+  return share(stats, data, function(stat, def) return scoreValued(weights[stat], def) end)
+end
+
+-- R38 class fit, for the checks where a POOR fit would help accuse: a stat
+-- is valued when ANY spec of `class` weighs it above 0 in its consensus or
+-- any source, or `weights` (the reading's own profile, e.g. a build boost)
+-- does. Stamina still needs a score >= buildLowScore in one of them (R39).
+-- Same exclusions as StatFit.
+function Fit.ClassFit(stats, class, data, weights)
+  local tables = {}
+  for _, spec in pairs((data and data.Specs) or {}) do
+    if spec.class == class then
+      if spec.weights then tables[#tables + 1] = spec.weights end
+      for _, source in ipairs(spec.sourceWeights or {}) do tables[#tables + 1] = source.weights end
+    end
+  end
+  if weights then tables[#tables + 1] = weights end
+  return share(stats, data, function(stat, def)
+    for _, w in ipairs(tables) do
+      if stat == "STA" then
+        if scoreValued(w[stat], def) then return true end
+      elseif (w[stat] or 0) > 0 then
+        return true
+      end
+    end
+    return false
+  end)
 end
 
 -- No fit (nothing to judge) passes; tolerance favours the item.

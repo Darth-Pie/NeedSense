@@ -26,8 +26,9 @@ end
 
 -- R34: statFit = budget of the VALUED stats / budget of the COUNTED stats.
 -- Counted: stats with a data.Stats budget, except WEAPON_DPS and ARMOR
--- (intrinsic to the item type) and STA (neutral). Valued: score = weight /
--- budget >= buildLowScore (0.25) under the profile.
+-- (intrinsic to the item type); STA counts only where valued (R39), else it
+-- is neutral. Valued: score = weight / budget >= buildLowScore (0.25) under
+-- the profile.
 
 function TestFit:test_armor_stamina_ring_is_poor_for_a_mage()
   -- STA 12 + bonus armor 100: stamina is neutral, bonus armor (budget 10)
@@ -39,7 +40,8 @@ function TestFit:test_armor_stamina_ring_is_poor_for_a_mage()
   near(fitOf({ STA = 12, ARMOR_BONUS = 100 }, "WARRIOR_PROTECTION"), 1)
   -- the owner's band: a sliver of INT (valued) beside the bonus armor: 5 / 11
   near(fitOf({ STA = 12, INT = 5, ARMOR_BONUS = 60 }, "MAGE_FROST"), 5 / 11)
-  near(fitOf({ STA = 12, INT = 5, ARMOR_BONUS = 60 }, "WARRIOR_PROTECTION"), 6 / 11)
+  -- (R39: Protection values stamina, so it counts for the tank: 18 / 23)
+  near(fitOf({ STA = 12, INT = 5, ARMOR_BONUS = 60 }, "WARRIOR_PROTECTION"), 18 / 23)
 end
 
 function TestFit:test_good_fits()
@@ -67,7 +69,7 @@ end
 
 function TestFit:test_nothing_counted_is_nil()
   lu.assertNil(fitOf({}, "MAGE_FROST"))
-  lu.assertNil(fitOf({ STA = 30 }, "MAGE_FROST")) -- all stamina
+  lu.assertNil(fitOf({ STA = 30 }, "MAGE_FROST")) -- all stamina, not valued by Frost
   lu.assertNil(fitOf({ STA = 12, ARMOR = 100 }, "MAGE_FROST")) -- stamina + base armor
   lu.assertNil(fitOf({ ARMOR = 500 }, "WARRIOR_PROTECTION"))
   lu.assertNil(fitOf({ WEAPON_DPS = 40 }, "ROGUE_COMBAT"))
@@ -165,4 +167,81 @@ function TestFit:test_adjusted_value_table()
   withDefaults({ minStatFit = 0.9 }, function()
     lu.assertEquals(A({ gainPct = 30, emptySlot = false }, 0.8), 0)
   end)
+end
+
+-- ===== R39: stamina counts only where valued =====
+
+function TestFit:test_stamina_counts_only_where_valued()
+  -- valued (Protection 1.0): counted and valued
+  near(fitOf({ STA = 30 }, "WARRIOR_PROTECTION"), 1)
+  near(fitOf({ STA = 12, ARMOR_BONUS = 100 }, "PALADIN_PROTECTION"), 12 / 22)
+  -- not valued: neutral, never against (Frost: none; Affliction 0.2 < 0.25)
+  near(fitOf({ STA = 12, ARMOR_BONUS = 100 }, "MAGE_FROST"), 0)
+  near(fitOf({ STA = 10, SPELL_DAMAGE = 10 }, "WARLOCK_AFFLICTION"), 1)
+  -- a build boost makes stamina valued in the build profile
+  near(fitOf({ STA = 10, SPI = 10 }, "MAGE_FROST"), 0)
+  near(fitOf({ STA = 10, SPI = 10 }, "MAGE_FROST", { stat = "STA", share = 0.5 }), 0.5)
+end
+
+-- ===== R38: class fit (accusation safety) =====
+
+local function classFit(stats, class, data, weights)
+  return NS.Fit.ClassFit(stats, class, data or F.data, weights)
+end
+
+function TestFit:test_class_fit_values_any_weight_in_the_class()
+  -- the owner's band: no mage guide weighs STA, ARMOR_BONUS -> 5/11; the
+  -- warrior class values STA and bonus armor (Protection), not INT -> 18/23
+  near(classFit({ STA = 12, INT = 5, ARMOR_BONUS = 60 }, "MAGE"), 5 / 11)
+  near(classFit({ STA = 12, INT = 5, ARMOR_BONUS = 60 }, "WARRIOR"), 18 / 23)
+  -- a stat one spec of the class values counts for the class: DEFENSE
+  -- (Protection) for a Fury warrior's class
+  near(fitOf({ DEFENSE = 20, STR = 2 }, "WARRIOR_FURY"), 2 / 22)
+  near(classFit({ DEFENSE = 20, STR = 2 }, "WARRIOR"), 1)
+  -- any weight above 0 in the consensus or ANY source counts, even below
+  -- the spec cutoff: one Combat guide weighs HASTE at score 0.1
+  local d = F.clone(F.data)
+  d.Specs.ROGUE_COMBAT.sourceWeights[3].weights.HASTE = 0.1 * 14
+  near(NS.Fit.StatFit({ AGI = 10, HASTE = 1 }, NS.Build.Profile("ROGUE_COMBAT", nil, d), d), 10 / 24)
+  near(classFit({ AGI = 10, HASTE = 1 }, "ROGUE", d), 1)
+  near(classFit({ AGI = 10, HASTE = 1 }, "ROGUE"), 10 / 24) -- control: no guide weighs HASTE
+  -- ... and in the consensus alone
+  d = F.clone(F.data)
+  d.Specs.ROGUE_COMBAT.weights.HASTE = 0.1 * 14
+  near(classFit({ AGI = 10, HASTE = 1 }, "ROGUE", d), 1)
+  -- the gap tank: no paladin guide weighs BLOCK
+  near(classFit({ STA = 14, DEFENSE = 6, BLOCK = 1, ARMOR = 1600 }, "PALADIN"), 20 / 34)
+  -- a class with no spec values nothing
+  near(classFit({ SPELL_DAMAGE = 10 }, "NOBODY"), 0)
+end
+
+function TestFit:test_class_fit_stamina_and_exclusions()
+  -- R39 under class fit: stamina counts only if some spec of the class (its
+  -- consensus or a source) scores it >= buildLowScore
+  lu.assertNil(classFit({ STA = 30 }, "MAGE"))
+  near(classFit({ STA = 12, ARMOR_BONUS = 100 }, "MAGE"), 0)
+  local d = F.clone(F.data)
+  d.Specs.MAGE_FROST.sourceWeights[2].weights.STA = 0.2 -- score 0.2: weighed, not valued
+  near(classFit({ STA = 12, ARMOR_BONUS = 100 }, "MAGE", d), 0)
+  d.Specs.MAGE_FROST.sourceWeights[2].weights.STA = 0.3
+  near(classFit({ STA = 12, ARMOR_BONUS = 100 }, "MAGE", d), 12 / 22)
+  d = F.clone(F.data)
+  d.Specs.MAGE_FROST.weights.STA = 0.3
+  near(classFit({ STA = 12, ARMOR_BONUS = 100 }, "MAGE", d), 12 / 22)
+  -- weapon DPS and base armor are skipped; nothing counted -> nil
+  near(classFit({ AGI = 10, INT = 10, WEAPON_DPS = 40 }, "ROGUE"), 0.5)
+  lu.assertNil(classFit({ ARMOR = 500, WEAPON_DPS = 40 }, "WARRIOR"))
+  lu.assertNil(classFit({ MYSTERY = 10 }, "MAGE"))
+  -- budget weighted: 1% spell hit is 14 points
+  near(classFit({ SPELL_HIT = 1, SPI = 14 }, "MAGE"), 0.5)
+end
+
+function TestFit:test_class_fit_takes_the_reading_profile()
+  -- A reading's own profile (e.g. a build boost) counts like one more guide:
+  -- a SPI build makes SPI valued for that reading, at any weight above 0;
+  -- stamina still needs the cutoff.
+  near(classFit({ SPI = 10, SPELL_DAMAGE = 2 }, "MAGE"), 2 / 12)
+  near(classFit({ SPI = 10, SPELL_DAMAGE = 2 }, "MAGE", nil, { SPI = 0.1 }), 1)
+  near(classFit({ STA = 12, ARMOR_BONUS = 100 }, "MAGE", nil, { STA = 0.2 }), 0)
+  near(classFit({ STA = 12, ARMOR_BONUS = 100 }, "MAGE", nil, { STA = 0.3 }), 12 / 22)
 end

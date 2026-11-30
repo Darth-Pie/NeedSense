@@ -38,8 +38,10 @@ end
 
 -- One reading (build nil: by spec; else by build). Returns
 -- { gain = consensus gain result, best = entry } or nil.
--- Every value is fit-adjusted (R33, ns.Fit.Adjusted): a wrong-stat item is
--- no gain for the roller, and the best other's must be real by its own fit.
+-- Every value is fit-adjusted (R33, ns.Fit.Adjusted). R38: the roller's own
+-- values take CLASS fit (his gain is no gain only when the item's stats
+-- matter to no spec of his class under any guide); the best other's come from
+-- the verdict lists, by SPEC fit.
 -- Design 5.5: when the roller's and the best other's specs both have enough
 -- sources, rule 1 must hold on the consensus values (R30: the consensus can
 -- fall outside the range) AND on the ranges (the roller's highest value, the
@@ -48,7 +50,7 @@ end
 -- agreement margin of the top two, and no offense on low agreement.
 local function reading(roller, item, verdict, data, build, list, tier2)
   local D = ns.Defaults
-  local r = ns.Rank.GainRange(roller, item, roller.lootSpec, build, data)
+  local r = ns.Rank.GainRange(roller, item, roller.lootSpec, build, data, true)
   -- R15: an unmeasurable roller gain means unsure -> no offense.
   if r.value == nil then return nil end
   local best = firstOther(list, roller.guid)
@@ -109,14 +111,15 @@ end
 
 -- Scans every spec of the player's class (R20) under both the spec reading and
 -- the build reading (R25b). Returns blocked, bestGain, comparable.
+-- R38: every reading here takes CLASS fit, for the roller (a poor fit would
+-- help accuse him) and for the others (their real upgrades block).
 -- blocked = true when the consensus of any reading is a real upgrade by
 -- ns.Fit.IsReal (an empty slot or zero-current with an acceptable fit
 -- counts). For a spec with enough sources (design 5.5) a reading also blocks
--- when ANY source rates the item a real upgrade under that source's own fit:
--- its fit-adjusted high reaches realUpgradePct (R30, R33); agreement is not
--- consulted. For a spec with fewer than minSources sources and shaky
--- agreement, any raw gain (or empty slot) blocks: its stat fit comes from
--- the same shaky weights, so a poor fit cannot clear it. An incomparable
+-- when ANY source is a real upgrade by ns.Fit.IsReal (R30, R33: anyReal);
+-- agreement is not consulted. For a spec with fewer than minSources sources
+-- and shaky agreement, any raw gain (or empty slot) blocks: its stat fit
+-- comes from the same shaky weights, so a poor fit cannot clear it. An incomparable
 -- reading of ANOTHER player blocks too (R28); the roller's own incomparable
 -- readings are skipped. bestGain (raw) and comparable describe the roller's
 -- spec readings.
@@ -132,7 +135,7 @@ local function scanSpecs(player, item, data, isRoller)
     local ranged = ns.Rank.UsesSources(id, data)
     local readings = { { build = nil, bySpec = true }, { build = ns.Build.Detect(player, id, data), bySpec = false } }
     for _, rd in ipairs(readings) do
-      local r = ns.Rank.GainRange(player, item, id, rd.build, data)
+      local r = ns.Rank.GainRange(player, item, id, rd.build, data, true)
       local g = r.consensus
       if g.incomparable then
         if not isRoller then return true end
@@ -142,7 +145,7 @@ local function scanSpecs(player, item, data, isRoller)
         if rd.bySpec then comparable = comparable + 1 end
         if ns.Fit.IsReal(g, r.fit) then return true end
         if ranged then
-          if r.high >= D.realUpgradePct - D.tolerance then return true end
+          if r.anyReal then return true end
         elseif not agreementOk(data, id) and (g.emptySlot or g.gainPct > D.tolerance) then
           return true
         end
@@ -186,16 +189,18 @@ end
 -- R17/R32: an off-spec only when BOTH hold, else the loot spec:
 -- * the loot spec gains nothing: its consensus value is <= tolerance and,
 --   with enough sources (design 5.5), so is its highest source value
---   (unmeasurable counts as nothing);
+--   (unmeasurable counts as nothing). R38: CLASS fit (a poor fit would help
+--   move the roll to another spec);
 -- * the off-spec is a real upgrade by its consensus (ns.Fit.IsReal) and,
---   with enough sources, by every source (fit-adjusted low >= realUpgradePct).
+--   with enough sources, by every source (allReal). SPEC fit (a good fit
+--   would help).
 -- Among qualifying off-specs the highest consensus value wins (an empty slot
 -- above any number); ties go to the first spec id in sorted order.
 function Reputation.AttributeSpec(player, item, data)
   local D = ns.Defaults
   local loot = player.lootSpec
   if data.Specs[loot] then
-    local r = ns.Rank.GainRange(player, item, loot, nil, data)
+    local r = ns.Rank.GainRange(player, item, loot, nil, data, true)
     if r.value ~= nil then
       if r.value > D.tolerance then return loot end
       if ns.Rank.UsesSources(loot, data) and r.high > D.tolerance then return loot end
@@ -212,7 +217,7 @@ function Reputation.AttributeSpec(player, item, data)
   for _, id in ipairs(ids) do
     local r = ns.Rank.GainRange(player, item, id, nil, data)
     if ns.Fit.IsReal(r.consensus, r.fit)
-        and (not ns.Rank.UsesSources(id, data) or r.low >= D.realUpgradePct - D.tolerance)
+        and (not ns.Rank.UsesSources(id, data) or r.allReal)
         and (bestValue == nil or r.value > bestValue) then
       bestId, bestValue = id, r.value
     end

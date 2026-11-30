@@ -46,6 +46,8 @@ local Stats = {
   -- (design 5.4: intrinsic to the item type, not bought from the budget).
   ARMOR = { name = "Armor", budget = 0.1 },
   ARMOR_BONUS = { name = "Bonus Armor", budget = 0.1 },
+  BLOCK = { name = "Block (%)", budget = 14 }, BLOCK_VALUE = { name = "Block Value", budget = 0.5 },
+  HASTE = { name = "Haste (%)", budget = 14 },
 }
 
 local function set(list)
@@ -146,6 +148,12 @@ spec("WARRIOR_PROTECTION", "WARRIOR", "Protection", "Prot", "TANK", 3, { "prot",
   { STA = 1.0, DEFENSE = 0.8, STR = 0.5, AGI = 0.4, ARMOR = 0.5, ARMOR_BONUS = 0.5 }, "DEFENSE", 2)
 spec("WARRIOR_FURY", "WARRIOR", "Fury", "Fury", "DPS", 2, { "fury" },
   { STR = 1.0, AGI = 0.6, CRIT = 0.6, HIT = 0.6, AP = 0.5 }, "CRIT", 2)
+
+-- R38 fixture gap: a tank spec that, like the generated data, weighs no
+-- BLOCK, BLOCK_VALUE or ARMOR_BONUS in its consensus or any source (and no
+-- other paladin spec does either).
+spec("PALADIN_PROTECTION", "PALADIN", "Protection", "Prot", "TANK", 2, { "prot", "protection" },
+  { STA = 0.8, DEFENSE = 0.7, STR = 0.3, AGI = 0.2, ARMOR = 0.4 }, "DEFENSE", 2)
 
 -- R30: a consensus that is NOT the sources' mean, like the generator's
 -- game-math floor (applied after averaging). The sources' mean is STR 0.75,

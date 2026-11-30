@@ -629,7 +629,7 @@ end
 -- INT. Frost values it at 1.5 (INT 0.3); R34 fit: stamina is neutral, so INT
 -- 5 of the 11 counted budget points (bonus armor 60 x 0.1): 5/11, poor. A
 -- Protection warrior values it at 15 (STA 12 + ARMOR_BONUS 60 x 0.05), fit
--- 6/11 (bonus armor valued, INT not).
+-- 18/23 (R39: stamina and bonus armor valued, INT not).
 local function band() return F.item({ slot = "FINGER", stats = { STA = 12, INT = 5, ARMOR_BONUS = 60 },
   name = "Band", link = "[Band]" }) end
 
@@ -649,8 +649,8 @@ function TestRank:test_poor_fit_upgrade_is_not_listed()
   lu.assertEquals(names(v.bySpec), { "Tank" })
   lu.assertEquals(names(v.byBuild), { "Tank" })
   near(v.bySpec[1].gainPct, 20)
-  near(v.bySpec[1].statFit, 6 / 11)
-  near(v.byBuild[1].statFit, 6 / 11)
+  near(v.bySpec[1].statFit, 18 / 23)
+  near(v.byBuild[1].statFit, 18 / 23)
   lu.assertEquals(v.poorFit, { "Mage" })
   lu.assertEquals(v.outcome, "clear")
   -- alone, the mage's +50% is no upgrade at all
@@ -804,16 +804,20 @@ function TestRank:test_poor_fit_per_reading()
   near(NS.Rank.GainRange(a, ring, "MAGE_FROST", nil, F.data).consensus.gainPct, 50)
   near(NS.Rank.GainRange(a, ring, "MAGE_FROST", NS.Build.Detect(a, "MAGE_FROST", F.data), F.data).consensus.gainPct, -87.5)
   lu.assertEquals(v.poorFit, { "SpecOnly" })
-  -- Build reading only: the band by spec +2% (no upgrade); four STA pieces
-  -- among nine (share 4/9) make it +364% by build. Stamina is neutral, so the
-  -- build fit stays 5/11.
-  local b = ringMage("b", "BuildOnly", 2)
-  for _, slot in ipairs({ "HEAD", "NECK", "BACK", "WRIST" }) do b.equipped[slot] = F.item({ slot = slot, stats = { STA = 10 } }) end
-  for _, slot in ipairs({ "HANDS", "WAIST", "FEET" }) do b.equipped[slot] = F.item({ slot = slot, stats = { SPI = 1 } }) end
-  v = NS.Rank.Evaluate(band(), { b }, F.data)
-  local r = NS.Rank.GainRange(b, band(), "MAGE_FROST", NS.Build.Detect(b, "MAGE_FROST", F.data), F.data)
+  -- Build reading only: ring SPI 2 + INT 1 + bonus armor 60, by spec +2% (no
+  -- upgrade). Four SPI pieces among nine (SPI build, share 4/9) make it
+  -- +304% by build; there SPI is valued, but bonus armor (6 of 9 budget
+  -- points) is not: fit 3/9.
+  local sring = F.item({ slot = "FINGER", stats = { SPI = 2, INT = 1, ARMOR_BONUS = 60 } })
+  local b = F.player({ guid = "b", name = "BuildOnly", equipped = {
+    FINGER1 = old("FINGER1", "INT", 0.3, 0.3, 2), FINGER2 = F.item({ slot = "FINGER", stats = { INT = 40 } }) } })
+  for _, slot in ipairs({ "HEAD", "NECK", "BACK", "WRIST" }) do b.equipped[slot] = F.item({ slot = slot, stats = { SPI = 10 } }) end
+  for _, slot in ipairs({ "HANDS", "WAIST", "FEET" }) do b.equipped[slot] = F.item({ slot = slot, stats = { STA = 1 } }) end
+  v = NS.Rank.Evaluate(sring, { b }, F.data)
+  local r = NS.Rank.GainRange(b, sring, "MAGE_FROST", NS.Build.Detect(b, "MAGE_FROST", F.data), F.data)
+  lu.assertEquals(r.profile.buildStat, "SPI")
   lu.assertTrue(r.consensus.gainPct > 300)
-  near(r.fit, 5 / 11)
+  near(r.fit, 3 / 9)
   lu.assertEquals(#v.bySpec + #v.byBuild, 0)
   lu.assertEquals(v.poorFit, { "BuildOnly" })
 end
@@ -827,4 +831,72 @@ function TestRank:test_sourceless_range_is_fit_adjusted()
   near(r.value, 0)
   near(r.low, 0)
   near(r.high, 0)
+end
+
+-- ===== R38: class fit is for accusations; Rank keeps spec fit =====
+
+-- One Combat guide weighs HASTE at score 0.1: weighed (class fit values it),
+-- below the spec cutoff (spec fit does not).
+local function hasteData()
+  local d = F.clone(F.data)
+  d.Specs.ROGUE_COMBAT.sourceWeights[3].weights.HASTE = 0.1 * 14
+  return d
+end
+
+function TestRank:test_rank_keeps_spec_fit()
+  -- Ring AGI 10 + HASTE 1%: spec fit 10/24 (poor), class fit 1. The rogue's
+  -- weaker ring is worth 6/1.4: +40% by consensus.
+  local d = hasteData()
+  local ring = F.item({ slot = "FINGER", stats = { AGI = 10, HASTE = 1 } })
+  local rog = F.player({ guid = "r", name = "Rog", class = "ROGUE", lootSpec = "ROGUE_COMBAT", equipped = {
+    FINGER1 = old("FINGER1", "AGI", 0.6, 6, 40), FINGER2 = F.item({ slot = "FINGER", stats = { AGI = 40 } }) } })
+  local v = NS.Rank.Evaluate(ring, { rog }, d)
+  lu.assertEquals(#v.bySpec + #v.byBuild, 0)
+  lu.assertEquals(v.poorFit, { "Rog" })
+  local spec = NS.Rank.GainRange(rog, ring, "ROGUE_COMBAT", nil, d)
+  near(spec.fit, 10 / 24)
+  near(spec.value, 0)
+  near(spec.high, 0)
+  local class = NS.Rank.GainRange(rog, ring, "ROGUE_COMBAT", nil, d, true)
+  near(class.fit, 1)
+  near(class.value, 40)
+  near(class.low, 40)
+  near(class.high, 7.4 / (6 / 1.4) * 100 - 100) -- the HASTE guide
+  lu.assertEquals(class.consensus.gainPct, spec.consensus.gainPct)
+end
+
+function TestRank:test_gain_range_real_flags()
+  -- anyReal / allReal: some / every comparable source is a real upgrade by
+  -- ns.Fit.IsReal under the reading's fit. Frost guides: SD 1.0 / INT 0.3
+  -- (fit 1, +20%) and SD 0.2 / INT 0.2 (fit 0: not real).
+  local d = F.setSources(F.clone(F.data), "MAGE_FROST", {
+    { SPELL_DAMAGE = 1.0, INT = 0.3 }, { SPELL_DAMAGE = 0.2, INT = 0.2 } })
+  local ring = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 10, INT = 10 } })
+  local mage = F.player({ guid = "m", name = "Mage", equipped = {
+    FINGER1 = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 13 / 1.2 } }),
+    FINGER2 = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 100 } }) } })
+  local r = NS.Rank.GainRange(mage, ring, "MAGE_FROST", nil, d)
+  lu.assertTrue(r.anyReal)
+  lu.assertFalse(r.allReal)
+  -- class fit (the mage class values SD and INT) makes both guides real
+  r = NS.Rank.GainRange(mage, ring, "MAGE_FROST", nil, d, true)
+  lu.assertTrue(r.anyReal)
+  lu.assertTrue(r.allReal)
+  -- no source at all: both flags are the consensus test
+  d.Specs.MAGE_FROST.sourceWeights = nil
+  r = NS.Rank.GainRange(mage, ring, "MAGE_FROST", nil, d)
+  lu.assertTrue(r.anyReal)
+  lu.assertTrue(r.allReal)
+  local flat = F.player({ guid = "m", name = "Mage", equipped = {
+    FINGER1 = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 13 } }),
+    FINGER2 = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 100 } }) } })
+  r = NS.Rank.GainRange(flat, ring, "MAGE_FROST", nil, d)
+  lu.assertFalse(r.anyReal)
+  lu.assertFalse(r.allReal)
+  -- incomparable: nothing is real
+  local oh = F.item({ slot = "WEAPON_OH", stats = { SPELL_DAMAGE = 10 } })
+  local twoH = F.player({ guid = "m", name = "Mage", equipped = { MAINHAND = F.item({ slot = "WEAPON_2H", stats = { INT = 5 } }) } })
+  r = NS.Rank.GainRange(twoH, oh, "MAGE_FROST", nil, F.data)
+  lu.assertFalse(r.anyReal)
+  lu.assertFalse(r.allReal)
 end
