@@ -2707,3 +2707,14 @@ function TestReputation:test_r52_won_is_a_boolean()
   end
   lu.assertNil(CTX.won) -- the caller's ctx is left alone
 end
+
+-- Minor (final review): BIGGER_UPGRADE's won is a boolean, like the other
+-- offenses': true only when exactly true.
+function TestReputation:test_bigger_upgrade_won_is_a_boolean()
+  local item, roller = chest(), mage(2)
+  local v = eval(item, { roller, lock(22) })
+  lu.assertIs(R().EvaluateBiggerUpgrade(roller, true, v, F.data, CTX).won, true)
+  lu.assertIs(R().EvaluateBiggerUpgrade(roller, false, v, F.data, CTX).won, false)
+  lu.assertIs(R().EvaluateBiggerUpgrade(roller, nil, v, F.data, CTX).won, false)
+  lu.assertIs(R().EvaluateBiggerUpgrade(roller, "yes", v, F.data, CTX).won, false)
+end

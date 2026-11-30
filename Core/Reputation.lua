@@ -94,15 +94,16 @@ function Reputation.EvaluateBiggerUpgrade(roller, won, verdict, data, ctx)
   local build = ns.Build.Detect(roller, roller.lootSpec, data)
   if not reading(roller, item, verdict, data, build, verdict.byBuild, tier2) then return nil end
 
-  -- Evidence keeps the RAW consensus gains: what the players see.
+  -- Evidence keeps the RAW consensus gains: what the players see. (An
+  -- incomparable roller gain never gets here: reading() returns nil, R15.)
   local best = bySpec.best
   local g = bySpec.gain
   local rollerGain = nil
-  if not g.emptySlot and not g.incomparable then rollerGain = g.gainPct end
+  if not g.emptySlot then rollerGain = g.gainPct end
   return {
     type = "BIGGER_UPGRADE",
     itemName = item.name, itemLink = item.link,
-    time = ctx.time, instance = ctx.instance, won = won,
+    time = ctx.time, instance = ctx.instance, won = won == true,
     rollerGain = rollerGain,
     best = {
       name = best.player.name, class = best.player.class, specId = best.specId,
