@@ -1,0 +1,29 @@
+[[source]]
+name = "Warcraft Tavern"
+url = "https://www.warcrafttavern.com/forever/guides/holy-paladin/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["HEALING", "SPELL_DAMAGE"], ["INT"], ["CRIT"], ["SPI", "MP5"]]
+caps = {}
+standin = false
+note = "Section lists stats in this order but is NOT an explicit ranking; page says: \"We're waiting to see level 60 to figure out exact stat priorities.\" Order as presented: Healing Power & Spell Power (one heading, mapped to HEALING + SPELL_DAMAGE, tied); Intellect; Critical Strike; Spirit and Mp5 (tied). Crit also triggers Illumination. No caps stated."
+
+[[source]]
+name = "Method"
+url = "https://www.method.gg/wow-forever/class-guides/holy-paladin/bis-gear-and-stats"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["HEALING"], ["INT"], ["CRIT"], ["MP5"], ["SPI"], ["HASTE"]]
+caps = {}
+standin = false
+note = "Line: 'Healing Power > Intellect > Crit Chance > MP5 > Spirit > Haste', introduced as something that 'will look something like this'. No caps. Through Reverence Spirit still benefits 'at a 30% rate' (not a cap)."
+
+[[source]]
+name = "RankedBoost"
+url = "https://rankedboost.com/world-of-warcraft/forever/class/paladin/holy/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["MP5"], ["HASTE"], ["SPELL_DAMAGE"], ["INT"], ["CRIT"], ["STA"]]
+caps = {}
+standin = false
+note = "Order 'MP5 > Haste > Spell Power > Intellect > Crit > Stamina'; tiers Stack first (MP5, Haste, Spell Power), Then (Intellect, Crit), Least (Stamina, 'take it only if the rest is equal'). Page says 'Spell Power' without distinguishing healing, so mapped to SPELL_DAMAGE per rule. No caps. RankedBoost weights are its own level 60 figures; 'Original game' marks values from the original game not confirmed for Forever."

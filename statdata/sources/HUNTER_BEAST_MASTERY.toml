@@ -1,0 +1,29 @@
+[[source]]
+name = "Warcraft Tavern"
+url = "https://www.warcrafttavern.com/forever/guides/beast-mastery-hunter/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["AGI"], ["HIT"], ["CRIT"], ["RAP"], ["HASTE"], ["INT"], ["SPI"]]
+caps = { HIT = 9 }
+standin = false
+note = "Section lists stats in this order but is NOT an explicit ranking; page says: \"We're waiting to see level 60 to figure out an accurate stat priority.\" Agility; Hit Chance; Critical Strike; Attack Power; Haste; Intellect; Spirit as listed. Hit cap vs level 63 boss depends on Weapon Skill: 9% at 300 skill (stored in caps), 6% at 305 skill. Page says it is still waiting for level 60 testing. 'Attack Power' mapped to RAP (ranged guide). "
+
+[[source]]
+name = "Method"
+url = "https://www.method.gg/wow-forever/class-guides/beast-mastery-hunter/bis-gear-and-stats"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["AGI", "INT"], ["STR"]]
+caps = {}
+standin = false
+note = "Page gives two lines: with Careful Aim 'Agility = Intellect > Strength' (transcribed); without Careful Aim 'Agility > Strength > Intellect'. Page calls it 'a guideline'. Method hunter pages for BM, MM and Survival carry the same text. 'Strength' mapped to STR as written. Method lists only these three stats."
+
+[[source]]
+name = "RankedBoost"
+url = "https://rankedboost.com/world-of-warcraft/forever/class/hunter/beast-mastery/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["AGI"], ["HIT"], ["CRIT"], ["INT"], ["RAP"], ["HASTE"]]
+caps = {}
+standin = false
+note = "Order 'Agility > Hit > Crit > Intellect > Attack Power > Haste' (weights 2.32, 2.08, 1.22, 1.12, 1.00, 0.86). 'Attack Power' mapped to RAP (page also cites ranged weapon DPS). \"WoW Forever's cap is not announced\", so no cap recorded. RankedBoost weights are its own level 60 figures; 'Original game' marks values from the original game not confirmed for Forever."

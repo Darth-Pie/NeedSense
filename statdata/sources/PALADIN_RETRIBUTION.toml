@@ -1,0 +1,29 @@
+[[source]]
+name = "Warcraft Tavern"
+url = "https://www.warcrafttavern.com/forever/guides/retribution-paladin/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["HIT"], ["CRIT"], ["STR", "AP"], ["INT", "SPELL_DAMAGE"], ["AGI"]]
+caps = {}
+standin = false
+note = "Section lists stats in this order but is NOT an explicit ranking; page says: \"We're waiting to see level 60 to figure out exact stat priorities.\" Order as presented: Hit; Critical Strike; Strength & Attack Power (tied); Intellect & Spell Power (tied); Agility. No caps stated."
+
+[[source]]
+name = "Method"
+url = "https://www.method.gg/wow-forever/class-guides/retribution-paladin/bis-gear-and-stats"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["HIT"], ["EXPERTISE"], ["SPELL_DAMAGE"], ["STR", "AP"], ["INT"], ["CRIT"]]
+caps = { HIT = 8, EXPERTISE = 6.5 }
+standin = false
+note = "Line: 'Hit > Expertise > Spell Power > Strength/Attack Power > Intellect > Crit Chance'; numbered: Melee Hit Cap (8%); Soft Expertise Cap (6.5%); Spell Power; Strength/Attack Power; Intellect; Critical Strike Chance. 'Strength/Attack Power' treated as one tied tier. Caps in percent, no conversion. 'An early assumption'; work in progress."
+
+[[source]]
+name = "RankedBoost"
+url = "https://rankedboost.com/world-of-warcraft/forever/class/paladin/retribution/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["HIT"], ["STR"], ["CRIT"], ["AP"], ["HASTE"], ["AGI"]]
+caps = {}
+standin = false
+note = "Order 'Hit > Strength > Crit > Attack Power > Haste > Agility' (weights 2.29, 2.20, 1.28, 1.00, 0.95, 0.91); 'WoW Forever's cap is not announced', so no cap recorded. RankedBoost weights are its own level 60 figures; 'Original game' marks values from the original game not confirmed for Forever."

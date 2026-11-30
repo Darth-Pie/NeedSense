@@ -1,0 +1,29 @@
+[[source]]
+name = "Warcraft Tavern"
+url = "https://www.warcrafttavern.com/forever/guides/protection-warrior/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["HIT"], ["STA", "ARMOR", "DODGE", "PARRY"], ["STR", "AP"], ["CRIT"], ["AGI"]]
+caps = {}
+standin = false
+note = "Section lists stats in this order but is NOT an explicit ranking; page says: \"We're waiting to see level 60 to figure out exact stat priorities.\" 'Stamina, Armor, and Avoidance' mapped to STA, ARMOR, DODGE, PARRY as one tied group (page does not define avoidance; BLOCK not included). Order as presented: Hit; Stamina/Armor/Avoidance; Strength & Attack Power; Critical Strike; Agility. No caps stated."
+
+[[source]]
+name = "Method"
+url = "https://www.method.gg/wow-forever/class-guides/protection-warrior/bis-gear-and-stats"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["STA"], ["EXPERTISE"], ["HIT"], ["DEFENSE"], ["ARMOR"], ["CRIT"], ["AGI"], ["STR"], ["PARRY"], ["DODGE"]]
+caps = { EXPERTISE = 6.5, HIT = 8, DEFENSE = 440 }
+standin = false
+note = "'Balanced Stat Weights' numbered: 1 Stamina; 2 Reduced Chance to be Dodged/Parried (Expertise) until Soft Cap (6.5%); 3 Hit until Hard Cap (8%); 4 Defense until Soft Cap (440); 5 Armor; 6 Crit %; 7 Agility; 8 Strength; 9 Expertise After Soft Cap; 10 Defense After Soft Cap; 11 Parry %; 12 Dodge %. Expertise and Defense each appear twice; the loader forbids duplicates so each sits at its first position and items 9 and 10 are omitted from order. Caps: expertise 6.5 and hit 8 in percent, defense 440 in skill points (stats.toml unit). Page: 'Protection Warrior ... doesn't have a single fixed stat priority'; harder content weights defense higher."
+
+[[source]]
+name = "RankedBoost"
+url = "https://rankedboost.com/world-of-warcraft/forever/class/warrior/protection/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["DEFENSE"], ["STA"], ["DODGE"], ["STR", "HIT"], ["BLOCK"]]
+caps = {}
+standin = false
+note = "Order 'Defense > Stamina > Dodge > Strength = Hit > Block' (weights 1.54, 1.00, 0.58, 0.50 = 0.50, 0.49); Strength and Hit tied as written. No caps mentioned. Defense weighted to the original game crit-immunity point, not announced for Forever. RankedBoost weights are its own level 60 figures; 'Original game' marks values from the original game not confirmed for Forever."
