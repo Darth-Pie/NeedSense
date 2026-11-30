@@ -252,3 +252,109 @@ function TestFormat:test_end_to_end_build_only_upgrade()
     "[NeedSense] by build: Mage (Mage, spirit build) +18%",
   })
 end
+
+-- ===== I3 / R50: final fit check =====
+-- After the R14 steps (poor-fit note, trailing entries, collapsed unchecked
+-- list, bare item name) a line can still be too long. Then: drop " over
+-- {replacedName}" from the clear line, then the remaining suffixes, then
+-- cut the plain-text tail (never the item reference) and end it with "…".
+
+local ELLIPSIS = "\226\128\166"
+
+local function players(n)
+  local t = {}
+  for i = 1, n do t[i] = "Player" .. i .. " Surname" end
+  return t
+end
+
+function TestFormat:test_r50_297_byte_clear_line_drops_over()
+  -- The reviewer's 297-byte case (fp/p6_len.lua).
+  local long = string.rep("X", 48)
+  local e = ent("Abcdefghijkl Mnopqrstuvwx", "WARRIOR", "WARRIOR_FURY", 123.4,
+    { replacedName = long .. "A + " .. long .. "B", buildStat = "SPELL_DAMAGE" })
+  local v = verdict({ bySpec = { e }, unchecked = players(30), unscored = true, poorFit = { "Someone Else" } })
+  v.item = F.item({ name = long .. "C", link = "|cffa335ee|Hitem:12345::::::::60:1491::::::|h[" .. long .. "C]|h|r" })
+  local lines = ns.Format.Verdict(v, F.data)
+  checkLines(lines)
+  lu.assertEquals(lines, {
+    "[NeedSense] [" .. long .. "C] → Abcdefghijkl Mnopqrstuvwx (Warrior, spell damage build) +123%"
+      .. " (couldn't check: 30 players) (has an effect not scored)" })
+end
+
+-- A realistic Forever line: item link, two-part names, a two-hander over a
+-- main-hand + off-hand pair, one unchecked player, an unscored effect.
+local REAVER = "|cff0070dd|Hitem:13361::::::::60:1491:::::::|h[Skullforge Reaver]|h|r"
+local function reaver(unchecked)
+  local e = ent("Thoradin Ironbrand", "WARRIOR", "WARRIOR_FURY", 38.2,
+    { replacedName = "Blackhand Doomsaw + Quel'Serrar Replica Blade", buildStat = "SPELL_DAMAGE" })
+  if type(unchecked) == "string" then unchecked = { unchecked } end
+  local v = verdict({ bySpec = { e }, unchecked = unchecked, unscored = true })
+  v.item = F.item({ name = "Skullforge Reaver", link = REAVER })
+  return v
+end
+
+local function reaverLine(link, unchecked)
+  return "[NeedSense] " .. link .. " → Thoradin Ironbrand (Warrior, spell damage build) +38% over"
+    .. " Blackhand Doomsaw + Quel'Serrar Replica Blade (couldn't check: " .. unchecked .. ") (has an effect not scored)"
+end
+
+function TestFormat:test_r50_realistic_lines_at_the_limit_are_kept()
+  -- 254 and 255 bytes: returned as built, link and all.
+  for _, name in ipairs({ "Mirelle Duskwhispe", "Mirelle Duskwhisper" }) do
+    local lines = ns.Format.Verdict(reaver(name), F.data)
+    lu.assertEquals(lines, { reaverLine(REAVER, name) })
+    lu.assertEquals(#lines[1], 236 + #name)
+  end
+  -- 259 bytes: the R14 steps still come first (here, collapsing the
+  -- unchecked list is enough); the link and " over ..." stay
+  local lines = ns.Format.Verdict(reaver({ "Mirelle Duskwhisper", "Al" }), F.data)
+  lu.assertEquals(#reaverLine(REAVER, "Mirelle Duskwhisper, Al"), 259)
+  lu.assertEquals(lines, { reaverLine(REAVER, "2 players") })
+end
+
+function TestFormat:test_r50_suffixes_go_after_over()
+  -- Dropping " over ..." is not enough: the suffixes go too.
+  local e = ent("Thoradin Ironbrand", "WARRIOR", "WARRIOR_FURY", 38.2, { replacedName = string.rep("R", 60) })
+  local v = verdict({ bySpec = { e }, unchecked = players(3), unscored = true })
+  v.item = F.item({ name = string.rep("N", 150), link = "[" .. string.rep("N", 150) .. "]" })
+  lu.assertEquals(ns.Format.Verdict(v, F.data), {
+    "[NeedSense] [" .. string.rep("N", 150) .. "] → Thoradin Ironbrand (Warrior-Fury) +38%" })
+end
+
+function TestFormat:test_r50_cuts_the_plain_tail_last()
+  -- An item name so long that even the bare entry does not fit: the tail
+  -- after the item reference is cut at a character boundary (the arrow is
+  -- 3 bytes) and ends with an ellipsis.
+  local e = ent("Kaelith", "ROGUE", "ROGUE_COMBAT", 21.6, { replacedName = "Thrash Blade" })
+  local function cut(n)
+    local v = verdict({ bySpec = { e }, unchecked = { "Zed" }, unscored = true })
+    v.item = F.item({ name = string.rep("X", n), link = "[" .. string.rep("X", n) .. "]" })
+    local lines = ns.Format.Verdict(v, F.data)
+    checkLines(lines)
+    return lines[1]
+  end
+  -- 230 X: the tail is cut inside the player name
+  lu.assertEquals(cut(230), "[NeedSense] [" .. string.rep("X", 230) .. "] → Kae" .. ELLIPSIS)
+  lu.assertEquals(#cut(230), 255)
+  -- 236 X: byte 252 falls inside the arrow, so the cut backs off to before it
+  lu.assertEquals(cut(236), "[NeedSense] [" .. string.rep("X", 236) .. "] " .. ELLIPSIS)
+  -- an item reference that cannot fit at all is plain text too: cut it
+  local l = cut(260)
+  lu.assertEquals(l, "[NeedSense] [" .. string.rep("X", 239) .. ELLIPSIS)
+end
+
+function TestFormat:test_r50_every_outcome_fits()
+  -- Long names everywhere, every outcome: each line fits and is prefixed.
+  local function e(i) return ent(string.rep("P", 40) .. i, "MAGE", "MAGE_FROST", 20 - i,
+    { replacedName = string.rep("R", 80), buildStat = i == 3 and "SPELL_DAMAGE" or nil }) end
+  local item = F.item({ name = string.rep("I", 240), link = "|cff|Hitem:1|h[" .. string.rep("I", 240) .. "]|h|r" })
+  for _, outcome in ipairs({ "clear", "close", "split", "none" }) do
+    local v = verdict({ outcome = outcome, bySpec = { e(1), e(2) }, byBuild = { e(3) },
+      unchecked = players(12), unscored = true, poorFit = players(5) })
+    v.item = item
+    local lines = ns.Format.Verdict(v, F.data)
+    lu.assertTrue(#lines >= 1, outcome)
+    checkLines(lines)
+    for _, l in ipairs(lines) do lu.assertNil(l:find("|H", 1, true), outcome) end
+  end
+end

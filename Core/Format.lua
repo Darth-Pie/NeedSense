@@ -23,6 +23,28 @@ local function who(e, data)
   return e.player.name .. " (" .. cname .. "-" .. short .. ")"
 end
 
+local ELLIPSIS = "\226\128\166" -- "…"
+
+-- The longest prefix of `s` of at most n bytes that ends on a UTF-8
+-- character boundary (the next byte is not a continuation byte).
+local function prefixBytes(s, n)
+  while n > 0 do
+    local b = s:byte(n + 1)
+    if not b or b < 128 or b >= 192 then break end
+    n = n - 1
+  end
+  return s:sub(1, n)
+end
+
+-- R50 last step: cut a too-long line's tail at a character boundary and end
+-- it with "…". It runs after step 3, so the line holds no link (the item
+-- reference is the bare "[name]", plain text); the prefix and the item
+-- reference stay whole whenever they fit.
+local function cutTail(line, maxBytes)
+  if #line <= maxBytes then return line end
+  return prefixBytes(line, maxBytes - #ELLIPSIS) .. ELLIPSIS
+end
+
 local function gainText(e)
   if e.emptySlot then return "fills an empty slot" end
   return "+" .. round(e.gainPct) .. "%"
@@ -47,7 +69,7 @@ local function poorFitSuffix(names)
 end
 
 -- Build the lines for one set of choices.
--- o = { link, nClose, nSplit, collapsed, poorFit }
+-- o = { link, nClose, nSplit, collapsed, poorFit, noOver, noSuffixes }
 local function build(v, data, o)
   local lines = {}
   local link = o.link
@@ -61,7 +83,7 @@ local function build(v, data, o)
       tail = who(e, data) .. " fills an empty slot"
     else
       tail = who(e, data) .. " +" .. round(e.gainPct) .. "%"
-      if e.replacedName then tail = tail .. " over " .. e.replacedName end
+      if e.replacedName and not o.noOver then tail = tail .. " over " .. e.replacedName end
     end
     lines[1] = PREFIX .. " " .. link .. " \226\134\146 " .. tail
   elseif v.outcome == "close" then
@@ -88,6 +110,7 @@ local function build(v, data, o)
   else
     return nil
   end
+  if o.noSuffixes then return lines end
   local last = #lines
   lines[last] = lines[last] .. uncheckedSuffix(v.unchecked, o.collapsed)
   if v.unscored then lines[last] = lines[last] .. " (has an effect not scored)" end
@@ -136,7 +159,19 @@ function Format.Verdict(v, data)
   if fits(lines, maxBytes) then return lines end
   -- 3. fall back to a bare item name (never cut inside a link)
   o.link = "[" .. v.item.name .. "]"
-  return build(v, data, o)
+  lines = build(v, data, o)
+  if fits(lines, maxBytes) then return lines end
+  -- R50 final fit check. 4. drop " over {replacedName}" from a clear line
+  o.noOver = true
+  lines = build(v, data, o)
+  if fits(lines, maxBytes) then return lines end
+  -- 5. drop the remaining suffixes
+  o.noSuffixes = true
+  lines = build(v, data, o)
+  if fits(lines, maxBytes) then return lines end
+  -- 6. cut the plain-text tail of every line still too long
+  for i, l in ipairs(lines) do lines[i] = cutTail(l, maxBytes) end
+  return lines
 end
 
 function Format.LootSpecSet(name, specId, data)
