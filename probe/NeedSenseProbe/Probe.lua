@@ -6,16 +6,30 @@ local ADDON = ...
 
 -- SavedVariables load after this file runs, so the table is created lazily and
 -- topped up again on our ADDON_LOADED.
+local lazyTable -- the table we created ourselves, if any
 local function db()
-  if type(NeedSenseProbeDB) ~= "table" then NeedSenseProbeDB = {} end
+  if type(NeedSenseProbeDB) ~= "table" then
+    NeedSenseProbeDB = {}
+    lazyTable = NeedSenseProbeDB
+  end
   if type(NeedSenseProbeDB.log) ~= "table" then NeedSenseProbeDB.log = {} end
   if NeedSenseProbeDB.autoPost == nil then NeedSenseProbeDB.autoPost = false end
   return NeedSenseProbeDB
 end
 
+-- Entries logged before our ADDON_LOADED are also kept in `pending`: in a real
+-- client WoW replaces the NeedSenseProbeDB global with the saved table just
+-- before ADDON_LOADED, which would drop what a lazily created table holds.
+local loaded = false
+local pending = {}
+
 local function log(kind, data)
+  local entry = { t = time(), kind = kind, data = data or {} }
   local d = db()
-  d.log[#d.log + 1] = { t = time(), kind = kind, data = data or {} }
+  d.log[#d.log + 1] = entry
+  if not loaded then
+    pending[#pending + 1] = entry
+  end
 end
 
 local function say(msg) print("|cff33ccffNSProbe|r " .. tostring(msg)) end
@@ -134,7 +148,13 @@ end
 local handlers = {}
 
 handlers.ADDON_LOADED = function(name)
-  if name == ADDON then db() end
+  if name ~= ADDON then return end
+  local d = db()
+  if d ~= lazyTable then
+    for _, e in ipairs(pending) do d.log[#d.log + 1] = e end
+  end
+  loaded = true
+  pending = {}
 end
 
 handlers.START_LOOT_ROLL = function(rollID)
@@ -148,7 +168,9 @@ handlers.INSPECT_READY = function() inspectDump("target") end
 
 local frame = CreateFrame("Frame")
 frame:SetScript("OnEvent", function(_, event, ...)
-  log("event", { event = event, args = pack(...) })
+  if event ~= "ADDON_LOADED" or (...) == ADDON then
+    log("event", { event = event, args = pack(...) })
+  end
   local h = handlers[event]
   if h then
     local ok, err = pcall(h, ...)

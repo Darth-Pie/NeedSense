@@ -42,3 +42,21 @@ function TestProbe:test_slash_commands_run_without_apis()
   SlashCmdList["NEEDSENSEPROBE"]("api")
   lu.assertTrue(#NeedSenseProbeDB.log > 0)
 end
+
+-- Real client: the saved table replaces the global just before ADDON_LOADED.
+function TestProbe:test_preload_entries_survive_savedvariables_replacement()
+  stub.unknownEvents = { LOOT_HISTORY_UPDATE_DROP = true }
+  stub.frames = {}
+  NeedSenseProbeDB = nil
+  assert(loadfile("probe/NeedSenseProbe/Probe.lua"))("NeedSenseProbe", {})
+  NeedSenseProbeDB = { log = { { t = 1, kind = "old", data = {} } }, autoPost = true }
+  stub.frames[1].scripts.OnEvent(stub.frames[1], "ADDON_LOADED", "NeedSenseProbe")
+  local found, old = false, false
+  for _, e in ipairs(NeedSenseProbeDB.log) do
+    if e.kind == "register_failed" and e.data.event == "LOOT_HISTORY_UPDATE_DROP" then found = true end
+    if e.kind == "old" then old = true end
+  end
+  lu.assertTrue(found)
+  lu.assertTrue(old)
+  lu.assertTrue(NeedSenseProbeDB.autoPost)
+end
