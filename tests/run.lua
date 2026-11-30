@@ -16,6 +16,7 @@ local CORE_FILES = {
   "Core/Defaults.lua",
   "Core/Value.lua",
   "Core/Gain.lua",
+  "Core/Eligibility.lua",
 }
 
 local PROBE_MODE = arg and arg[1] == "probe"
