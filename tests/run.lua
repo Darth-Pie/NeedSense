@@ -14,6 +14,8 @@ local lu = require("luaunit")
 --   Core/Reputation.lua
 local CORE_FILES = {
   "Core/Defaults.lua",
+  "Core/Value.lua",
+  "Core/Gain.lua",
 }
 
 local PROBE_MODE = arg and arg[1] == "probe"
