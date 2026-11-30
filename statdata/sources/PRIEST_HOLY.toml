@@ -1,0 +1,29 @@
+[[source]]
+name = "Warcraft Tavern"
+url = "https://www.warcrafttavern.com/forever/guides/holy-priest/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["HEALING"], ["INT"], ["MP5"], ["SPI"], ["CRIT"]]
+caps = {}
+standin = false
+note = "Page states the ranking 'Healing Power > Intellect > MP5 > Spirit > Critical Strike' (no intro, no caps); Healing Power 'should be prioritized above all else'. 'Critical Strike' mapped to CRIT (Method.gg says crit applies to spells too)."
+
+[[source]]
+name = "Method"
+url = "https://www.method.gg/wow-forever/class-guides/holy-priest/bis-gear-and-stats"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["HEALING", "SPI"], ["MP5"], ["INT"], ["STA"], ["CRIT"]]
+caps = {}
+standin = false
+note = "Line: '+Healing Power >= Spirit > MP5 > Intellect > Stamina > Spell Critical Strike'; the >= makes Healing Power and Spirit one tier. 'Spell Critical Strike' mapped to CRIT (Method.gg says crit applies to spells). Page carries a 'Work In Progress' caveat. No caps."
+
+[[source]]
+name = "RankedBoost"
+url = "https://rankedboost.com/world-of-warcraft/forever/class/priest/holy/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["MP5"], ["HASTE"], ["SPELL_DAMAGE"], ["INT"], ["CRIT"], ["SPI"]]
+caps = {}
+standin = false
+note = "Order 'MP5 > Haste > Spell Power > Intellect > Crit > Spirit' (weights 1.77, 1.12, 1.00, 0.90, 0.70, 0.47); tiers Stack first (MP5, Haste), Then (rest). 'Spell Power' mapped to SPELL_DAMAGE. No caps. RankedBoost weights are its own level 60 figures; 'Original game' marks values from the original game not confirmed for Forever."

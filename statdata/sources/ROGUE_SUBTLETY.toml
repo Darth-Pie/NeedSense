@@ -1,0 +1,29 @@
+[[source]]
+name = "Warcraft Tavern"
+url = "https://www.warcrafttavern.com/forever/guides/subtlety-rogue/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["AGI", "STR", "AP", "CRIT", "STA", "SPI"]]
+caps = {}
+standin = false
+note = "R24: page claims no order, so transcribed as ONE tie tier; page says: \"We're waiting to see level 60 to figure out exact stat priorities\". Subsections listed (not ranked): Agility; Strength; Attack Power; Critical Strike Chance; Stamina; Spirit. Page calls Agility 'the core stat' (emphasis, not a ranking). Only incidental figure: Malice talent gives 5% crit; no caps."
+
+[[source]]
+name = "Method"
+url = "https://www.method.gg/wow-forever/class-guides/subtlety-rogue/bis-gear-and-stats"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["WEAPON_DPS", "HIT", "EXPERTISE", "AGI", "CRIT", "STR", "STA"]]
+caps = {}
+standin = false
+note = "R24: section 'Stat Priorities' is a table of stats with descriptions and states no order or ranking, so transcribed as ONE tie tier. Table lists: Weapon Damage; Hit and Expertise; Agility; Critical Strike; Strength; Stamina. Page comments that Strength is 'slightly worse than Agility, but still good' and Weapon Damage is 'by far the biggest outright increase' (not transcribed as a ranking). 'Weapon Damage' mapped to WEAPON_DPS; 'Hit and Expertise' mapped to HIT and EXPERTISE. No caps."
+
+[[source]]
+name = "RankedBoost"
+url = "https://rankedboost.com/world-of-warcraft/forever/class/rogue/subtlety/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["HIT"], ["AGI"], ["CRIT"], ["STR", "AP"], ["HASTE"]]
+caps = {}
+standin = false
+note = "Order 'Hit > Agility > Crit > Strength = Attack Power > Haste' (weights Hit 2.31, Agility 1.52, Crit 1.08, Strength 1.00, Attack Power 1.00, Haste 0.94); Strength and Attack Power tied as written. Page also gives weapon DPS conversions (main hand 9.3 AP, off hand 4.7 AP; not transcribed as a stat). \"WoW Forever's cap is not announced\", so no cap recorded. RankedBoost weights are its own level 60 figures; 'Original game' marks values from the original game not confirmed for Forever."

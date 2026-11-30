@@ -1,0 +1,29 @@
+[[source]]
+name = "Warcraft Tavern"
+url = "https://www.warcrafttavern.com/forever/guides/enhancement-shaman/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["WEAPON_DPS", "HIT", "EXPERTISE", "STR", "CRIT", "INT", "SPELL_DAMAGE", "SPI"]]
+caps = {}
+standin = false
+note = "R24: page claims no order, so transcribed as ONE tie tier. Page says stats 'are going to be a bit in flux as Blizzard balances things'. Subsections listed (not ranked): Weapon Damage; Hit/Expertise; Strength; Critical Strike; Intellect; Spell Damage; Spirit. Incidental remarks: Intellect 'high up on the Enhancement priority list', Spirit 'not exactly the highest priority', Weapon Damage 'main point of scaling'. 'Weapon Damage' mapped to WEAPON_DPS; 'Hit/Expertise' to HIT + EXPERTISE. No caps."
+
+[[source]]
+name = "Method"
+url = "https://www.method.gg/wow-forever/class-guides/enhancement-shaman/bis-gear-and-stats"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["HIT"], ["STR"], ["INT"], ["CRIT", "AGI"], ["SPI", "MP5"]]
+caps = { HIT = 17 }
+standin = false
+note = "Line 'Hit > Strength > Intellect > Crit/Agility > Spirit/Mp5'; slash pairs treated as ties. Hit: 'Hitting atleast 8% hit rating is the most important part', 'any hit above 8% is welcome', maximum 'up to 17%'; cap recorded as 17 (percent), 8% is the stated minimum target."
+
+[[source]]
+name = "RankedBoost"
+url = "https://rankedboost.com/world-of-warcraft/forever/class/shaman/enhancement/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["HIT"], ["STR"], ["CRIT"], ["HASTE"], ["INT"], ["AP"]]
+caps = {}
+standin = false
+note = "Order 'Hit > Strength > Crit > Haste > Intellect > Attack Power' (weights 2.29, 2.00, 1.28, 1.16, 1.10, 1.00); also '1 weapon DPS = 14 Attack Power' (not transcribed as a stat). \"WoW Forever's cap is not announced\", so no cap recorded. RankedBoost weights are its own level 60 figures; 'Original game' marks values from the original game not confirmed for Forever."
