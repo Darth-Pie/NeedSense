@@ -74,6 +74,11 @@ def _m_unknown_cap_stat(r):
     _edit(r, "sources/HUNTER_MARKSMANSHIP.toml", "HIT = 9", "FOO = 9")
 
 
+def _m_unknown_source_key(r):
+    # a typo for `caps` must not silently drop the caps
+    _edit(r, "sources/HUNTER_MARKSMANSHIP.toml", "caps = { HIT = 9 }", "cap = { HIT = 9 }")
+
+
 @pytest.mark.parametrize("mutate,needle", [
     (_m_unknown_stat, "unknown stat 'FOO'"),
     (_m_no_sources, "no sources for spec"),
@@ -87,6 +92,7 @@ def _m_unknown_cap_stat(r):
     (_m_unknown_conv_stat, "unknown stat 'BAR'"),
     (_m_unknown_weight_stat, "unknown stat 'FOO'"),
     (_m_unknown_cap_stat, "unknown stat 'FOO'"),
+    (_m_unknown_source_key, "source #1: unknown field 'cap'"),
 ])
 def test_validation_errors(fixture_copy, mutate, needle):
     mutate(fixture_copy)

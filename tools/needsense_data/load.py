@@ -9,6 +9,9 @@ from .model import ClassInfo, Dataset, Source, Spec, Stat
 ARMOR_TYPES = ("CLOTH", "LEATHER", "MAIL", "PLATE")
 ROLES = ("TANK", "HEALER", "DPS")
 KINDS = ("rank", "weights")
+# Every field a [[source]] entry may have; anything else is a typo (a `cap`
+# for `caps` would silently drop the caps).
+SOURCE_FIELDS = ("name", "url", "read_on", "kind", "order", "weights", "caps", "standin", "note")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -134,6 +137,9 @@ def _load_sources(root, stats, specs):
         lst = []
         for i, t in enumerate(entries, 1):
             w = f"source #{i}: "
+            for key in t:
+                if key not in SOURCE_FIELDS:
+                    raise DataError(f"{rel}: {w}unknown field '{key}'")
             read_on = _req(rel, t, "read_on", str, w)
             if not _DATE.match(read_on):
                 raise DataError(f"{rel}: {w}read_on must be YYYY-MM-DD")
