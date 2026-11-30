@@ -192,7 +192,7 @@ Transcription is copying, not judging. The rule: if a page is ambiguous, record 
 1. **Needed over a much bigger upgrade.** The roller's gain was < 5% (or the item was tier 2 for them), *and* another member's gain was ≥ 15%, *and* the gap exceeds the close-call margin.
 2. **Rolling for two specs in one run.** In the same group, the player rolled Need on items that fit two different specs of theirs.
    - **Which specs a roll could be for (R40/R42; replaces single-spec attribution).** Each non-exempt Need gets a *set*: every spec of the player's class for which the item is a real upgrade, judged by that spec's own stat fit, under the consensus or any single guide. Only the player's loot spec and current talent spec may also use their gear-build reading. A roll whose set is empty can't be explained, so it's ignored.
-   - **When rule 2 fires.** Rule 2 fires when no single spec explains every Need the player made this run, i.e. the sets have an empty intersection. A healer who only Needs healing gear is never charged, and someone who Needs an Agility helm and then a healing ring is.
+   - **When rule 2 fires.** Rule 2 fires when no single spec explains every Need the player made this run, i.e. the sets have an empty intersection. A healer whose every Need is a real upgrade for their healing spec is never charged, and someone who Needs an Agility helm and then a healing ring is.
    - **Changing loot spec mid-run doesn't reset it.** What counts is what they actually rolled Need on, not what they declared.
    - **At most one rule-2 offense per group.**
 

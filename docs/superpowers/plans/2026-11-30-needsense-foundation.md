@@ -923,7 +923,7 @@ This is a transcription task. Copy what the pages say and don't judge it. When a
   - the roller's gain is `< rollerMaxPct` (an empty slot never qualifies), **or** the roller is tier 2;
   - the best other player's gain is `≥ bigUpgradePct`, or they have an empty slot;
   - `bestGain − rollerGain > verdict.margin`.
-- Produces: `ns.Reputation.AttributeSpec(player, item, data) -> specId`. It returns the loot spec if the item is a real upgrade for it, otherwise the class spec with the highest gain.
+- Produces: `ns.Reputation.AttributeSpec(player, item, data) -> specId`. *(Superseded 2026-11-30 by R40/R42: replaced by `ns.Reputation.FitSpecs(player, item, data) -> set`; rule 2 fires when the sets of a run have an empty intersection.)* It returns the loot spec if the item is a real upgrade for it, otherwise the class spec with the highest gain.
 - Produces: `ns.Reputation.NewRun() -> run`, and `run:RecordNeed(player, item, verdict, data, ctx) -> Offense|nil` (rule 2).
   - A roll is ignored if it's exempt, or if the player is uninspected or role-unclear.
   - Otherwise the roll is attributed to a spec, and that spec is remembered per GUID.
