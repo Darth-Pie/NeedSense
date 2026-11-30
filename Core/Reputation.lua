@@ -188,9 +188,13 @@ end
 -- Rule 2 (R40): the specs of the player's class that can explain a Need on
 -- `item`, as a set { [specId] = true }. A spec is in it when the item is a
 -- real upgrade (ns.Fit.IsReal) under ANY reading of that spec: the consensus
--- or any source, under the spec profile or the build profile. SPEC fit (the
--- question is "whose stats are these?"); fit-adjusted ranges come from
--- ns.Rank.GainRange (anyReal: some source is real).
+-- or any source, under the spec profile or, for the player's own spec, the
+-- build profile. SPEC fit (the question is "whose stats are these?");
+-- fit-adjusted ranges come from ns.Rank.GainRange (anyReal: some source is
+-- real).
+-- R42: "own spec" is the loot spec and, when known, the talent spec. A
+-- build is playstyle shown in one's own spec; an off-spec "build" made of
+-- main-spec gear would explain main-spec items.
 local function explains(player, item, specId, build, data)
   local r = ns.Rank.GainRange(player, item, specId, build, data)
   return ns.Fit.IsReal(r.consensus, r.fit) or r.anyReal
@@ -201,7 +205,8 @@ function Reputation.FitSpecs(player, item, data)
   for id, spec in pairs(data.Specs) do
     if spec.class == player.class
         and (explains(player, item, id, nil, data)
-          or explains(player, item, id, ns.Build.Detect(player, id, data), data)) then
+          or ((id == player.lootSpec or id == player.talentSpec)
+            and explains(player, item, id, ns.Build.Detect(player, id, data), data))) then
       set[id] = true
     end
   end

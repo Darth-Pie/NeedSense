@@ -1894,6 +1894,40 @@ function TestReputation:test_r40_genuine_two_spec_roller_is_caught()
   lu.assertEquals(o.itemName, "Loop")
 end
 
+function TestReputation:test_r42_off_spec_build_from_main_gear_explains_nothing()
+  -- R42: genuine_real.lua on fixture data. The Enh shaman wears four AGI
+  -- pieces (head, waist, both rings), a stat Resto does not weigh: Resto's
+  -- build reading would value AGI and "explain" the AGI helm. A build is
+  -- playstyle in one's own spec, so only the loot spec (and the talent spec,
+  -- when known) gets a build reading: helm {ENH}, then a healing ring with
+  -- an AGI sliver over his AGI 1 ring (Enh +100% raw, fit 2/40) {RESTO} ->
+  -- TWO_SPECS.
+  local sham, rogue, head = twoSpecWorld()
+  sham.equipped.FINGER1 = F.item({ slot = "FINGER", stats = { AGI = 1 } })
+  sham.equipped.FINGER2 = F.item({ slot = "FINGER", stats = { AGI = 20 } })
+  local ring = F.item({ slot = "FINGER", stats = { HEALING = 22, INT = 12, MP5 = 6, AGI = 2 }, name = "Loop", link = "[Loop]" })
+  local build = NS.Build.Detect(sham, "SHAMAN_RESTORATION", F.data)
+  lu.assertEquals(build.stat, "AGI")
+  lu.assertTrue(NS.Fit.IsReal(NS.Rank.GainRange(sham, head, "SHAMAN_RESTORATION", build, F.data).consensus,
+    NS.Rank.GainRange(sham, head, "SHAMAN_RESTORATION", build, F.data).fit))
+  near(NS.Rank.GainRange(sham, ring, "SHAMAN_ENHANCEMENT", nil, F.data).consensus.gainPct, 100)
+  lu.assertEquals(R().FitSpecs(sham, head, F.data), specSet("SHAMAN_ENHANCEMENT"))
+  lu.assertEquals(R().FitSpecs(sham, ring, F.data), specSet("SHAMAN_RESTORATION"))
+  local run = R().NewRun()
+  lu.assertNil(run:RecordNeed(sham, head, eval(head, { sham, rogue }), F.data, CTX))
+  local o = run:RecordNeed(sham, ring, eval(ring, { sham, leaf() }), F.data, CTX)
+  lu.assertNotNil(o)
+  lu.assertEquals(o.type, "TWO_SPECS")
+  -- the talent spec's build reading counts (Task 19 adds player.talentSpec):
+  -- a Resto-talented shaman with the same gear -> helm {ENH, RESTO}, so
+  -- Resto explains both Needs
+  local talented = F.clone(sham); talented.talentSpec = "SHAMAN_RESTORATION"
+  lu.assertEquals(R().FitSpecs(talented, head, F.data), specSet("SHAMAN_ENHANCEMENT", "SHAMAN_RESTORATION"))
+  run = R().NewRun()
+  lu.assertNil(run:RecordNeed(talented, head, eval(head, { talented, rogue }), F.data, CTX))
+  lu.assertNil(run:RecordNeed(talented, ring, eval(ring, { talented, leaf() }), F.data, CTX))
+end
+
 function TestReputation:test_r40_shadow_item_then_healing_item_is_two_specs()
   -- The reviewer's twospecs_mirror on fixture data: the priest Needs a
   -- Shadow robe (SD 30 + INT 12: Holy and Discipline value only its INT,
