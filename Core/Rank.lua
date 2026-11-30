@@ -4,7 +4,7 @@ local Rank = {}
 ns.Rank = Rank
 
 local function isReal(e)
-  return e.emptySlot or (e.gainPct ~= nil and e.gainPct >= ns.Defaults.realUpgradePct)
+  return e.emptySlot or (e.gainPct ~= nil and e.gainPct >= ns.Defaults.realUpgradePct - ns.Defaults.tolerance)
 end
 
 local function better(a, b)
@@ -36,6 +36,7 @@ end
 local function entryFor(player, item, specId, profile, tier, buildStat, data)
   local g = ns.Gain.Compute(player, item, profile, data)
   if g.incomparable then return nil end
+  if g.zeroCurrent and player.roleUnclear then return nil end
   return {
     player = player, specId = specId, gainPct = g.gainPct, emptySlot = g.emptySlot,
     replacedName = g.replacedName, tier = tier, buildStat = buildStat,
@@ -58,7 +59,7 @@ end
 local function specMultiplier(entry, data)
   local D = ns.Defaults
   local spec = data.Specs[entry.specId]
-  return D.agreementMultiplier[spec and spec.agreement] or D.agreementMultiplier.high
+  return D.agreementMultiplier[spec and spec.agreement] or D.agreementMultiplier.low
 end
 
 function Rank.Evaluate(item, players, data)
@@ -70,24 +71,26 @@ function Rank.Evaluate(item, players, data)
   local specList, buildList = {}, {}
 
   for _, player in ipairs(players) do
-    local specs = usableSpecs(player, data)
-    if not player.inspected or #specs == 0 then
-      verdict.unchecked[#verdict.unchecked + 1] = player.name
-    elseif ns.Eligibility.CanUse(player, item, data) then
-      local tier = ns.Eligibility.Tier(player, item, data)
-      local bestSpec, bestBuild
-      for _, specId in ipairs(specs) do
-        local spec = data.Specs[specId]
-        local e = entryFor(player, item, specId, { weights = spec.weights, caps = spec.caps }, tier, nil, data)
-        if e and (not bestSpec or better(e, bestSpec)) then bestSpec = e end
+    if ns.Eligibility.CanUse(player, item, data) then
+      local specs = usableSpecs(player, data)
+      if not player.inspected or #specs == 0 then
+        verdict.unchecked[#verdict.unchecked + 1] = player.name
+      else
+        local tier = ns.Eligibility.Tier(player, item, data)
+        local bestSpec, bestBuild
+        for _, specId in ipairs(specs) do
+          local spec = data.Specs[specId]
+          local e = entryFor(player, item, specId, { weights = spec.weights, caps = spec.caps }, tier, nil, data)
+          if e and (not bestSpec or better(e, bestSpec)) then bestSpec = e end
 
-        local build = ns.Build.Detect(player, specId, data)
-        local profile = ns.Build.Profile(specId, build, data)
-        local b = entryFor(player, item, specId, profile, tier, profile.buildStat, data)
-        if b and (not bestBuild or better(b, bestBuild)) then bestBuild = b end
+          local build = ns.Build.Detect(player, specId, data)
+          local profile = ns.Build.Profile(specId, build, data)
+          local b = entryFor(player, item, specId, profile, tier, profile.buildStat, data)
+          if b and (not bestBuild or better(b, bestBuild)) then bestBuild = b end
+        end
+        if bestSpec then specList[#specList + 1] = bestSpec end
+        if bestBuild then buildList[#buildList + 1] = bestBuild end
       end
-      if bestSpec then specList[#specList + 1] = bestSpec end
-      if bestBuild then buildList[#buildList + 1] = bestBuild end
     end
   end
 
@@ -107,7 +110,7 @@ function Rank.Evaluate(item, players, data)
     verdict.outcome = "split"
   elseif #top >= 2 and ((top[1].emptySlot and top[2].emptySlot)
       or (not top[1].emptySlot and not top[2].emptySlot
-          and top[1].gainPct - top[2].gainPct <= verdict.margin)) then
+          and top[1].gainPct - top[2].gainPct <= verdict.margin + D.tolerance)) then
     verdict.outcome = "close"
   else
     verdict.outcome = "clear"

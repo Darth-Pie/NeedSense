@@ -50,12 +50,88 @@ function TestRank:test_close_call_uses_agreement()
   local v = NS.Rank.Evaluate(item, { mage, lock }, data)
   lu.assertEquals(v.margin, 7.5)
   lu.assertEquals(v.outcome, "close")
+  -- gap 6 sits between 5 and 7.5: close only because medium widens the margin
+  lock.equipped.CHEST = old("CHEST", "SPELL_DAMAGE", 1, 100, 6)
+  v = NS.Rank.Evaluate(item, { mage, lock }, data)
+  lu.assertEquals(v.outcome, "close")
+  lu.assertEquals(NS.Rank.Evaluate(item, { mage, lock }, F.data).outcome, "clear")
+  lock.equipped.CHEST = old("CHEST", "SPELL_DAMAGE", 1, 100, 9)
   -- with the high-agreement fixture, margin 5 and gap 3 is still close; gap 7 is clear
   lock.equipped.CHEST = old("CHEST", "SPELL_DAMAGE", 1, 100, 4.5 + 1.5) -- +6, gap 6 > 5
   lu.assertEquals(NS.Rank.Evaluate(item, { mage, lock }, F.data).outcome, "clear")
   -- low agreement on one spec widens margin to 10: gap 6 is close
   data.Specs.WARLOCK_AFFLICTION.agreement = "low"
-  lu.assertEquals(NS.Rank.Evaluate(item, { mage, lock }, data).margin, 10)
+  v = NS.Rank.Evaluate(item, { mage, lock }, data)
+  lu.assertEquals(v.margin, 10)
+  lu.assertEquals(v.outcome, "close")
+end
+
+function TestRank:test_missing_or_unknown_agreement_widens_margin()
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100 } })
+  local function margin(agreement)
+    local data = F.clone(F.data)
+    data.Specs.MAGE_FROST.agreement = agreement
+    data.Specs.WARLOCK_AFFLICTION.agreement = agreement
+    local mage = F.player({ guid = "m", name = "A", equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, 100, 30) } })
+    local lock = F.player({ guid = "w", name = "B", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+      equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, 100, 20) } })
+    return NS.Rank.Evaluate(item, { mage, lock }, data)
+  end
+  lu.assertEquals(margin(nil).margin, 10)
+  lu.assertEquals(margin("bogus").margin, 10)
+  lu.assertEquals(margin(nil).outcome, "close") -- gap 10 <= 10
+end
+
+function TestRank:test_real_upgrade_boundary_is_inclusive()
+  -- MM hunter, AGI 20 -> 21 is exactly +5% but computes as 4.9999999999999964
+  local item = F.item({ slot = "HEAD", armorType = "MAIL", stats = { AGI = 21 } })
+  local hunter = F.player({ guid = "h", name = "Hunt", class = "HUNTER", lootSpec = "HUNTER_MARKSMANSHIP",
+    equipped = { HEAD = F.item({ slot = "HEAD", stats = { AGI = 20 } }) } })
+  local v = NS.Rank.Evaluate(item, { hunter }, F.data)
+  lu.assertEquals(#v.bySpec, 1)
+  lu.assertEquals(v.outcome, "clear")
+end
+
+function TestRank:test_margin_boundary_is_inclusive()
+  -- gains 10 vs 5 with high agreement: gap exactly the margin of 5 -> close
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100 } })
+  local mage = F.player({ guid = "m", name = "A", equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, 100, 10) } })
+  local lock = F.player({ guid = "w", name = "B", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, 100, 5) } })
+  lu.assertEquals(NS.Rank.Evaluate(item, { mage, lock }, F.data).outcome, "close")
+  -- gap 5.5 is clear
+  lock.equipped.CHEST = old("CHEST", "SPELL_DAMAGE", 1, 100, 6)
+  mage.equipped.CHEST = old("CHEST", "SPELL_DAMAGE", 1, 100, 11.5)
+  lu.assertEquals(NS.Rank.Evaluate(item, { mage, lock }, F.data).outcome, "clear")
+end
+
+function TestRank:test_uncallable_player_not_unchecked()
+  -- an uninspected mage cannot wear mail: not listed as unchecked
+  local item = F.item({ slot = "HEAD", armorType = "MAIL", stats = { AGI = 10 } })
+  local mage = F.player({ name = "Cloth", inspected = false })
+  local v = NS.Rank.Evaluate(item, { mage }, F.data)
+  lu.assertEquals(v.unchecked, {})
+  lu.assertEquals(v.outcome, "none")
+end
+
+function TestRank:test_zero_current_role_unclear_skipped()
+  -- Mail head AGI 100 + HEALING 10. Shaman wears a pure-AGI head: under Resto
+  -- the current item is worth 0 (zeroCurrent), so that spec must be skipped;
+  -- under Enh the item is +0%, not real. Hunter +160% is top.
+  local item = F.item({ slot = "HEAD", armorType = "MAIL", stats = { AGI = 100, HEALING = 10 } })
+  local shaman = F.player({ guid = "s", name = "Shamy", class = "SHAMAN", roleUnclear = true,
+    candidateSpecs = { "SHAMAN_ENHANCEMENT", "SHAMAN_RESTORATION" },
+    equipped = { HEAD = F.item({ slot = "HEAD", stats = { AGI = 100 } }) } })
+  local hunter = F.player({ guid = "h", name = "Hunt", class = "HUNTER", lootSpec = "HUNTER_MARKSMANSHIP",
+    equipped = { HEAD = old("HEAD", "AGI", 0.6, 60, 160) } })
+  local v = NS.Rank.Evaluate(item, { shaman, hunter }, F.data)
+  lu.assertEquals(names(v.bySpec), { "Hunt" })
+  lu.assertEquals(names(v.byBuild), { "Hunt" })
+  -- a player with a known (non-unclear) spec keeps the empty-slot reading
+  local resto = F.player({ guid = "r", name = "Resto", class = "SHAMAN", lootSpec = "SHAMAN_RESTORATION",
+    equipped = shaman.equipped })
+  v = NS.Rank.Evaluate(item, { resto }, F.data)
+  lu.assertTrue(v.bySpec[1].emptySlot)
 end
 
 function TestRank:test_split_by_build()
@@ -133,17 +209,26 @@ end
 
 function TestRank:test_role_unclear_uses_best_candidate()
   -- Mail HEAD AGI 100 (enh 60) HEALING 100 (resto 50). Enh old +8, resto old +20.
+  -- Best candidate (resto) is tried first, middle and last; missing spec skipped.
   local item = F.item({ slot = "HEAD", armorType = "MAIL", stats = { AGI = 100, HEALING = 100 } })
-  local shaman = F.player({ guid = "s", name = "Shamy", class = "SHAMAN",
-    roleUnclear = true, candidateSpecs = { "SHAMAN_ENHANCEMENT", "SHAMAN_GHOST", "SHAMAN_RESTORATION" },
-    equipped = { HEAD = F.item({ slot = "HEAD", stats = {
-      AGI = 60 / 1.08 / 0.6, HEALING = 50 / 1.20 / 0.5 } }) } })
-  -- Cross-check: enh old = 0.6*AGI only counts AGI; resto old = 0.5*HEALING only.
-  local v = NS.Rank.Evaluate(item, { shaman }, F.data)
-  lu.assertEquals(#v.bySpec, 1)
-  lu.assertEquals(v.bySpec[1].specId, "SHAMAN_RESTORATION")
-  lu.assertAlmostEquals(v.bySpec[1].gainPct, 20, 1e-6)
-  lu.assertEquals(#v.unchecked, 0)
+  local orders = {
+    { "SHAMAN_RESTORATION", "SHAMAN_GHOST", "SHAMAN_ENHANCEMENT" },
+    { "SHAMAN_ENHANCEMENT", "SHAMAN_RESTORATION", "SHAMAN_GHOST" },
+    { "SHAMAN_GHOST", "SHAMAN_ENHANCEMENT", "SHAMAN_RESTORATION" },
+  }
+  for _, order in ipairs(orders) do
+    local shaman = F.player({ guid = "s", name = "Shamy", class = "SHAMAN",
+      roleUnclear = true, candidateSpecs = order,
+      equipped = { HEAD = F.item({ slot = "HEAD", stats = {
+        AGI = 60 / 1.08 / 0.6, HEALING = 50 / 1.20 / 0.5 } }) } })
+    local v = NS.Rank.Evaluate(item, { shaman }, F.data)
+    lu.assertEquals(#v.bySpec, 1)
+    lu.assertEquals(v.bySpec[1].specId, "SHAMAN_RESTORATION")
+    lu.assertAlmostEquals(v.bySpec[1].gainPct, 20, 1e-6)
+    lu.assertEquals(#v.byBuild, 1)
+    lu.assertEquals(v.byBuild[1].specId, "SHAMAN_RESTORATION")
+    lu.assertEquals(#v.unchecked, 0)
+  end
 end
 
 function TestRank:test_empty_slot_sorts_first_and_unscored()

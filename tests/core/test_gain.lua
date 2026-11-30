@@ -150,3 +150,25 @@ function TestGain:test_unknown_slot_incomparable()
   lu.assertNil(r.replacedName)
   lu.assertEquals(r.incomparable, "UNKNOWN_SLOT")
 end
+
+function TestGain:test_zero_value_current_with_valuable_new_is_empty_zerocurrent()
+  local p = F.player({ equipped = { CHEST = F.item({ slot = "CHEST", stats = { AGI = 50 }, name = "Junk" }) } })
+  local r = compute(p, it("CHEST", 61))
+  lu.assertEquals(r.emptySlot, true)
+  lu.assertEquals(r.zeroCurrent, true)
+  lu.assertNil(r.gainPct)
+end
+
+function TestGain:test_zero_value_both_is_zero_gain()
+  local p = F.player({ equipped = { CHEST = F.item({ slot = "CHEST", stats = { AGI = 50 }, name = "Junk" }) } })
+  local r = compute(p, F.item({ slot = "CHEST", stats = { AGI = 70 } }))
+  lu.assertEquals(r.emptySlot, false)
+  lu.assertEquals(r.gainPct, 0)
+  lu.assertNil(r.zeroCurrent)
+end
+
+function TestGain:test_literally_empty_slot_not_zerocurrent()
+  local r = compute(F.player({ equipped = {} }), it("CHEST", 61))
+  lu.assertEquals(r.emptySlot, true)
+  lu.assertNil(r.zeroCurrent)
+end

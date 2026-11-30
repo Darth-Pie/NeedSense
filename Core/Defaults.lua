@@ -5,6 +5,7 @@ ns.Defaults = {
   agreementMultiplier = { high = 1, medium = 1.5, low = 2 },
   winWeight = 1.0, lossWeight = 0.5, fadeDays = 90, warnPoints = 2.0,
   buildMinItems = 4, buildLevelWindow = 10, buildMinQuality = 3, buildLowScore = 0.25,
+  tolerance = 1e-6,
   maxLines = 3, maxLineBytes = 255,
   announceNone = true, introLine = true, warnPublic = false,
 }

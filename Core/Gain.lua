@@ -103,11 +103,18 @@ function Gain.Compute(player, item, profile, data)
       chosen = e
     end
   end
-  if not chosen or chosen.value == 0 then
+  if not chosen then
     return { gainPct = nil, emptySlot = true, replacedName = nil }
   end
 
   local newValue = ns.Value.ItemValue(item.stats, profile, chosen.totals)
+  if chosen.value == 0 then
+    -- Worthless current item: an upgrade if the new one is worth anything.
+    if newValue > 0 then
+      return { gainPct = nil, emptySlot = true, replacedName = nil, zeroCurrent = true }
+    end
+    return { gainPct = 0, emptySlot = false, replacedName = table.concat(chosen.names, " + ") }
+  end
   return {
     gainPct = (newValue - chosen.value) / chosen.value * 100,
     emptySlot = false,
