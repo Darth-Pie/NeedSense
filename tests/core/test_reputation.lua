@@ -203,17 +203,19 @@ function TestReputation:test_empty_slot_roller_never_offends()
 end
 
 function TestReputation:test_low_agreement_blocks()
+  -- Design 5.5 fallback: the agreement bar applies when a spec involved has
+  -- fewer than 2 sources (here, the spec whose agreement is changed).
   local item, roller = chest(), mage(2)
-  local data = F.clone(F.data)
+  local data = F.singleSource(F.clone(F.data), "WARLOCK_AFFLICTION")
   data.Specs.WARLOCK_AFFLICTION.agreement = "low"
   lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, lock(22) }, data), data, CTX))
-  data = F.clone(F.data)
+  data = F.singleSource(F.clone(F.data), "MAGE_FROST")
   data.Specs.MAGE_FROST.agreement = "low"
   lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, lock(22) }, data), data, CTX))
-  data = F.clone(F.data)
+  data = F.singleSource(F.clone(F.data), "WARLOCK_AFFLICTION")
   data.Specs.WARLOCK_AFFLICTION.agreement = nil
   lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, lock(22) }, data), data, CTX))
-  data = F.clone(F.data)
+  data = F.singleSource(F.clone(F.data), "MAGE_FROST", "WARLOCK_AFFLICTION")
   data.Specs.MAGE_FROST.agreement = "medium"
   data.Specs.WARLOCK_AFFLICTION.agreement = "medium"
   lu.assertNotNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, lock(22) }, data), data, CTX))
@@ -635,7 +637,9 @@ function TestReputation:test_greed_player_who_cannot_use_item_is_ignored()
 end
 
 function TestReputation:test_greed_low_agreement_gain_blocks()
-  local d = F.clone(F.data)
+  -- Design 5.5 fallback: only a spec with fewer than 2 sources keeps the
+  -- agreement bar.
+  local d = F.singleSource(F.clone(F.data), "MAGE_FROST")
   d.Specs.MAGE_FROST.agreement = "low"
   local roller = mage(3)
   lu.assertNil((greed(roller, { roller, lock(1) }, chest(), d)))
@@ -643,12 +647,12 @@ function TestReputation:test_greed_low_agreement_gain_blocks()
   d.Specs.MAGE_FROST.agreement = nil
   lu.assertNil((greed(roller, { roller, lock(1) }, chest(), d)))
   -- another player's shaky spec with a +3% gain
-  local d2 = F.clone(F.data)
+  local d2 = F.singleSource(F.clone(F.data), "WARLOCK_AFFLICTION")
   d2.Specs.WARLOCK_AFFLICTION.agreement = "low"
   local r2 = mage(1)
   lu.assertNil((greed(r2, { r2, lock(3) }, chest(), d2)))
   -- no gain (or a loss) under a shaky spec is no reason to hold back
-  local d3 = F.clone(F.data)
+  local d3 = F.singleSource(F.clone(F.data), "MAGE_FROST")
   d3.Specs.MAGE_FROST.agreement = "low"
   lu.assertNotNil((greed(mage(0), { mage(0), lock(1) }, chest(), d3)))
   lu.assertNotNil((greed(mage(-3), { mage(-3), lock(1) }, chest(), d3)))
@@ -804,4 +808,283 @@ function TestReputation:test_greed_uninspected_other_records_nothing()
     lu.assertNil((greed(roller, { roller, ghost }, chest(), nil, true, function(v) v.unchecked = {} end)))
   end
   lu.assertNotNil((greed(roller, { roller, lock(1) }, chest())))
+end
+
+-- ===== Task 17: per-item source check (design 5.5) =====
+
+local function near(actual, expected)
+  lu.assertEquals(type(actual), "number")
+  lu.assertAlmostEquals(actual, expected, 1e-6)
+end
+
+-- Cloth chest SD 100 + SPELL_CRIT `crit`. The fixture guides dispute crit:
+-- Frost crit weight 9.8 / 4.2 / 7 (consensus 7), Affliction 8.4 / 2.8 / 5.6.
+local function critChest(crit)
+  return F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, SPELL_CRIT = crit },
+    name = "Robe", link = "[Robe]" })
+end
+
+local function sdPlayer(guid, name, class, spec, newValue, gain)
+  return F.player({ guid = guid, name = name, class = class, lootSpec = spec,
+    equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, newValue, gain) } })
+end
+
+-- Each listed spec gets two sources equal to its consensus (full agreement).
+local function agreeing(data, ...)
+  for _, id in ipairs({ ... }) do
+    local s = data.Specs[id].scores
+    F.setSources(data, id, { s, s })
+  end
+  return data
+end
+
+-- Runs fn with some ns.Defaults overridden, restoring them even on failure.
+local function withDefaults(overrides, fn)
+  local saved = {}
+  for k, v in pairs(overrides) do saved[k] = NS.Defaults[k]; NS.Defaults[k] = v end
+  local ok, err = pcall(fn)
+  for k, v in pairs(saved) do NS.Defaults[k] = v end
+  if not ok then error(err, 0) end
+end
+
+function TestReputation:test_rule1_low_agreement_records_when_every_source_agrees()
+  -- Low agreement no longer blocks when the specs have 2+ sources and every
+  -- source agrees: SD chest, +2 vs +22 under every Frost/Affliction source.
+  local item, roller = chest(), mage(2)
+  local data = F.clone(F.data)
+  data.Specs.MAGE_FROST.agreement = "low"
+  data.Specs.WARLOCK_AFFLICTION.agreement = "low"
+  local o = R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, lock(22) }, data), data, CTX)
+  lu.assertNotNil(o)
+  near(o.rollerGain, 2)
+  near(o.best.gainPct, 22)
+  data.Specs.WARLOCK_AFFLICTION.agreement = nil
+  lu.assertNotNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, lock(22) }, data), data, CTX))
+end
+
+function TestReputation:test_rule1_one_source_rating_roller_real_blocks()
+  -- Crit chest (crit 2). Roller: consensus 114 -> +2, Guide A 119.6 -> +7.0.
+  -- Warlock: worn 105.6/1.25 -> +25 even under his lowest source (B).
+  local item = critChest(2)
+  local roller = sdPlayer("m", "Roller", "MAGE", "MAGE_FROST", 114, 2)
+  local w = sdPlayer("w", "Lock", "WARLOCK", "WARLOCK_AFFLICTION", 105.6, 25)
+  local v = eval(item, { roller, w })
+  lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, v, F.data, CTX))
+  near(v.bySpec[1].gainLow, 25)
+  -- control: Frost guides agreeing on crit -> +2 under every source -> offense
+  local d = agreeing(F.clone(F.data), "MAGE_FROST")
+  local o = R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, w }, d), d, CTX)
+  lu.assertNotNil(o)
+  near(o.rollerGain, 2)
+end
+
+function TestReputation:test_rule1_one_source_rating_best_other_small_blocks()
+  -- Crit chest (crit 2), Frost guides agreeing: roller +2 everywhere. Warlock
+  -- worn 111.2/1.2: consensus +20, but Guide B (105.6) only +13.96 < 15.
+  local item = critChest(2)
+  local d = agreeing(F.clone(F.data), "MAGE_FROST")
+  local roller = sdPlayer("m", "Roller", "MAGE", "MAGE_FROST", 114, 2)
+  local w = sdPlayer("w", "Lock", "WARLOCK", "WARLOCK_AFFLICTION", 111.2, 20)
+  local v = eval(item, { roller, w }, d)
+  lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, v, d, CTX))
+  near(v.bySpec[1].gainPct, 20)
+  near(v.bySpec[1].gainLow, 105.6 / (111.2 / 1.2) * 100 - 100)
+  -- control: Affliction guides agreeing too -> +20 everywhere -> offense
+  agreeing(d, "WARLOCK_AFFLICTION")
+  lu.assertNotNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, w }, d), d, CTX))
+end
+
+function TestReputation:test_rule1_gap_uses_range_bounds_and_base_margin()
+  -- Crit chest (crit 1). Roller: consensus 107 -> +2, Guide A 109.8 -> +4.67
+  -- (high). Warlock worn 105.6/1.2: consensus +20, Guide B 102.8 -> +16.82
+  -- (low). Gap on the bounds 12.15; on the consensus 18.
+  local item = critChest(1)
+  local roller = sdPlayer("m", "Roller", "MAGE", "MAGE_FROST", 107, 2)
+  local w = sdPlayer("w", "Lock", "WARLOCK", "WARLOCK_AFFLICTION", 105.6, 20)
+  withDefaults({ closeMarginPts = 13 }, function()
+    local v = eval(item, { roller, w })
+    lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, v, F.data, CTX))
+    near(v.bySpec[1].gainLow, 102.8 / (105.6 / 1.2) * 100 - 100)
+  end)
+  withDefaults({ closeMarginPts = 12 }, function()
+    lu.assertNotNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, w }), F.data, CTX))
+  end)
+  -- The per-item check uses the base margin, not verdict.margin: a role-unclear
+  -- priest with a single-source, medium-agreement spec tops the list, so the
+  -- verdict takes the old rule (10 x 1.5 = 15). Rule 1 still compares 12.15 to 10.
+  withDefaults({ closeMarginPts = 10 }, function()
+    local d = F.singleSource(F.clone(F.data), "PRIEST_HOLY")
+    d.Specs.PRIEST_HOLY.agreement = "medium"
+    local u = F.player({ guid = "u", name = "Unclear", class = "PRIEST", roleUnclear = true,
+      candidateSpecs = { "PRIEST_HOLY" }, equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 0.2, 20, 50) } })
+    local v = eval(item, { roller, w, u }, d)
+    lu.assertEquals(v.bySpec[1].player.guid, "u")
+    lu.assertEquals(v.margin, 15)
+    lu.assertNotNil(R().EvaluateBiggerUpgrade(roller, true, v, d, CTX))
+  end)
+end
+
+function TestReputation:test_rule1_gap_boundary_favours_roller()
+  -- Margin raised to 20.5: roller +0, warlock +20.5 (computes as
+  -- 20.500000000000014). A gap equal to the margin is not "beyond" it.
+  local item, roller = chest(), mage(0)
+  withDefaults({ closeMarginPts = 20.5 }, function()
+    lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, lock(20.5) }), F.data, CTX))
+  end)
+  withDefaults({ closeMarginPts = 20 }, function()
+    lu.assertNotNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, lock(20.5) }), F.data, CTX))
+  end)
+end
+
+function TestReputation:test_rule1_single_source_side_keeps_agreement_check()
+  -- Both specs low agreement. With 2+ sources each the ranges decide (offense);
+  -- if either side has fewer than 2 sources the old agreement bar applies.
+  local item, roller = chest(), mage(2)
+  local function run(mutate)
+    local d = F.clone(F.data)
+    d.Specs.MAGE_FROST.agreement = "low"
+    d.Specs.WARLOCK_AFFLICTION.agreement = "low"
+    mutate(d)
+    return R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, lock(22) }, d), d, CTX)
+  end
+  lu.assertNotNil(run(function() end))
+  lu.assertNil(run(function(d) F.singleSource(d, "WARLOCK_AFFLICTION") end))
+  lu.assertNil(run(function(d) F.singleSource(d, "MAGE_FROST") end))
+  lu.assertNil(run(function(d) d.Specs.MAGE_FROST.sourceWeights = nil end))
+end
+
+function TestReputation:test_rule1_fallback_keeps_old_margin()
+  -- The roller's spec has one source, so rule 1 keeps today's logic, including
+  -- today's margin (closeMarginPts x the top two's agreement), although the
+  -- verdict itself (two 3-source warlocks on top) uses the per-item margin.
+  withDefaults({ closeMarginPts = 8 }, function()
+    local d = F.singleSource(F.clone(F.data), "MAGE_FROST")
+    d.Specs.WARLOCK_AFFLICTION.agreement = "medium"
+    local roller = mage(4)
+    local w2 = lock(6)
+    w2.guid, w2.name = "w2", "Lock2"
+    local v = eval(chest(), { roller, lock(15.5), w2 }, d)
+    lu.assertEquals(v.margin, 8)
+    -- old margin 8 x 1.5 = 12 >= gap 11.5 -> nil
+    lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, v, d, CTX))
+    d.Specs.WARLOCK_AFFLICTION.agreement = "high" -- old margin 8 < 11.5
+    v = eval(chest(), { roller, lock(15.5), w2 }, d)
+    lu.assertNotNil(R().EvaluateBiggerUpgrade(roller, true, v, d, CTX))
+  end)
+end
+
+function TestReputation:test_rule1_source_reading_roller_slot_as_empty_blocks()
+  -- Frost sources: the consensus, and one without INT. The roller's worn chest
+  -- carries only INT: worthless under that guide, so there the drop fills an
+  -- empty slot for him (gainHigh = math.huge) -> never "needed over a bigger
+  -- upgrade". Chest SD 100 + INT 10; consensus +2.
+  local d = F.setSources(F.clone(F.data), "MAGE_FROST", {
+    F.data.Specs.MAGE_FROST.scores, { SPELL_DAMAGE = 1.0, SPELL_HIT = 0.8, SPELL_CRIT = 0.5 } })
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, INT = 10 },
+    name = "Robe", link = "[Robe]" })
+  local roller = F.player({ guid = "m", name = "Roller", equipped = { CHEST = old("CHEST", "INT", 0.3, 103, 2) } })
+  lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, lock(22) }, d), d, CTX))
+  -- control: both Frost sources weigh INT -> +2 everywhere -> offense
+  d = agreeing(F.clone(F.data), "MAGE_FROST")
+  lu.assertNotNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, lock(22) }, d), d, CTX))
+end
+
+function TestReputation:test_greed_low_agreement_multi_source_records()
+  -- A shaky (low or missing agreement) spec with 2+ sources no longer blocks
+  -- rule 3 when no source rates the item a real upgrade.
+  local d = F.clone(F.data)
+  d.Specs.MAGE_FROST.agreement = "low"
+  local roller = mage(3)
+  lu.assertNotNil((greed(roller, { roller, lock(1) }, chest(), d)))
+  d.Specs.MAGE_FROST.agreement = nil
+  lu.assertNotNil((greed(roller, { roller, lock(1) }, chest(), d)))
+  d.Specs.WARLOCK_AFFLICTION.agreement = "low"
+  local r2 = mage(1)
+  lu.assertNotNil((greed(r2, { r2, lock(3) }, chest(), d)))
+end
+
+function TestReputation:test_greed_one_source_real_upgrade_for_other_blocks()
+  -- Crit chest (crit 2), Frost guides agreeing: roller +2. Warlock worn
+  -- 111.2/1.03: consensus +3, but Guide A (116.8) +8.2 -> a real upgrade.
+  local item = critChest(2)
+  local d = agreeing(F.clone(F.data), "MAGE_FROST")
+  local roller = sdPlayer("m", "Roller", "MAGE", "MAGE_FROST", 114, 2)
+  local w = sdPlayer("w", "Lock", "WARLOCK", "WARLOCK_AFFLICTION", 111.2, 3)
+  local o, v = greed(roller, { roller, w }, item, d)
+  lu.assertEquals(#v.bySpec + #v.byBuild, 0)
+  lu.assertNil(o)
+  -- control: Affliction guides agreeing -> +3 everywhere -> offense
+  agreeing(d, "WARLOCK_AFFLICTION")
+  lu.assertNotNil((greed(roller, { roller, w }, item, d)))
+  -- inclusive threshold: one source at exactly +5% (it computes as
+  -- 4.9999999999999973) is a real upgrade; the consensus is +2.16%.
+  local d5 = agreeing(F.clone(F.data), "MAGE_FROST")
+  F.setSources(d5, "WARLOCK_AFFLICTION", { F.data.Specs.WARLOCK_AFFLICTION.scores,
+    { SPELL_DAMAGE = 1.0, SPELL_HIT = 0.8, SPELL_CRIT = 0.61, STA = 0.2 } })
+  local r1 = sdPlayer("m", "Roller", "MAGE", "MAGE_FROST", 107, 2)
+  local w5 = sdPlayer("w", "Lock", "WARLOCK", "WARLOCK_AFFLICTION", 100 + 0.61 * 14, 5)
+  lu.assertNil((greed(r1, { r1, w5 }, critChest(1), d5)))
+end
+
+function TestReputation:test_rule1_empty_slot_best_other_counts()
+  -- The best other fills an empty slot: above any percentage, under the
+  -- ranges and under the single-source fallback alike.
+  local item, roller = chest(), mage(2)
+  local bare = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION" })
+  local o = R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, bare }), F.data, CTX)
+  lu.assertNotNil(o)
+  lu.assertTrue(o.best.emptySlot)
+  local d = F.singleSource(F.clone(F.data), "MAGE_FROST", "WARLOCK_AFFLICTION")
+  o = R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, bare }, d), d, CTX)
+  lu.assertNotNil(o)
+  lu.assertTrue(o.best.emptySlot)
+end
+
+function TestReputation:test_greed_one_source_real_upgrade_for_roller_blocks()
+  -- Crit chest (crit 2): the roller's consensus +2, Guide A +7.0.
+  local item = critChest(2)
+  local roller = sdPlayer("m", "Roller", "MAGE", "MAGE_FROST", 114, 2)
+  lu.assertNil((greed(roller, { roller }, item)))
+  local d = agreeing(F.clone(F.data), "MAGE_FROST")
+  lu.assertNotNil((greed(roller, { roller }, item, d)))
+end
+
+function TestReputation:test_greed_source_reading_slot_as_empty_blocks()
+  -- Affliction sources: the consensus, and one without STA. The warlock's worn
+  -- chest carries only STA (consensus +1 for an SD chest), so under that
+  -- guide the drop fills an empty slot for him.
+  local d = F.setSources(F.clone(F.data), "WARLOCK_AFFLICTION", {
+    F.data.Specs.WARLOCK_AFFLICTION.scores, { SPELL_DAMAGE = 1.0, SPELL_HIT = 0.8, SPELL_CRIT = 0.4 } })
+  local roller = mage(2)
+  local w = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    equipped = { CHEST = old("CHEST", "STA", 0.2, 100, 1) } })
+  lu.assertNil((greed(roller, { roller, w }, chest(), d)))
+  d = agreeing(F.clone(F.data), "WARLOCK_AFFLICTION")
+  lu.assertNotNil((greed(roller, { roller, w }, chest(), d)))
+end
+
+function TestReputation:test_greed_source_build_reading_blocks()
+  -- Frost sources: the consensus, and one rating SD at 0.5. Drop: chest
+  -- SD 100 + STA 10. The other mage wears an SD 102 chest, 4 STA pieces and 3
+  -- SPI pieces -> STA build, share 4/8. Spec reading: -1.96% under every
+  -- source. Build reading (STA weight 0.5): consensus 105/102 -> +2.94%, the
+  -- half-SD guide 55/51 -> +7.84% (real).
+  local function data(halfSD)
+    local s = F.data.Specs.MAGE_FROST.scores
+    local other = F.clone(s)
+    if halfSD then other.SPELL_DAMAGE = 0.5 end
+    return F.setSources(F.clone(F.data), "MAGE_FROST", { s, other })
+  end
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, STA = 10 },
+    name = "Robe", link = "[Robe]" })
+  local roller = mage(2)
+  local n = F.player({ guid = "n", name = "Other", equipped = {
+    CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 102 } }) } })
+  for _, slot in ipairs({ "HEAD", "NECK", "BACK", "WRIST" }) do n.equipped[slot] = F.item({ slot = slot, stats = { STA = 10 } }) end
+  for _, slot in ipairs({ "HANDS", "WAIST", "FEET" }) do n.equipped[slot] = F.item({ slot = slot, stats = { SPI = 1 } }) end
+  local o, v = greed(roller, { roller, n }, item, data(true))
+  lu.assertEquals(#v.bySpec + #v.byBuild, 0)
+  lu.assertNil(o)
+  -- control: both sources rate SD alike -> +2.94% at most -> offense
+  lu.assertNotNil((greed(roller, { roller, n }, item, data(false))))
 end

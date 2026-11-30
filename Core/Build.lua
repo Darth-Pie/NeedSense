@@ -49,15 +49,22 @@ function Build.Detect(player, specId, data)
   return { stat = bestStat, share = counts[bestStat] / qualifying }
 end
 
--- Spec profile, boosted for the detected build stat. Never mutates data.
-function Build.Profile(specId, build, data)
-  local spec = data.Specs[specId]
-  local profile = { weights = copy(spec.weights), caps = copy(spec.caps) }
+-- Profile from any weight table (the consensus or one source's), boosted for
+-- the detected build stat: weight = max(scores[stat] or 0, share) x budget,
+-- where `scores` are that table's own per-budget scores. Never mutates input.
+function Build.ProfileFrom(weights, caps, scores, build, data)
+  local profile = { weights = copy(weights), caps = copy(caps) }
   if not build then return profile end
   local stat = data.Stats and data.Stats[build.stat]
   if not stat then return profile end
-  local score = (spec.scores or {})[build.stat] or 0
+  local score = (scores or {})[build.stat] or 0
   profile.weights[build.stat] = math.max(score, build.share) * stat.budget
   profile.buildStat = build.stat
   return profile
+end
+
+-- Spec (consensus) profile, boosted for the detected build stat.
+function Build.Profile(specId, build, data)
+  local spec = data.Specs[specId]
+  return Build.ProfileFrom(spec.weights, spec.caps, spec.scores, build, data)
 end

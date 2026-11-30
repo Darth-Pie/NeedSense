@@ -39,8 +39,9 @@ function TestRank:test_design_example_clear()
 end
 
 function TestRank:test_close_call_uses_agreement()
-  -- gains 12 vs 9: gap 3. medium agreement -> margin 5 * 1.5 = 7.5 -> close
-  local data = F.clone(F.data)
+  -- gains 12 vs 9: gap 3. medium agreement -> margin 5 * 1.5 = 7.5 -> close.
+  -- Single-source specs: the agreement margin is the design 5.5 fallback.
+  local data = F.singleSource(F.clone(F.data), "MAGE_FROST", "WARLOCK_AFFLICTION")
   data.Specs.MAGE_FROST.agreement = "medium"
   data.Specs.WARLOCK_AFFLICTION.agreement = "medium"
   local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100 } })
@@ -69,7 +70,7 @@ end
 function TestRank:test_missing_or_unknown_agreement_widens_margin()
   local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100 } })
   local function margin(agreement)
-    local data = F.clone(F.data)
+    local data = F.singleSource(F.clone(F.data), "MAGE_FROST", "WARLOCK_AFFLICTION")
     data.Specs.MAGE_FROST.agreement = agreement
     data.Specs.WARLOCK_AFFLICTION.agreement = agreement
     local mage = F.player({ guid = "m", name = "A", equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, 100, 30) } })
@@ -240,4 +241,249 @@ function TestRank:test_empty_slot_sorts_first_and_unscored()
   lu.assertTrue(v.bySpec[1].emptySlot)
   lu.assertEquals(v.outcome, "clear")
   lu.assertTrue(v.unscored)
+end
+
+-- ===== Task 17: per-item source check (design 5.5) =====
+
+local HUGE = math.huge
+
+local function near(actual, expected)
+  lu.assertEquals(type(actual), "number")
+  lu.assertAlmostEquals(actual, expected, 1e-6)
+end
+
+local function sdChest() return F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100 } }) end
+
+local function mageAt(gain, newValue)
+  return F.player({ guid = "m", name = "Mage", equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, newValue or 100, gain) } })
+end
+
+local function lockAt(gain, newValue)
+  return F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, newValue or 100, gain) } })
+end
+
+function TestRank:test_low_agreement_clear_when_every_source_agrees()
+  -- Both specs low agreement: the old rule's margin is 5 x 2 = 10, so a gap of
+  -- 8 was a close call. Every Frost/Affliction source weighs SPELL_DAMAGE
+  -- alike, so every source says +22 vs +14: the winner wins under every
+  -- combination of guides by more than the base margin of 5.
+  local data = F.clone(F.data)
+  data.Specs.MAGE_FROST.agreement = "low"
+  data.Specs.WARLOCK_AFFLICTION.agreement = "low"
+  local v = NS.Rank.Evaluate(sdChest(), { lockAt(14), mageAt(22) }, data)
+  lu.assertEquals(v.outcome, "clear")
+  lu.assertEquals(v.margin, 5)
+  lu.assertEquals(names(v.bySpec), { "Mage", "Lock" })
+  near(v.bySpec[1].gainLow, 22)
+  near(v.bySpec[1].gainHigh, 22)
+  near(v.bySpec[2].gainLow, 14)
+  near(v.bySpec[2].gainHigh, 14)
+end
+
+function TestRank:test_sources_split_on_item_is_close()
+  -- Chest SD 50 + SPELL_CRIT 5. The guides dispute crit (fixture): Frost crit
+  -- weight 9.8 / 4.2 / 7 (consensus 7), Affliction 8.4 / 2.8 / 5.6 (5.6).
+  -- Consensus: mage new 85 -> +20, warlock new 78 -> +12: gap 8 > 5, so the
+  -- old rule (high agreement) said clear. Per source the mage's worst case
+  -- (71 -> +0.24%) is far below the warlock's best case (92 -> +32%).
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 50, SPELL_CRIT = 5 } })
+  local players = { mageAt(20, 85), lockAt(12, 78) }
+  local v = NS.Rank.Evaluate(item, players, F.data)
+  lu.assertEquals(v.outcome, "close")
+  lu.assertEquals(v.margin, 5)
+  near(v.bySpec[1].gainPct, 20)
+  near(v.bySpec[1].gainLow, 71 / (85 / 1.2) * 100 - 100)
+  near(v.bySpec[1].gainHigh, 99 / (85 / 1.2) * 100 - 100)
+  near(v.bySpec[2].gainPct, 12)
+  near(v.bySpec[2].gainLow, 64 / (78 / 1.12) * 100 - 100)
+  near(v.bySpec[2].gainHigh, 92 / (78 / 1.12) * 100 - 100)
+  -- control: with one source each (fallback) the consensus gap of 8 is clear
+  local single = F.singleSource(F.clone(F.data), "MAGE_FROST", "WARLOCK_AFFLICTION")
+  lu.assertEquals(NS.Rank.Evaluate(item, players, single).outcome, "clear")
+end
+
+function TestRank:test_range_margin_boundary_is_inclusive()
+  -- Bounds taken from different sources. Frost sources rate crit 0 / 1 and
+  -- Affliction sources 1 / 0 (scores); SD weight 1 everywhere. Chest SD 100 +
+  -- SPELL_CRIT 1 (crit budget 14). Mage old 100 SD -> gains 0 and +14 ->
+  -- low 0; warlock old SD x -> high from the crit-rating source.
+  local function data()
+    local d = F.clone(F.data)
+    F.setSources(d, "MAGE_FROST", { { SPELL_DAMAGE = 1 }, { SPELL_DAMAGE = 1, SPELL_CRIT = 1 } })
+    F.setSources(d, "WARLOCK_AFFLICTION", { { SPELL_DAMAGE = 1, SPELL_CRIT = 1 }, { SPELL_DAMAGE = 1 } })
+    return d
+  end
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, SPELL_CRIT = 1 } })
+  -- mage low = 100/m - 1 ; choose m so low = 25%. warlock high = 114/x - 1.
+  local m = 100 / 1.25
+  local function run(lockHigh)
+    local mage = F.player({ guid = "m", name = "Mage", equipped = { CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = m } }) } })
+    local lock = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+      equipped = { CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 114 / (1 + lockHigh / 100) } }) } })
+    return NS.Rank.Evaluate(item, { mage, lock }, data())
+  end
+  local v = run(20) -- low 25 - high 20 = 5: exactly the margin -> close
+  near(v.bySpec[1].gainLow, 25)
+  near(v.bySpec[2].gainHigh, 20)
+  lu.assertEquals(v.outcome, "close")
+  lu.assertEquals(run(19.5).outcome, "clear") -- 5.5 > 5
+end
+
+function TestRank:test_single_source_spec_in_top_two_uses_old_rule()
+  -- Medium agreement on both specs, gains +12 vs +6 (gap 6). Per-item check:
+  -- margin 5 -> clear. If either of the top two has fewer than 2 sources the
+  -- old rule applies: margin 5 x 1.5 = 7.5 -> close.
+  local function run(mutate, players)
+    local data = F.clone(F.data)
+    data.Specs.MAGE_FROST.agreement = "medium"
+    data.Specs.WARLOCK_AFFLICTION.agreement = "medium"
+    mutate(data)
+    return NS.Rank.Evaluate(sdChest(), players or { mageAt(12), lockAt(6) }, data)
+  end
+  local v = run(function() end)
+  lu.assertEquals(v.outcome, "clear")
+  lu.assertEquals(v.margin, 5)
+  for _, mutate in ipairs({
+    function(d) F.singleSource(d, "WARLOCK_AFFLICTION") end, -- second has one source
+    function(d) F.singleSource(d, "MAGE_FROST") end,         -- top has one source
+    function(d) d.Specs.WARLOCK_AFFLICTION.sourceWeights = nil end, -- no sources at all
+  }) do
+    v = run(mutate)
+    lu.assertEquals(v.margin, 7.5)
+    lu.assertEquals(v.outcome, "close")
+  end
+  -- without sources an entry's bounds are its consensus gain
+  v = run(function(d) d.Specs.WARLOCK_AFFLICTION.sourceWeights = nil end)
+  near(v.bySpec[2].gainLow, 6)
+  near(v.bySpec[2].gainHigh, 6)
+  -- a single entry: its own source count picks the margin
+  v = run(function() end, { mageAt(12) })
+  lu.assertEquals(v.margin, 5)
+  lu.assertEquals(v.outcome, "clear")
+  v = run(function(d) F.singleSource(d, "MAGE_FROST") end, { mageAt(12) })
+  lu.assertEquals(v.margin, 7.5)
+  lu.assertEquals(v.outcome, "clear")
+end
+
+function TestRank:test_entries_carry_gain_range()
+  -- Empty slot: both bounds math.huge, in both lists.
+  local v = NS.Rank.Evaluate(sdChest(), { F.player({ guid = "m", name = "Bare" }) }, F.data)
+  lu.assertTrue(v.bySpec[1].emptySlot)
+  lu.assertEquals(v.bySpec[1].gainLow, HUGE)
+  lu.assertEquals(v.bySpec[1].gainHigh, HUGE)
+  lu.assertEquals(v.byBuild[1].gainLow, HUGE)
+  lu.assertEquals(v.byBuild[1].gainHigh, HUGE)
+
+  -- A source that reads the worn item as worthless (zeroCurrent) counts as
+  -- filling an empty slot: high = math.huge. Frost sources: consensus, and one
+  -- without INT. Worn chest: INT only; drop: SD 100 + INT 10.
+  local d = F.setSources(F.clone(F.data), "MAGE_FROST", {
+    F.data.Specs.MAGE_FROST.scores,
+    { SPELL_DAMAGE = 1.0, SPELL_HIT = 0.8, SPELL_CRIT = 0.5 } })
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, INT = 10 } })
+  local mage = F.player({ guid = "m", name = "Mage", equipped = { CHEST = old("CHEST", "INT", 0.3, 103, 20) } })
+  v = NS.Rank.Evaluate(item, { mage }, d)
+  lu.assertFalse(v.bySpec[1].emptySlot)
+  near(v.bySpec[1].gainPct, 20)
+  near(v.bySpec[1].gainLow, 20)
+  lu.assertEquals(v.bySpec[1].gainHigh, HUGE)
+  near(v.byBuild[1].gainLow, 20)
+  lu.assertEquals(v.byBuild[1].gainHigh, HUGE)
+
+  -- A zeroCurrent entry (empty slot by consensus) keeps both bounds at
+  -- math.huge even when one source rates the drop at nothing.
+  d = F.setSources(F.clone(F.data), "WARLOCK_AFFLICTION", {
+    F.data.Specs.WARLOCK_AFFLICTION.scores, { STA = 0.2 } })
+  local lock = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    equipped = { CHEST = F.item({ slot = "CHEST", stats = { AGI = 50 } }) } })
+  v = NS.Rank.Evaluate(sdChest(), { lock }, d)
+  lu.assertTrue(v.bySpec[1].emptySlot)
+  lu.assertEquals(v.bySpec[1].gainLow, HUGE)
+  lu.assertEquals(v.bySpec[1].gainHigh, HUGE)
+end
+
+function TestRank:test_empty_slots_under_ranges()
+  -- two empty slots: close; empty slot vs a number: clear
+  local bareM = F.player({ guid = "m", name = "Amy" })
+  local bareW = F.player({ guid = "w", name = "Bob", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION" })
+  local v = NS.Rank.Evaluate(sdChest(), { bareM, bareW }, F.data)
+  lu.assertEquals(v.margin, 5)
+  lu.assertEquals(v.outcome, "close")
+  v = NS.Rank.Evaluate(sdChest(), { bareM, lockAt(40) }, F.data)
+  lu.assertEquals(v.outcome, "clear")
+  -- ... unless one source reads the second's worn item as worthless: under
+  -- that guide both fill an empty slot, so the empty slot does not win by the
+  -- margin under every combination of guides.
+  local d = F.setSources(F.clone(F.data), "WARLOCK_AFFLICTION", {
+    F.data.Specs.WARLOCK_AFFLICTION.scores, { SPELL_DAMAGE = 1.0, SPELL_HIT = 0.8, SPELL_CRIT = 0.4 } })
+  local staLock = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    equipped = { CHEST = old("CHEST", "STA", 0.2, 100, 40) } })
+  v = NS.Rank.Evaluate(sdChest(), { bareM, staLock }, d)
+  near(v.bySpec[2].gainPct, 40)
+  lu.assertEquals(v.bySpec[2].gainHigh, HUGE)
+  lu.assertEquals(v.outcome, "close")
+end
+
+function TestRank:test_role_unclear_range_comes_from_consensus_choice()
+  -- Mail head AGI 100 + HEALING 100 + HIT 5. Enh disputes HIT (weights 9.8 /
+  -- 4.2, consensus 7): consensus +8 but one source +23.9. Resto (no HIT) is
+  -- +20 under every source. The consensus picks Resto; its range is reported.
+  local item = F.item({ slot = "HEAD", armorType = "MAIL", stats = { AGI = 100, HEALING = 100, HIT = 5 } })
+  local shaman = F.player({ guid = "s", name = "Shamy", class = "SHAMAN", roleUnclear = true,
+    candidateSpecs = { "SHAMAN_ENHANCEMENT", "SHAMAN_RESTORATION" },
+    equipped = { HEAD = F.item({ slot = "HEAD", stats = { AGI = 95 / 1.08 / 0.6, HEALING = 50 / 1.2 / 0.5 } }) } })
+  local v = NS.Rank.Evaluate(item, { shaman }, F.data)
+  lu.assertEquals(v.bySpec[1].specId, "SHAMAN_RESTORATION")
+  near(v.bySpec[1].gainLow, 20)
+  near(v.bySpec[1].gainHigh, 20)
+end
+
+function TestRank:test_gain_range_build_reading_uses_each_source_scores()
+  lu.assertEquals(type(NS.Rank.GainRange), "function")
+  -- MM sources: AGI only; AGI + SD 0.8; AGI + SD 0.3. Worn head AGI 100 (60
+  -- under every source). Drop: AGI 100 + SD 10.
+  local data = F.setSources(F.clone(F.data), "HUNTER_MARKSMANSHIP", {
+    { AGI = 0.6 }, { AGI = 0.6, SPELL_DAMAGE = 0.8 }, { AGI = 0.6, SPELL_DAMAGE = 0.3 } })
+  local hunter = F.player({ class = "HUNTER", lootSpec = "HUNTER_MARKSMANSHIP",
+    equipped = { HEAD = F.item({ slot = "HEAD", stats = { AGI = 100 } }) } })
+  local item = F.item({ slot = "HEAD", armorType = "MAIL", stats = { AGI = 100, SPELL_DAMAGE = 10 } })
+  -- spec reading: consensus 0 (MM has no SD); sources 0, +8/60, +3/60
+  local r = NS.Rank.GainRange(hunter, item, "HUNTER_MARKSMANSHIP", nil, data)
+  near(r.consensus.gainPct, 0)
+  near(r.low, 0)
+  near(r.high, 8 / 60 * 100)
+  lu.assertNil(r.profile.buildStat)
+  -- build reading, share 0.5: each source boosts SD to max(its own score,
+  -- share): 0.5, 0.8 (not lowered to 0.5), 0.5 -> +5/60, +8/60, +5/60
+  r = NS.Rank.GainRange(hunter, item, "HUNTER_MARKSMANSHIP", { stat = "SPELL_DAMAGE", share = 0.5 }, data)
+  near(r.consensus.gainPct, 5 / 60 * 100)
+  near(r.low, 5 / 60 * 100)
+  near(r.high, 8 / 60 * 100)
+  lu.assertEquals(r.profile.buildStat, "SPELL_DAMAGE")
+  -- scores are per budget point: HEALING (budget 0.5) rated 0.8 by a source
+  -- is weight 0.4 and score 0.8, so a 0.6 share leaves it at 0.8 x 0.5 = 0.4
+  data = F.setSources(F.clone(F.data), "HUNTER_MARKSMANSHIP", { { AGI = 0.6, HEALING = 0.8 }, { AGI = 0.6 } })
+  local heal = F.item({ slot = "HEAD", armorType = "MAIL", stats = { AGI = 100, HEALING = 10 } })
+  r = NS.Rank.GainRange(hunter, heal, "HUNTER_MARKSMANSHIP", { stat = "HEALING", share = 0.6 }, data)
+  near(r.low, 3 / 60 * 100)
+  near(r.high, 4 / 60 * 100)
+  -- sources use the consensus caps: MM caps HIT at 3 and the hunter's other
+  -- gear already has 3, so the drop's HIT 2 credits nothing under any source
+  data = F.setSources(F.clone(F.data), "HUNTER_MARKSMANSHIP", { { AGI = 0.6, HIT = 0.5 }, { AGI = 0.6 } })
+  data.Specs.HUNTER_MARKSMANSHIP.caps = { HIT = 3 }
+  local capped = F.player({ class = "HUNTER", lootSpec = "HUNTER_MARKSMANSHIP", equipped = {
+    HEAD = F.item({ slot = "HEAD", stats = { AGI = 100 } }), CHEST = F.item({ slot = "CHEST", stats = { HIT = 3 } }) } })
+  local hit = F.item({ slot = "HEAD", armorType = "MAIL", stats = { AGI = 100, HIT = 2 } })
+  r = NS.Rank.GainRange(capped, hit, "HUNTER_MARKSMANSHIP", nil, data)
+  near(r.low, 0)
+  near(r.high, 0)
+  -- an incomparable reading has no range
+  local oh = F.item({ slot = "WEAPON_OH", stats = { AGI = 10 } })
+  local twoH = F.player({ class = "HUNTER", lootSpec = "HUNTER_MARKSMANSHIP",
+    equipped = { MAINHAND = F.item({ slot = "WEAPON_2H", stats = { AGI = 5 } }) } })
+  r = NS.Rank.GainRange(twoH, oh, "HUNTER_MARKSMANSHIP", nil, data)
+  lu.assertEquals(r.consensus.incomparable, "TWO_HANDER")
+  lu.assertNil(r.low)
+  lu.assertNil(r.high)
 end

@@ -34,31 +34,44 @@ local function agreementOk(data, specId)
   return a ~= nil and a ~= "low" and ns.Defaults.agreementMultiplier[a] ~= nil
 end
 
--- One reading. Returns { rollerGain = number|nil, best = entry } or nil.
-local function reading(roller, item, verdict, data, profile, list, tier2)
+-- One reading (build nil: by spec; else by build). Returns
+-- { gain = consensus gain result, best = entry } or nil.
+-- Design 5.5: when the roller's and the best other's specs both have enough
+-- sources, the checks use the gain ranges (the roller's highest gain, the best
+-- other's lowest) and the base margin. Otherwise today's rule: consensus gains,
+-- the agreement margin of the top two, and no offense on low agreement.
+local function reading(roller, item, verdict, data, build, list, tier2)
   local D = ns.Defaults
-  local g = ns.Gain.Compute(roller, item, profile, data)
+  local r = ns.Rank.GainRange(roller, item, roller.lootSpec, build, data)
+  local g = r.consensus
   -- R15: an unmeasurable roller gain means unsure -> no offense.
   if g.incomparable then return nil end
   local best = firstOther(list, roller.guid)
   if not best then return nil end
+  local ranged = ns.Rank.UsesSources(roller.lootSpec, data) and ns.Rank.UsesSources(best.specId, data)
   -- R16: a tier-2 roller counts as 0 only against a tier-1 best other.
-  local effective
+  local rollerGain
   if tier2 and best.tier == 1 then
-    effective = 0
+    rollerGain = 0
   elseif g.emptySlot or g.gainPct == nil then
     return nil
+  elseif ranged then
+    rollerGain = r.high
   else
-    effective = g.gainPct
-    if not (effective < D.rollerMaxPct - D.tolerance) then return nil end
+    rollerGain = g.gainPct
   end
-  if not (best.emptySlot or (best.gainPct ~= nil and best.gainPct >= D.bigUpgradePct - D.tolerance)) then
-    return nil
+  local bestGain, margin
+  if ranged then
+    bestGain, margin = best.gainLow, D.closeMarginPts
+  else
+    if not (agreementOk(data, roller.lootSpec) and agreementOk(data, best.specId)) then return nil end
+    bestGain, margin = best.gainPct, ns.Rank.ConsensusMargin(verdict.bySpec, data)
   end
-  if not (best.emptySlot or (best.gainPct - effective > verdict.margin + D.tolerance)) then
-    return nil
+  if not (rollerGain < D.rollerMaxPct - D.tolerance) then return nil end
+  if not best.emptySlot then
+    if not (bestGain ~= nil and bestGain >= D.bigUpgradePct - D.tolerance) then return nil end
+    if not (bestGain - rollerGain > margin + D.tolerance) then return nil end
   end
-  if not (agreementOk(data, roller.lootSpec) and agreementOk(data, best.specId)) then return nil end
   return { gain = g, best = best }
 end
 
@@ -73,11 +86,10 @@ function Reputation.EvaluateBiggerUpgrade(roller, won, verdict, data, ctx)
   if Reputation.IsExempt(roller.guid, verdict) then return nil end
 
   local tier2 = ns.Eligibility.Tier(roller, item, data) == 2
-  local bySpec = reading(roller, item, verdict, data, specProfile(spec), verdict.bySpec, tier2)
+  local bySpec = reading(roller, item, verdict, data, nil, verdict.bySpec, tier2)
   if not bySpec then return nil end
   local build = ns.Build.Detect(roller, roller.lootSpec, data)
-  local buildProfile = ns.Build.Profile(roller.lootSpec, build, data)
-  if not reading(roller, item, verdict, data, buildProfile, verdict.byBuild, tier2) then return nil end
+  if not reading(roller, item, verdict, data, build, verdict.byBuild, tier2) then return nil end
 
   local best = bySpec.best
   local g = bySpec.gain
@@ -96,12 +108,15 @@ function Reputation.EvaluateBiggerUpgrade(roller, won, verdict, data, ctx)
   }
 end
 
--- Scans every spec of the player's class (R20) under both the spec profile and
--- the build profile (R25b). Returns blocked, bestGain, comparable.
+-- Scans every spec of the player's class (R20) under both the spec reading and
+-- the build reading (R25b). Returns blocked, bestGain, comparable.
 -- blocked = true when any reading shows a real upgrade (empty slot and
--- zero-current count) or a shaky positive gain. An incomparable reading of
+-- zero-current count) or, for a spec with fewer than minSources sources, a
+-- shaky positive gain. For a spec with enough sources (design 5.5) a reading
+-- also blocks when ANY source rates the item a real upgrade or an empty slot
+-- (gainHigh), and agreement is not consulted. An incomparable reading of
 -- ANOTHER player blocks too (R28); the roller's own incomparable readings are
--- skipped. bestGain/comparable describe the roller's spec-profile readings.
+-- skipped. bestGain/comparable describe the roller's spec readings.
 local function scanSpecs(player, item, data, isRoller)
   local D = ns.Defaults
   local ids = {}
@@ -111,18 +126,23 @@ local function scanSpecs(player, item, data, isRoller)
   table.sort(ids)
   local bestGain, comparable = nil, 0
   for _, id in ipairs(ids) do
-    local build = ns.Build.Detect(player, id, data)
-    local profiles = { { specProfile(data.Specs[id]), true }, { ns.Build.Profile(id, build, data), false } }
-    for _, entry in ipairs(profiles) do
-      local g = ns.Gain.Compute(player, item, entry[1], data)
+    local ranged = ns.Rank.UsesSources(id, data)
+    local readings = { { build = nil, bySpec = true }, { build = ns.Build.Detect(player, id, data), bySpec = false } }
+    for _, rd in ipairs(readings) do
+      local r = ns.Rank.GainRange(player, item, id, rd.build, data)
+      local g = r.consensus
       if g.incomparable then
         if not isRoller then return true end
       else
-        if entry[2] then comparable = comparable + 1 end
+        if rd.bySpec then comparable = comparable + 1 end
         if g.emptySlot or g.gainPct == nil then return true end
         if isRealGain(g) then return true end
-        if g.gainPct > D.tolerance and not agreementOk(data, id) then return true end
-        if entry[2] and (bestGain == nil or g.gainPct > bestGain) then bestGain = g.gainPct end
+        if ranged then
+          if r.high >= D.realUpgradePct - D.tolerance then return true end
+        elseif g.gainPct > D.tolerance and not agreementOk(data, id) then
+          return true
+        end
+        if rd.bySpec and (bestGain == nil or g.gainPct > bestGain) then bestGain = g.gainPct end
       end
     end
   end

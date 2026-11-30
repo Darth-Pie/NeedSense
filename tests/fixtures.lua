@@ -70,36 +70,79 @@ local Classes = {
     dualWield = true, shield = false, conversions = {} },
 }
 
-local Specs = {}
-local function spec(id, class, name, short, role, tree, aliases, scores)
+-- Per-point weights from per-budget scores, as the generator makes them.
+local function weightsOf(scores)
   local weights = {}
   for stat, score in pairs(scores) do weights[stat] = score * Stats[stat].budget end
+  return weights
+end
+
+local SOURCE_NAMES = { "Guide A", "Guide B", "Guide C" }
+local DISPUTE_SPREAD = 0.2
+
+-- Every fixture spec has `nSources` (2 or 3) sources (design 5.5). They agree
+-- on every stat except one secondary `disputed` stat: Guide A rates it
+-- DISPUTE_SPREAD above the consensus score, Guide B the same amount below,
+-- and Guide C (when present) matches the consensus. So the consensus is their
+-- average, items without the disputed stat get the same gain under every
+-- source, and items carrying it show a gain range.
+local Specs = {}
+local function spec(id, class, name, short, role, tree, aliases, scores, disputed, nSources)
+  local sourceWeights, names = {}, {}
+  for i = 1, nSources do
+    local s = {}
+    for stat, score in pairs(scores) do s[stat] = score end
+    if i == 1 then s[disputed] = scores[disputed] + DISPUTE_SPREAD end
+    if i == 2 then s[disputed] = scores[disputed] - DISPUTE_SPREAD end
+    names[i] = SOURCE_NAMES[i]
+    sourceWeights[i] = { name = SOURCE_NAMES[i], weights = weightsOf(s) }
+  end
   Specs[id] = {
     class = class, name = name, short = short, role = role, tree = tree,
-    aliases = aliases, scores = scores, weights = weights, caps = {},
-    agreement = "high", sources = { "Fixture" }, standins = 0,
+    aliases = aliases, scores = scores, weights = weightsOf(scores), caps = {},
+    agreement = "high", sources = names, standins = 0, sourceWeights = sourceWeights,
   }
 end
 
 spec("MAGE_FROST", "MAGE", "Frost", "Frost", "DPS", 3, { "frost" },
-  { SPELL_DAMAGE = 1.0, SPELL_HIT = 0.8, SPELL_CRIT = 0.5, INT = 0.3 })
+  { SPELL_DAMAGE = 1.0, SPELL_HIT = 0.8, SPELL_CRIT = 0.5, INT = 0.3 }, "SPELL_CRIT", 3)
 spec("WARLOCK_AFFLICTION", "WARLOCK", "Affliction", "Affli", "DPS", 1, { "affliction", "affli", "affl" },
-  { SPELL_DAMAGE = 1.0, SPELL_HIT = 0.8, SPELL_CRIT = 0.4, STA = 0.2 })
+  { SPELL_DAMAGE = 1.0, SPELL_HIT = 0.8, SPELL_CRIT = 0.4, STA = 0.2 }, "SPELL_CRIT", 3)
 spec("PRIEST_HOLY", "PRIEST", "Holy", "Holy", "HEALER", 2, { "holy" },
-  { HEALING = 1.0, SPELL_DAMAGE = 0.2, MP5 = 0.6, INT = 0.4 })
+  { HEALING = 1.0, SPELL_DAMAGE = 0.2, MP5 = 0.6, INT = 0.4 }, "MP5", 2)
 spec("HUNTER_MARKSMANSHIP", "HUNTER", "Marksmanship", "MM", "DPS", 2, { "mm", "marks", "marksmanship" },
-  { AGI = 0.6, RAP = 0.6, CRIT = 0.5, HIT = 0.5 })
+  { AGI = 0.6, RAP = 0.6, CRIT = 0.5, HIT = 0.5 }, "HIT", 2)
 spec("SHAMAN_ENHANCEMENT", "SHAMAN", "Enhancement", "Enh", "DPS", 2, { "enh", "enhance", "enhancement" },
-  { AGI = 0.6, STR = 0.5, AP = 0.5, CRIT = 0.5, HIT = 0.5 })
+  { AGI = 0.6, STR = 0.5, AP = 0.5, CRIT = 0.5, HIT = 0.5 }, "HIT", 2)
 spec("SHAMAN_RESTORATION", "SHAMAN", "Restoration", "Resto", "HEALER", 3, { "resto", "restoration" },
-  { HEALING = 1.0, MP5 = 0.6, INT = 0.4, SPELL_CRIT = 0.3 })
+  { HEALING = 1.0, MP5 = 0.6, INT = 0.4, SPELL_CRIT = 0.3 }, "SPELL_CRIT", 2)
 spec("DRUID_FERAL_TANK", "DRUID", "Feral (Bear)", "Bear", "TANK", 2, { "bear", "tank" },
-  { STA = 0.6, AGI = 0.5, STR = 0.3, DEFENSE = 0.5 })
+  { STA = 0.6, AGI = 0.5, STR = 0.3, DEFENSE = 0.5 }, "DEFENSE", 2)
 spec("DRUID_FERAL_DPS", "DRUID", "Feral (Cat)", "Cat", "DPS", 2, { "cat", "feral" },
-  { AGI = 0.6, STR = 0.6, AP = 0.5, CRIT = 0.5, HIT = 0.5 })
+  { AGI = 0.6, STR = 0.6, AP = 0.5, CRIT = 0.5, HIT = 0.5 }, "HIT", 2)
 spec("ROGUE_COMBAT", "ROGUE", "Combat", "Combat", "DPS", 2, { "combat" },
-  { AGI = 0.6, STR = 0.4, AP = 0.5, CRIT = 0.5, HIT = 0.5, WEAPON_DPS = 0.8 })
+  { AGI = 0.6, STR = 0.4, AP = 0.5, CRIT = 0.5, HIT = 0.5, WEAPON_DPS = 0.8 }, "HIT", 3)
 
 F.data = { Stats = Stats, Classes = Classes, Specs = Specs }
+
+-- Replaces a spec's sources in `data` (a clone, never F.data) with one source
+-- per score table, weighted like the consensus. Returns data.
+function F.setSources(data, specId, scoreTables)
+  local list = {}
+  for i, scores in ipairs(scoreTables) do
+    list[i] = { name = "Source " .. i, weights = weightsOf(scores) }
+  end
+  data.Specs[specId].sourceWeights = list
+  return data
+end
+
+-- Leaves each listed spec in `data` (a clone) with one source equal to its
+-- consensus: the fewer-than-2-sources fallback of design 5.5. Returns data.
+function F.singleSource(data, ...)
+  for _, id in ipairs({ ... }) do
+    data.Specs[id].sourceWeights = { { name = "Only", weights = F.clone(data.Specs[id].weights) } }
+  end
+  return data
+end
 
 return F

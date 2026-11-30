@@ -64,3 +64,51 @@ function TestBuild:test_profile_boost_and_no_mutation()
   local unknown = NS.Build.Profile("HUNTER_MARKSMANSHIP", { stat = "NOPE", share = 1 }, data)
   lu.assertNil(unknown.buildStat)
 end
+
+-- Design 5.5: the same boost for any weight table (a source's own weights).
+function TestBuild:test_profile_from_boosts_any_weight_table()
+  lu.assertEquals(type(NS.Build.ProfileFrom), "function")
+  local data = F.clone(F.data)
+  local weights = { AGI = 0.6, SPELL_DAMAGE = 0.3 }
+  local caps = { HIT = 9 }
+  local scores = { AGI = 0.6, SPELL_DAMAGE = 0.3 }
+  local wBefore, cBefore = F.clone(weights), F.clone(caps)
+  -- the table's own score 0.3 is below the share 0.5 -> share wins
+  local p = NS.Build.ProfileFrom(weights, caps, scores, { stat = "SPELL_DAMAGE", share = 0.5 }, data)
+  lu.assertEquals(p.weights.SPELL_DAMAGE, 0.5)
+  lu.assertEquals(p.weights.AGI, 0.6)
+  lu.assertEquals(p.caps, { HIT = 9 })
+  lu.assertEquals(p.buildStat, "SPELL_DAMAGE")
+  -- the table's own score 0.8 beats the share 0.5 (never lowered to the share)
+  p = NS.Build.ProfileFrom({ SPELL_DAMAGE = 0.8 }, {}, { SPELL_DAMAGE = 0.8 },
+    { stat = "SPELL_DAMAGE", share = 0.5 }, data)
+  lu.assertEquals(p.weights.SPELL_DAMAGE, 0.8)
+  -- the score is scaled by the stat's budget (HEALING budget 0.5)
+  p = NS.Build.ProfileFrom({}, {}, {}, { stat = "HEALING", share = 0.6 }, data)
+  lu.assertEquals(p.weights.HEALING, 0.3)
+  -- no build or an unknown stat: a plain copy, no buildStat
+  p = NS.Build.ProfileFrom(weights, caps, scores, nil, data)
+  lu.assertEquals(p.weights, weights)
+  lu.assertNotIs(p.weights, weights)
+  lu.assertNotIs(p.caps, caps)
+  lu.assertNil(p.buildStat)
+  p = NS.Build.ProfileFrom(weights, caps, scores, { stat = "NOPE", share = 1 }, data)
+  lu.assertNil(p.buildStat)
+  lu.assertEquals(p.weights, weights)
+  -- nil scores mean 0
+  p = NS.Build.ProfileFrom({ SPELL_DAMAGE = 0.8 }, {}, nil, { stat = "SPELL_DAMAGE", share = 0.5 }, data)
+  lu.assertEquals(p.weights.SPELL_DAMAGE, 0.5)
+  -- inputs untouched
+  lu.assertEquals(weights, wBefore)
+  lu.assertEquals(caps, cBefore)
+end
+
+function TestBuild:test_profile_uses_spec_scores_through_profile_from()
+  -- Build.Profile keeps its signature and the consensus scores: MM scores
+  -- AGI 0.6, so a share of 0.5 does not lower it.
+  local prof = NS.Build.Profile("HUNTER_MARKSMANSHIP", { stat = "AGI", share = 0.5 }, F.data)
+  lu.assertEquals(prof.weights.AGI, 0.6)
+  lu.assertEquals(prof.buildStat, "AGI")
+  prof = NS.Build.Profile("HUNTER_MARKSMANSHIP", { stat = "AGI", share = 0.9 }, F.data)
+  lu.assertEquals(prof.weights.AGI, 0.9)
+end

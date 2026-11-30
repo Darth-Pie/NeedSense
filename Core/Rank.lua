@@ -3,6 +3,9 @@ local _, ns = ...
 local Rank = {}
 ns.Rank = Rank
 
+-- A gain that fills an empty slot ranks above any percentage.
+local HUGE = math.huge
+
 local function isReal(e)
   return e.emptySlot or (e.gainPct ~= nil and e.gainPct >= ns.Defaults.realUpgradePct - ns.Defaults.tolerance)
 end
@@ -33,13 +36,65 @@ local function usableSpecs(player, data)
   return out
 end
 
-local function entryFor(player, item, specId, profile, tier, buildStat, data)
+-- A weight table's own per-budget scores (weight / stat budget).
+local function perBudget(weights, data)
+  local scores = {}
+  for stat, w in pairs(weights or {}) do
+    local s = data.Stats and data.Stats[stat]
+    if s and s.budget and s.budget ~= 0 then scores[stat] = w / s.budget end
+  end
+  return scores
+end
+
+-- True when the spec has enough sources for the per-item source check
+-- (design 5.5); otherwise the agreement fallback applies.
+function Rank.UsesSources(specId, data)
+  local spec = data.Specs[specId]
+  local list = spec and spec.sourceWeights
+  return type(list) == "table" and #list >= ns.Defaults.minSources
+end
+
+-- Design 5.5 gain range. The consensus result of one reading (spec reading
+-- when build is nil, else the build reading) plus low/high: the min and max
+-- gain over the spec's sources, each under its own weights, the consensus caps
+-- and the same build boost (from that source's own scores).
+-- * A source result that fills an empty slot (zeroCurrent too) counts as
+--   math.huge; an incomparable source result (no gain) is skipped.
+-- * An empty-slot consensus result sets both bounds to math.huge.
+-- * With no comparable source, both bounds are the consensus gain (nil when
+--   the consensus is incomparable).
+-- Returns { consensus = gainResult, low = n|nil, high = n|nil, profile = p }.
+function Rank.GainRange(player, item, specId, build, data)
+  local spec = data.Specs[specId]
+  local profile = ns.Build.Profile(specId, build, data)
   local g = ns.Gain.Compute(player, item, profile, data)
+  local low, high
+  for _, source in ipairs(spec.sourceWeights or {}) do
+    local p = ns.Build.ProfileFrom(source.weights, spec.caps, perBudget(source.weights, data), build, data)
+    local s = ns.Gain.Compute(player, item, p, data)
+    local v = s.emptySlot and HUGE or s.gainPct
+    if v ~= nil then
+      if low == nil or v < low then low = v end
+      if high == nil or v > high then high = v end
+    end
+  end
+  if g.emptySlot then
+    low, high = HUGE, HUGE
+  elseif low == nil then
+    low, high = g.gainPct, g.gainPct
+  end
+  return { consensus = g, low = low, high = high, profile = profile }
+end
+
+local function entryFor(player, item, specId, build, tier, data)
+  local r = Rank.GainRange(player, item, specId, build, data)
+  local g = r.consensus
   if g.incomparable then return nil end
   if g.zeroCurrent and player.roleUnclear then return nil end
   return {
     player = player, specId = specId, gainPct = g.gainPct, emptySlot = g.emptySlot,
-    replacedName = g.replacedName, tier = tier, buildStat = buildStat,
+    replacedName = g.replacedName, tier = tier, buildStat = r.profile.buildStat,
+    gainLow = r.low, gainHigh = r.high,
   }
 end
 
@@ -62,6 +117,36 @@ local function specMultiplier(entry, data)
   return D.agreementMultiplier[spec and spec.agreement] or D.agreementMultiplier.low
 end
 
+-- The old (agreement) close-call margin of a ranked list: closeMarginPts x the
+-- larger agreement multiplier of its top two (low when unknown).
+function Rank.ConsensusMargin(list, data)
+  local D = ns.Defaults
+  if #list == 0 then return D.closeMarginPts end
+  local m = specMultiplier(list[1], data)
+  if #list >= 2 then m = math.max(m, specMultiplier(list[2], data)) end
+  return D.closeMarginPts * m
+end
+
+-- Design 5.5: the per-item check applies when the top entry (and the second,
+-- if any) has enough sources.
+local function perItem(top, data)
+  if #top == 0 or not Rank.UsesSources(top[1].specId, data) then return false end
+  return #top == 1 or Rank.UsesSources(top[2].specId, data)
+end
+
+local function isClose(a, b, usesRanges, margin)
+  local D = ns.Defaults
+  if usesRanges then
+    -- Clear only if the winner still wins by the base margin under every
+    -- combination of sources. Bounds are math.huge for an empty slot: huge
+    -- minus a number beats any margin, while huge minus huge is NaN, which
+    -- never compares greater, so two empty-slot readings are close.
+    return not (a.gainLow - b.gainHigh > D.closeMarginPts + D.tolerance)
+  end
+  return (a.emptySlot and b.emptySlot)
+    or (not a.emptySlot and not b.emptySlot and a.gainPct - b.gainPct <= margin + D.tolerance)
+end
+
 function Rank.Evaluate(item, players, data)
   local D = ns.Defaults
   local verdict = {
@@ -79,13 +164,11 @@ function Rank.Evaluate(item, players, data)
         local tier = ns.Eligibility.Tier(player, item, data)
         local bestSpec, bestBuild
         for _, specId in ipairs(specs) do
-          local spec = data.Specs[specId]
-          local e = entryFor(player, item, specId, { weights = spec.weights, caps = spec.caps }, tier, nil, data)
+          local e = entryFor(player, item, specId, nil, tier, data)
           if e and (not bestSpec or better(e, bestSpec)) then bestSpec = e end
 
           local build = ns.Build.Detect(player, specId, data)
-          local profile = ns.Build.Profile(specId, build, data)
-          local b = entryFor(player, item, specId, profile, tier, profile.buildStat, data)
+          local b = entryFor(player, item, specId, build, tier, data)
           if b and (not bestBuild or better(b, bestBuild)) then bestBuild = b end
         end
         if bestSpec then specList[#specList + 1] = bestSpec end
@@ -98,19 +181,18 @@ function Rank.Evaluate(item, players, data)
   verdict.byBuild = finalize(buildList)
 
   local top = verdict.bySpec
-  if #top >= 1 then
-    local m = specMultiplier(top[1], data)
-    if #top >= 2 then m = math.max(m, specMultiplier(top[2], data)) end
-    verdict.margin = D.closeMarginPts * m
+  local usesRanges = perItem(top, data)
+  if usesRanges then
+    verdict.margin = D.closeMarginPts
+  else
+    verdict.margin = Rank.ConsensusMargin(top, data)
   end
 
   if #top == 0 then
     verdict.outcome = "none"
   elseif #verdict.byBuild > 0 and verdict.byBuild[1].player.guid ~= top[1].player.guid then
     verdict.outcome = "split"
-  elseif #top >= 2 and ((top[1].emptySlot and top[2].emptySlot)
-      or (not top[1].emptySlot and not top[2].emptySlot
-          and top[1].gainPct - top[2].gainPct <= verdict.margin + D.tolerance)) then
+  elseif #top >= 2 and isClose(top[1], top[2], usesRanges, verdict.margin) then
     verdict.outcome = "close"
   else
     verdict.outcome = "clear"
