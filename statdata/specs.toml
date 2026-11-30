@@ -1,0 +1,228 @@
+# 28 specs. Tree numbers follow vanilla tree order. Forever rebalanced talent trees
+# (https://warcraft.wiki.gg/wiki/WoW_Forever: "talent trees and specs will be rebalanced");
+# I did not verify whether any tree changed role. Phase 0 will restructure if needed.
+# PRIEST_DISCIPLINE is classed HEALER per the brief. Both druid feral entries are tree 2.
+
+[specs.WARRIOR_ARMS]
+class = "WARRIOR"
+name = "Arms"
+short = "Arms"
+role = "DPS"
+tree = 1
+aliases = ["arms"]
+
+[specs.WARRIOR_FURY]
+class = "WARRIOR"
+name = "Fury"
+short = "Fury"
+role = "DPS"
+tree = 2
+aliases = ["fury"]
+
+[specs.WARRIOR_PROTECTION]
+class = "WARRIOR"
+name = "Protection"
+short = "Prot"
+role = "TANK"
+tree = 3
+aliases = ["prot", "protection", "tank"]
+
+[specs.PALADIN_HOLY]
+class = "PALADIN"
+name = "Holy"
+short = "Holy"
+role = "HEALER"
+tree = 1
+aliases = ["holy", "heal", "healer"]
+
+[specs.PALADIN_PROTECTION]
+class = "PALADIN"
+name = "Protection"
+short = "Prot"
+role = "TANK"
+tree = 2
+aliases = ["prot", "protection", "tank"]
+
+[specs.PALADIN_RETRIBUTION]
+class = "PALADIN"
+name = "Retribution"
+short = "Ret"
+role = "DPS"
+tree = 3
+aliases = ["ret", "retri", "retribution"]
+
+[specs.HUNTER_BEAST_MASTERY]
+class = "HUNTER"
+name = "Beast Mastery"
+short = "BM"
+role = "DPS"
+tree = 1
+aliases = ["bm", "beast", "beastmastery", "beast mastery"]
+
+[specs.HUNTER_MARKSMANSHIP]
+class = "HUNTER"
+name = "Marksmanship"
+short = "MM"
+role = "DPS"
+tree = 2
+aliases = ["mm", "marks", "marksmanship"]
+
+[specs.HUNTER_SURVIVAL]
+class = "HUNTER"
+name = "Survival"
+short = "Surv"
+role = "DPS"
+tree = 3
+aliases = ["surv", "survival"]
+
+[specs.ROGUE_ASSASSINATION]
+class = "ROGUE"
+name = "Assassination"
+short = "Assn"
+role = "DPS"
+tree = 1
+aliases = ["assn", "assa", "assassination", "mutilate"]
+
+[specs.ROGUE_COMBAT]
+class = "ROGUE"
+name = "Combat"
+short = "Combat"
+role = "DPS"
+tree = 2
+aliases = ["combat", "swords", "daggers"]
+
+[specs.ROGUE_SUBTLETY]
+class = "ROGUE"
+name = "Subtlety"
+short = "Sub"
+role = "DPS"
+tree = 3
+aliases = ["sub", "subtlety"]
+
+[specs.PRIEST_DISCIPLINE]
+class = "PRIEST"
+name = "Discipline"
+short = "Disc"
+role = "HEALER"
+tree = 1
+aliases = ["disc", "discipline"]
+
+[specs.PRIEST_HOLY]
+class = "PRIEST"
+name = "Holy"
+short = "Holy"
+role = "HEALER"
+tree = 2
+aliases = ["holy", "heal", "healer"]
+
+[specs.PRIEST_SHADOW]
+class = "PRIEST"
+name = "Shadow"
+short = "Shadow"
+role = "DPS"
+tree = 3
+aliases = ["shadow", "sp"]
+
+[specs.SHAMAN_ELEMENTAL]
+class = "SHAMAN"
+name = "Elemental"
+short = "Ele"
+role = "DPS"
+tree = 1
+aliases = ["ele", "elemental", "elem"]
+
+[specs.SHAMAN_ENHANCEMENT]
+class = "SHAMAN"
+name = "Enhancement"
+short = "Enh"
+role = "DPS"
+tree = 2
+aliases = ["enh", "enhance", "enhancement"]
+
+[specs.SHAMAN_RESTORATION]
+class = "SHAMAN"
+name = "Restoration"
+short = "Resto"
+role = "HEALER"
+tree = 3
+aliases = ["resto", "restoration", "heal", "healer"]
+
+[specs.MAGE_ARCANE]
+class = "MAGE"
+name = "Arcane"
+short = "Arcane"
+role = "DPS"
+tree = 1
+aliases = ["arcane"]
+
+[specs.MAGE_FIRE]
+class = "MAGE"
+name = "Fire"
+short = "Fire"
+role = "DPS"
+tree = 2
+aliases = ["fire"]
+
+[specs.MAGE_FROST]
+class = "MAGE"
+name = "Frost"
+short = "Frost"
+role = "DPS"
+tree = 3
+aliases = ["frost"]
+
+[specs.WARLOCK_AFFLICTION]
+class = "WARLOCK"
+name = "Affliction"
+short = "Affl"
+role = "DPS"
+tree = 1
+aliases = ["affl", "aff", "affliction"]
+
+[specs.WARLOCK_DEMONOLOGY]
+class = "WARLOCK"
+name = "Demonology"
+short = "Demo"
+role = "DPS"
+tree = 2
+aliases = ["demo", "demonology"]
+
+[specs.WARLOCK_DESTRUCTION]
+class = "WARLOCK"
+name = "Destruction"
+short = "Destro"
+role = "DPS"
+tree = 3
+aliases = ["destro", "destruction"]
+
+[specs.DRUID_BALANCE]
+class = "DRUID"
+name = "Balance"
+short = "Balance"
+role = "DPS"
+tree = 1
+aliases = ["balance", "boomkin", "boomy", "moonkin"]
+
+[specs.DRUID_FERAL_TANK]
+class = "DRUID"
+name = "Feral (Bear)"
+short = "Bear"
+role = "TANK"
+tree = 2
+aliases = ["bear", "tank", "feraltank"]
+
+[specs.DRUID_FERAL_DPS]
+class = "DRUID"
+name = "Feral (Cat)"
+short = "Cat"
+role = "DPS"
+tree = 2
+aliases = ["cat", "feral", "feraldps"]
+
+[specs.DRUID_RESTORATION]
+class = "DRUID"
+name = "Restoration"
+short = "Resto"
+role = "HEALER"
+tree = 3
+aliases = ["resto", "restoration", "heal", "healer"]

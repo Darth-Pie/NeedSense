@@ -1,0 +1,297 @@
+# NeedSense stat table for WoW Forever (level 60, 1.60.1).
+#
+# UNITS. Every combat stat below is in the unit printed on the item, which for Forever
+# appears to be RATING POINTS, not percent. Evidence (all secondary, no in-game tooltip yet):
+#   - RankedBoost item DB lists gear as "+10 Expertise / +10 Hit" (flat numbers):
+#     https://rankedboost.com/world-of-warcraft/forever/items/
+#   - RankedBoost stats page reads the beta game files: "10 rating per 1% hit, 14 rating per
+#     1% crit at level 60", shared by melee, ranged and spell (marked "not tested in play"):
+#     https://rankedboost.com/world-of-warcraft/forever/stats/
+#   - Counter-evidence: Warcraft Tavern says secondary stats are "generally provided as
+#     percentages on equipment" (https://www.warcrafttavern.com/forever/guides/stats/), and
+#     Icy Veins quotes caps in percent (Ret Paladin: hit 8%, expertise 6.5%).
+#   Treat the rating unit as UNVERIFIED until a Forever tooltip is probed in game (Task 2).
+# Method.gg says Hit and Crit "now apply to Melee, Ranged and Spell instead of being
+# separated" (https://www.method.gg/wow-classic/itemization-updates-in-world-of-warcraft-forever-expertise-spell-damage-more),
+# so SPELL_HIT/SPELL_CRIT may never appear on items; the keys are kept for guide transcription.
+#
+# BUDGET = item-budget cost of ONE point of the stat in the unit above.
+# Cited values come from https://warcraft.wiki.gg/wiki/Stat_budget
+# CAUTION: that page is tagged "outdated" and "accuracy disputed"/fact-check, and its values
+# are cited for Burning Crusade/Cataclysm/3.2, not for Forever. Treat them as the best
+# available, not as Forever facts. Stat names below follow retail-style wording and are
+# NOT confirmed against Forever tooltips.
+
+# Unit: points (+N on item).
+[stats.STR]
+name = "Strength"
+budget = 1
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (basic stats: 1 per point)"
+estimate = false
+
+# Unit: points (+N on item).
+[stats.AGI]
+name = "Agility"
+budget = 1
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (basic stats: 1 per point)"
+estimate = false
+
+# Unit: points (+N on item).
+[stats.INT]
+name = "Intellect"
+budget = 1
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (basic stats: 1 per point)"
+estimate = false
+
+# Unit: points (+N on item).
+[stats.SPI]
+name = "Spirit"
+budget = 1
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (basic stats: 1 per point)"
+estimate = false
+
+# Unit: points.
+# The brief said basic stats = 1; the page itself gives Stamina 2/3, transcribed as published.
+# Page values are for later expansions.
+[stats.STA]
+name = "Stamina"
+budget = 0.6667
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (Stamina: 2/3 per point)"
+estimate = false
+
+# Unit: attack power points.
+[stats.AP]
+name = "Attack Power"
+budget = 0.5
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (attack power 1/2, inferred from Cataclysm)"
+estimate = false
+
+# Unit: ranged attack power points (hunter gear).
+# ESTIMATE: no source gives a separate ranged AP budget; assumed equal to AP.
+[stats.RAP]
+name = "Ranged Attack Power"
+budget = 0.5
+budget_source = "estimated equal to AP (1/2); the page does not list ranged AP separately"
+estimate = true
+
+# Unit: rating points. 14 rating = 1% at level 60 (RankedBoost, beta files), so 1% costs 14,
+# matching the brief's 1% crit = 14.
+[stats.CRIT]
+name = "Critical Strike"
+budget = 1
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point)"
+estimate = false
+
+# Unit: rating points. 10 rating = 1% hit at level 60 (RankedBoost, beta files). Item seen as
+# '+10 Hit' on RankedBoost.
+[stats.HIT]
+name = "Hit"
+budget = 1
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point)"
+estimate = false
+
+# Unit: spell damage/power points. Forever bonus-healing gear also carries spell power
+# (Method.gg).
+# ESTIMATE: set to 1 per point (AP is 1/2 on the same page, and spell power is commonly 1 in
+# later-expansion budgets). Not verified for Forever.
+[stats.SPELL_DAMAGE]
+name = "Spell Power"
+budget = 1
+budget_source = "estimated: spell power budget not stated by the Stat budget page"
+estimate = true
+
+# Unit: bonus healing points.
+# ESTIMATE: assumed equal to spell damage; Method.gg says healing gear carries spell power
+# too.
+[stats.HEALING]
+name = "Healing Power"
+budget = 1
+budget_source = "estimated equal to SPELL_DAMAGE; no healing budget published"
+estimate = true
+
+# Unit: rating points (same rating as CRIT per Method.gg combined Hit/Crit).
+[stats.SPELL_CRIT]
+name = "Spell Critical Strike"
+budget = 1
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point); combined with melee crit per Method.gg"
+estimate = false
+
+# Unit: rating points (same rating as HIT per Method.gg combined Hit/Crit).
+[stats.SPELL_HIT]
+name = "Spell Hit"
+budget = 1
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point); combined with melee hit per Method.gg"
+estimate = false
+
+# Unit: rating points. Replaces weapon skill; 'works similarly to TBC' (Method.gg). Seen '+10
+# Expertise' on RankedBoost items. Rating-per-percent not known to us.
+# ESTIMATE flag: the 'all combat ratings = 1' rule is assumed to cover Expertise; no Forever
+# source states it.
+[stats.EXPERTISE]
+name = "Expertise"
+budget = 1
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point)"
+estimate = true
+
+# Unit: assumed rating points. Classic items give Defense SKILL; Forever unit unknown
+# (RankedBoost: 'no announced per-point effect').
+# ESTIMATE: both the unit and the budget are assumed.
+[stats.DEFENSE]
+name = "Defense"
+budget = 1
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point); unit assumed"
+estimate = true
+
+# Unit: assumed rating points (Classic items show a percent).
+# ESTIMATE: unit and budget assumed.
+[stats.DODGE]
+name = "Dodge"
+budget = 1
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point); unit assumed"
+estimate = true
+
+# Unit: assumed rating points (Classic items show a percent).
+# ESTIMATE: unit and budget assumed.
+[stats.PARRY]
+name = "Parry"
+budget = 1
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point); unit assumed"
+estimate = true
+
+# Unit: assumed rating points (Classic items show a percent).
+# ESTIMATE: unit and budget assumed.
+[stats.BLOCK]
+name = "Block"
+budget = 1
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point); unit assumed"
+estimate = true
+
+# Unit: block value points.
+# ESTIMATE: none published; assumed to match AP (1/2).
+[stats.BLOCK_VALUE]
+name = "Block Value"
+budget = 0.5
+budget_source = "estimated equal to AP; no published block value budget"
+estimate = true
+
+# Unit: armor points as printed on armor items (base armor, differs by item level within an
+# armor type). NOT part of the stat budget.
+# ESTIMATE: base armor is not part of the stat budget; given the same per-point cost as bonus
+# armor (1/14) at the controller's direction.
+[stats.ARMOR]
+name = "Armor"
+budget = 0.071429
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (additional armor 1/14); base armor is not budgeted, borrowed value"
+estimate = true
+
+# Unit: extra armor points on an item ('+N Armor' green text).
+[stats.ARMOR_BONUS]
+name = "Bonus Armor"
+budget = 0.071429
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (additional armor 1/14, as of patch 3.2)"
+estimate = false
+
+# Unit: mana per 5 seconds.
+# ESTIMATE: ~2.5 budget per mp5 is a commonly quoted Classic itemization figure; I could not
+# find a citable page. Replace when one is found.
+[stats.MP5]
+name = "Mana per 5 sec"
+budget = 2.5
+budget_source = "estimated; commonly quoted Classic ratio, not verified"
+estimate = true
+
+# Unit: health per 5 seconds.
+# ESTIMATE: assumed equal to MP5.
+[stats.HP5]
+name = "Health per 5 sec"
+budget = 2.5
+budget_source = "estimated equal to MP5; no published budget"
+estimate = true
+
+# Unit: weapon DPS as printed on the weapon (not a budgeted stat; the Stat budget page only
+# cites TBC weapon DPS formulas).
+# ESTIMATE: placeholder 1. Weapon DPS is not a budget stat, so ranking it against budget stats
+# by budget is not meaningful.
+[stats.WEAPON_DPS]
+name = "Weapon damage per second"
+budget = 1
+budget_source = "estimated; weapon DPS is not an item-budget stat"
+estimate = true
+
+# Unit: fire-school spell damage points. Applies only to that school's spells.
+# ESTIMATE: school damage budget not published; assumed equal to SPELL_DAMAGE.
+[stats.FIRE_SPELL_DAMAGE]
+name = "Fire Spell Damage"
+budget = 1
+budget_source = "estimated equal to SPELL_DAMAGE"
+estimate = true
+
+# Unit: frost-school spell damage points. Applies only to that school's spells.
+# ESTIMATE: school damage budget not published; assumed equal to SPELL_DAMAGE.
+[stats.FROST_SPELL_DAMAGE]
+name = "Frost Spell Damage"
+budget = 1
+budget_source = "estimated equal to SPELL_DAMAGE"
+estimate = true
+
+# Unit: arcane-school spell damage points. Applies only to that school's spells.
+# ESTIMATE: school damage budget not published; assumed equal to SPELL_DAMAGE.
+[stats.ARCANE_SPELL_DAMAGE]
+name = "Arcane Spell Damage"
+budget = 1
+budget_source = "estimated equal to SPELL_DAMAGE"
+estimate = true
+
+# Unit: shadow-school spell damage points. Applies only to that school's spells.
+# ESTIMATE: school damage budget not published; assumed equal to SPELL_DAMAGE.
+[stats.SHADOW_SPELL_DAMAGE]
+name = "Shadow Spell Damage"
+budget = 1
+budget_source = "estimated equal to SPELL_DAMAGE"
+estimate = true
+
+# Unit: nature-school spell damage points. Applies only to that school's spells.
+# ESTIMATE: school damage budget not published; assumed equal to SPELL_DAMAGE.
+[stats.NATURE_SPELL_DAMAGE]
+name = "Nature Spell Damage"
+budget = 1
+budget_source = "estimated equal to SPELL_DAMAGE"
+estimate = true
+
+# Unit: holy-school spell damage points. Applies only to that school's spells.
+# ESTIMATE: school damage budget not published; assumed equal to SPELL_DAMAGE.
+[stats.HOLY_SPELL_DAMAGE]
+name = "Holy Spell Damage"
+budget = 1
+budget_source = "estimated equal to SPELL_DAMAGE"
+estimate = true
+
+# Unit: assumed rating points. Listed as a stat by RankedBoost; Warcraft Tavern says 'no
+# complete information yet' and names only Wind Blessed and Berserking as sources. Seen:
+# https://rankedboost.com/world-of-warcraft/forever/stats/ and
+# https://www.warcrafttavern.com/forever/guides/stats/. Not seen on any item yet.
+# ESTIMATE: unit and budget assumed.
+[stats.HASTE]
+name = "Haste"
+budget = 1
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point); unit assumed"
+estimate = true
+
+# Unit: skill points. WEAPON-TYPE SPECIFIC in vanilla ('+X Swords skill'), so one key stands
+# for all types. Method.gg: weapon skill items 'severely nerfed' and replaced by Expertise:
+# https://www.method.gg/wow-classic/itemization-updates-in-world-of-warcraft-forever-
+# expertise-spell-damage-more
+# ESTIMATE: no source gives a budget; placeholder 1 skill point.
+[stats.WEAPON_SKILL]
+name = "Weapon Skill"
+budget = 1
+budget_source = "estimated; no published budget"
+estimate = true
+
+# Unit: spell penetration points. Seen: Warcraft Tavern stats guide (Spell Penetration / Spell
+# Pierce) https://www.warcrafttavern.com/forever/guides/stats/
+[stats.SPELL_PENETRATION]
+name = "Spell Penetration"
+budget = 0.8
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (spell penetration 4/5, 'suggested by item stats, not confirmed')"
+estimate = false
