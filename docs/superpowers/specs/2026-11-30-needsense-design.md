@@ -186,7 +186,25 @@ Transcription is copying, not judging. The rule: if a page is ambiguous, record 
 
 ### 5.9 UI and commands
 
-- **Group window** (`/ns`): one row per member with name, class, talents now, loot spec dropdown, reputation status (`ok` / `⚠ n`), and inspect status (`?` = not inspected yet).
+**Look (owner's decision, 2026-11-30): mimic ForeverSettings.** NeedSense's windows use the same flat style as the owner's earlier addon ForeverSettings (github.com/Darth-Pie/ForeverSettings; see its `Skin.lua` and `docs/specs/2026-11-02-flat-hub-window-design.md` §3–§4 and §7). Specifically:
+- **One hub window**, with no stock frames or backdrops:
+  - a header: "NeedSense" in the accent colour, the version small beside it, and a small close button at the right;
+  - a page list on the left, where the current page is a filled bar with an accent edge;
+  - a page area.
+  
+  It drags by the header and closes with Escape. The group window, reputation window and settings described below become **pages** of this hub (Group, Reputation, Settings, About) rather than separate windows.
+- **Palette A**, the same hex values:
+  - fill `14161b` at 96% opacity, border `3a3f4b`, divider `262a33`, control `2f3440`, selected `232850`;
+  - accent `9a9cff`, accent light `c9caff`, accent dim `6f72c8`;
+  - text `d8dbe3`, bright `eef0f6`, dim `8b90a0`;
+  - warning `ff9933`, danger `e06060`;
+  - hover `1b1e28`, pressed `2c3266`, disabled text `5d6170`.
+  
+  Reputation `⚠` marks use warning, and unknown or uninspected marks use dim.
+- **Rounded corners**: 8 px on the window, and 4 px on buttons, cards, checkboxes and the selected page row. These are built from colour strips plus four white corner TGAs in `Media/` (`fill4`, `ring4`, `fill8`, `ring8`), made by a `tools/make-corners.js` like ForeverSettings'.
+- **Implementation (Claude's call):** start from a copy of ForeverSettings' `Skin.lua`. It's the owner's own MIT code, so copy it with attribution in a header comment. Adapt the builders (`skin.window`, `skin.navItem`, `skin.button`, `skin.check`, `skin.text`, `skin.divider`, `skin.box`, `skin.dot`, `skin.scroll`) rather than writing a new skin. Button labels are centred and sized to fit on one line (ForeverSettings H11).
+
+- **Group page** (`/ns`): one row per member with name, class, talents now, loot spec dropdown, reputation status (`ok` / `⚠ n`), and inspect status (`?` = not inspected yet).
   ```
   ┌ NeedSense: Group ───────────────────────────────────┐
   │ Player   Class    Talents now   Loot spec     Rep   │
@@ -196,8 +214,8 @@ Transcription is copying, not judging. The rule: if a page is ambiguous, record 
   │ Sela     Priest   Holy          [Holy   ▾]   ?     │
   └─────────────────────────────────────────────────────┘
   ```
-- **Reputation window** (`/ns rep`).
-- **Settings panel** (`/ns config`, also in the game's AddOns settings): announcement channel and on/off, intro line, "no clear upgrade" line, reputation warnings private/announce, all thresholds from §5.6 and §5.8.
+- **Reputation page** (`/ns rep`).
+- **Settings page** (`/ns config`; also reachable from the game's AddOns settings): announcement channel and on/off, intro line, "no clear upgrade" line, reputation warnings private/announce, all thresholds from §5.6 and §5.8.
 - **Test command** (`/ns test <item link>`): runs the full analysis on any item and prints the result locally. Essential for development and for users checking a call.
 - **Chat command for others:** `!ns <spec>`.
 
@@ -215,6 +233,13 @@ Transcription is copying, not judging. The rule: if a page is ambiguous, record 
 - Tagging a version triggers a GitHub Actions workflow that runs the standard community packager (BigWigsMods/packager). It builds the zip and uploads to **CurseForge**, **WoWInterface** and **GitHub Releases**. WowUp picks up from those, so it needs no separate upload. Wago can be added later.
 - Owner's one-time setup: create the CurseForge and WoWInterface project pages, then add their upload tokens as GitHub repository secrets and the project IDs to the TOC/packager config.
 - The TOC uses Forever's interface number and whatever flavor suffix the packager/CurseForge use for Forever (verify in Phase 0).
+- Model the release workflow on ForeverSettings' `.github/workflows/release.yml`, the owner's working precedent:
+  - BigWigsMods/packager@v2 with `-g forever`;
+  - a manual-run dry mode;
+  - a GitHub release built from the CHANGELOG section;
+  - CurseForge uploaded in its own step, so a CurseForge failure doesn't block the other uploads.
+
+  WoWInterface is added with `WOWI_API_TOKEN`. Its `.pkgmeta` ignore list follows the same pattern.
 
 ### 5.12 Development setup (owner's home PC)
 
@@ -282,7 +307,7 @@ Each item below needs confirming before the feature that relies on it gets built
 
 | # | Verify | Fallback if it fails |
 |---|---|---|
-| 1 | Interface number for the TOC; AddOns folder path; whether Ace3 loads | Pin a specific Ace3 version or patch it |
+| 1 | Interface number for the TOC; AddOns folder path; whether Ace3 loads. *Known from ForeverSettings (shipping on Forever): `## Interface: 16001, 120105`.* | Pin a specific Ace3 version or patch it |
 | 2 | Event/API when a group-roll window opens, and whether the item's bind type (BoP) is readable | Read bind type from the item tooltip |
 | 3 | Loot methods actually used in Forever dungeons and raids (group loot? master loot? personal?) | If raids use master loot, the advisor works in 5-mans only in v1 |
 | 4 | Inspect range, throttle, and what inspect returns: equipped items ✔, **talent points per tree**, and **the inactive dual spec** | No talent data: loot spec comes from the `!ns`/UI declaration, else "spec unknown" and by-build only. No inactive-spec data: the two-spec rule uses the specs of items rolled on, not declared specs |
@@ -292,7 +317,7 @@ Each item below needs confirming before the feature that relies on it gets built
 | 8 | How Need selections and winners are exposed (events/history API vs. chat messages) | Chat message parsing with global strings |
 | 9 | Character GUID stability and how dual names appear in the API | Key on name + realm/suffix, with a note |
 | 10 | Stat conversion rates per class (Layer 1) vs. documented Classic formulas | Use Classic formulas, marked "unverified for Forever" |
-| 11 | Packager/CurseForge game-version flavor and TOC suffix for Forever | Single TOC with Forever interface number |
+| 11 | Packager/CurseForge game-version flavor and TOC suffix for Forever. *Known from ForeverSettings: BigWigsMods/packager@v2 with `-g forever`, single TOC.* | Single TOC with Forever interface number |
 | 12 | Whether Forever has spec selection beyond talent trees | Spec = tree with most points |
 
 ## 9. Suggested phasing
