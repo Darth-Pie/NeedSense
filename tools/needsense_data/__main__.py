@@ -20,7 +20,7 @@ def _build(args) -> int:
     if args.check:
         for name, text in files.items():
             p = out / name
-            if not p.is_file() or p.read_text(encoding="utf-8", newline="\n") != text:
+            if not p.is_file() or p.read_bytes() != text.encode("utf-8"):
                 print("Data/ is stale; run build", file=sys.stderr)
                 return 1
         return 0
@@ -37,7 +37,7 @@ def _check_sources(args) -> int:
     path = root / "statdata" / "source-hashes.json"
     known: dict = {}
     if path.is_file():
-        known = json.loads(path.read_text(encoding="utf-8", newline="\n"))
+        known = json.loads(path.read_bytes().decode("utf-8"))
     seen: dict[str, str] = {}
 
     def fetch(url: str) -> str:
