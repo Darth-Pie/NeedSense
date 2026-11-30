@@ -163,7 +163,9 @@ Transcription is copying, not judging. The rule: if a page is ambiguous, record 
    - **Changing loot spec mid-run doesn't reset it.** What counts is what they actually rolled Need on, not what they declared.
    - **At most one rule-2 offense per group.**
 
-**Open: owner decision pending.** Can an offense be recorded when the roller's loot spec came from talents or was set by the NeedSense user, rather than declared by the player with `!ns`? Either way, each offense stores where the spec came from.
+**Spec source (owner's decision).** Offenses count whether the roller's loot spec came from their talents, from a setting by the NeedSense user, or from their own `!ns` declaration. The intro line tells everyone how to declare, so a player who didn't is fairly judged by their talents.
+- Each offense stores where the spec came from (`talents` / `set by you` / `declared`), and the reputation window and any announcement show it with the evidence.
+- Role-unclear players (§5.3) still never get offenses until they declare.
 
 **Exemption: no harm, no foul.** A Need roll never counts, toward either rule, when nobody else in the group would get a real upgrade from it for *their* loot spec. Example: an Enhancement-loot-spec shaman who's healing Needs a healing item, and there's no other healer.
 
@@ -241,6 +243,7 @@ Sources are transcribed by hand, with the URL and date, rather than scraped (Cla
 - Reputation tracker for Need rolls over far better upgrades for others; warnings private by default, with an option to announce.
 - Publish on CurseForge, WoWInterface and WowUp.
 - Minimize subjectivity: multiple sources (Icy Veins, Wowhead, Pawn) rather than one.
+- Offenses count whatever the loot spec's source (talents, set by user, or declared), and the source is recorded with each offense.
 
 **Proposed by Claude, open to change:**
 - Advisor tone and message formats (§5.6).
