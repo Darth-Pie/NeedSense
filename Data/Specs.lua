@@ -68,7 +68,7 @@ ns.Data.Specs["HUNTER_BEAST_MASTERY"] = {
   short = "BM",
   role = "DPS",
   tree = 1,
-  aliases = { "bm", "beast", "beastmastery", "beast mastery" },
+  aliases = { "bm", "beast", "beastmastery" },
   scores = { AGI = 0.8016, AP = 0.3016, CRIT = 0.4127, HASTE = 0.246, HIT = 0.4683, INT = 0.6349, RAP = 0.3016, SPI = 0.1905, STR = 0.1111 },
   weights = { AGI = 0.8016, AP = 0.1508, CRIT = 5.7778, HASTE = 3.4444, HIT = 6.5556, INT = 0.6349, RAP = 0.1508, SPI = 0.1905, STR = 0.1111 },
   sourceWeights = { { name = "Warcraft Tavern", weights = { AGI = 1.0081, AP = 0.2857, CRIT = 8, HASTE = 8, HIT = 8, INT = 0.5714, RAP = 0.2857, SPI = 0.5714 } }, { name = "Method", weights = { AGI = 0.8333, AP = 0, INT = 0.8333, STR = 0.3333 } }, { name = "RankedBoost", weights = { AGI = 1, AP = 0.1667, CRIT = 9.3333, HASTE = 2.3333, HIT = 11.6667, INT = 0.5, RAP = 0.1667 } } },

@@ -87,7 +87,7 @@ unverified = true
 [classes.PRIEST.conversions]
 
 # Forever: shaman page lists Mail level 40 (same as Classic). https://warcraft.wiki.gg/wiki/Shaman_abilities_(Forever)
-# dual_wield = true: Classic shamans learn it through the Enhancement talent tree; the Forever page's General table does not list it. Weapons from Classic norms.
+# dual_wield = true: shamans learn it through the Enhancement talent tree in TBC (Classic/vanilla shamans cannot dual wield); unverified for Forever, whose page's General table does not list it. Weapons from Classic norms.
 [classes.SHAMAN]
 name = "Shaman"
 armor = { CLOTH = 1, LEATHER = 1, MAIL = 40 }

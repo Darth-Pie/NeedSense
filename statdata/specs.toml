@@ -57,7 +57,9 @@ name = "Beast Mastery"
 short = "BM"
 role = "DPS"
 tree = 1
-aliases = ["bm", "beast", "beastmastery", "beast mastery"]
+# No "beast mastery": `!ns` reads one word (LootSpec.ParseChat), so an
+# alias with a space can never be typed.
+aliases = ["bm", "beast", "beastmastery"]
 
 [specs.HUNTER_MARKSMANSHIP]
 class = "HUNTER"
