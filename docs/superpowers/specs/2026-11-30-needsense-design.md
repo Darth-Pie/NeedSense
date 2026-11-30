@@ -51,9 +51,10 @@ Only the NeedSense user needs the addon. Everyone else in the group just sees ch
 ### 5.1 Target platform facts (and what is still unverified)
 
 Known from public sources:
-- Forever is vanilla-era content (level 60, "first year of WoW"). It has **rebalanced talent trees**, **dual spec at level 40** (50g, swap outside combat), new item stats (e.g. **Expertise**, reworked spell damage), and **one mega-realm per ruleset per region** with **dual character names**.
+- Forever is vanilla-era content (level 60, "first year of WoW"). It has **rebalanced talent trees**, **dual spec at level 40** (50g, swap outside combat), new item stats (reworked spell damage; spell hit and spell crit as their own lines), and **one mega-realm per ruleset per region** with **dual character names**.
 - Forever runs on the **modern Mainline (retail, Midnight-era 12.x) UI engine and addon API.** Classic-era addons and Classic API examples do not load. Retail addon patterns and libraries mostly do.
 - Addons cannot reach the internet at runtime. All stat data ships inside the addon.
+- **Forever has no Expertise stat.** Confirmed in game during the first probe session (2026-11-30; `docs/forever-client-notes.md` #5), so the stat list, the guides' transcriptions and the probe checklist leave it out.
 
 Everything in §8 ("Phase 0 verification") must be confirmed in the live client before building on it. Each item there has a stated fallback.
 
@@ -71,7 +72,7 @@ Everything in §8 ("Phase 0 verification") must be confirmed in the live client 
 ### 5.3 Loot spec
 
 - **What a "spec" is (Claude's call).** One per talent tree, split by role where a tree serves two roles (e.g. Feral → *Feral Tank* / *Feral DPS*). The final list is fixed in Phase 0, once Forever's rebalanced trees are confirmed. It drives the data files, the dropdown and the `!ns` aliases.
-- **Default (updated by the Phase 0 probe, 2026-11-30).** The first source is Forever's **specialization ID**. Forever has retail-style spec IDs (e.g. 1484, 1491) via `GetInspectSpecialization`, and the classic talent-tree APIs are gone. A table maps each ID to NeedSense's spec. The tree-with-most-points rule below is a fallback only, for when no spec ID is available. The original rule was:
+- **Default (updated by the Phase 0 probe, 2026-11-30).** The first source is Forever's **specialization ID**. Forever has retail-style spec IDs (e.g. 1484, 1491) via `GetInspectSpecialization`, and the classic talent-tree APIs are gone. A table maps each ID to NeedSense's spec. The tree-with-most-points rule below was meant as a fallback for when no spec ID is available, but **it cannot run on Forever**: the client has no talent-tree APIs, so there are no tree points to count (`docs/forever-client-notes.md` #4, #12). A spec ID of 0 leaves the talent spec unknown, and rules 2 and 3 then stay silent for a player whose loot spec did not come from talents (§5.8, R45). The original rule was:
   The group role the game assigns, if the client exposes one, combined with the tree with the most talent points (or Forever's own spec selection, if there is one). Two cases are **"role unclear"**: a tree that serves two roles with nothing to tell them apart, and talents that point one way while the assigned role points another. For a role-unclear player:
   - they are scored under both roles, and the better gain is shown;
   - no reputation offense is recorded for them until they declare a spec.
@@ -99,16 +100,25 @@ Everything in §8 ("Phase 0 verification") must be confirmed in the live client 
 **By build.** Starts from the same weights and shifts toward what the player's gear shows they deliberately value:
 - Only **blue/purple items with a required level within 10 of the player's level** count as evidence. Leveling greens are ignored.
 - A "build" is called only when a stat that their loot-spec weights rate low appears on **4+ such items**, or a comparable clear pattern exists. Otherwise by-build equals by-spec.
+- **Never a build (R47):** stamina, base armor and weapon DPS. Stamina is on nearly every item; armor and weapon DPS come with the item type, not from its stat budget (the same reasoning as stat fit's R34/R39 below).
 - When a build is called, that stat's weight is raised in proportion to how much of their qualifying gear carries it. The announcement labels it, e.g. *"Hunter (spell power build)"*.
 - The exact formula is the builder's, but it must be deterministic, documented, unit-tested, and the same for every class.
 
 **Caps.** Where a source marks a stat "to cap" (e.g. hit), its weight drops to the post-cap value once the player's gear reaches the cap. The cap values come from the data file.
 
 **Stat fit (owner's decision, 2026-11-30).** A percent gain over a weak current item can look large even when the new item is made of the wrong stats. The example is a mage replacing a weak ring with an armor and stamina ring.
-- **Definition.** `statFit = Σ weight × amount / Σ budget × amount`, taken over the item's *budgeted* stats under the reading's profile, using uncapped weights. In words, it's the share of the item's stat budget spent on stats this spec values: 1.0 means perfectly built for them, and near 0 means the wrong stats.
-- **Excluded stats.** Weapon DPS and base armor are intrinsic to the item type, not bought from the stat budget, so they're left out. An item with no budgeted stats has no fit and isn't checked.
+- **Definition (R34).** `statFit = Σ budget × amount over the valued stats / Σ budget × amount over the counted stats`. In words, it's the share of the item's stat budget spent on stats this profile values: 1.0 means perfectly built for them, and near 0 means the wrong stats.
+  - **Counted:** every stat with a budget, except weapon DPS and base armor (intrinsic to the item type, not bought from the stat budget) and stamina unless the profile values it.
+  - **Valued:** the profile's score for the stat (weight ÷ budget, uncapped) is at least `buildLowScore` (0.25), the same cutoff build detection uses.
+  - **Stamina (R39)** is on nearly every item, so it counts only for a profile that values it; otherwise it's neutral, never against the item.
+  - Fit is computed per profile: the consensus, the build reading, and each source's own weights (R33). An item with no counted stats has no fit and isn't checked.
+- **Who is judged by which fit (R38).** In the reputation rules every fit check leans toward the judged player:
+  - where a *poor* fit would help accuse (the roller's own gain in rule 1, the roller's scan in rule 3) and where another player's real upgrade would *block* an accusation, NeedSense uses **class fit**: a stat is valued if any spec of the player's class gives it a weight above 0, in its consensus or in any source (stamina still needs a score ≥ 0.25 there);
+  - where a *good* fit would help accuse (the best other's upgrade in rule 1, the specs that can explain a roll in rule 2), it uses **spec fit**;
+  - the advisor (Rank's lists and the poor-fit note) uses spec fit.
 - **Real upgrade.** A gain counts as a **real upgrade** only if it meets the threshold (or fills an empty slot) *and* `statFit ≥ ns.Defaults.minStatFit` (0.5). This one definition applies everywhere: Rank's lists, the close-call decision, and all three reputation rules.
 - **Chat.** When a player is dropped from the lists only because of poor fit, the last line may say so, e.g. `(poor stat fit: Kaelith)`. This note is the first thing dropped if a line is too long.
+- **Empty slots in rule 3 (R49, fail-safe; the owner may override).** A poor fit can make an empty slot "no upgrade". In rule 3 that is not enough to accuse: when the roller's replaced slot holds nothing of value under a reading's consensus (it's empty, or the worn item is worth 0 there) and the item carries any stat his class values (the class rule above), rule 3 records nothing. Example: a warrior with no necklace Needs a stamina and caster neck nobody else wants.
 
 **Off-spec evidence (owner's decision, 2026-11-30).** An off-spec can only excuse a roller's Need when something backs it up:
 - it's the spec their talents show now (`player.talentSpec`);
@@ -148,9 +158,12 @@ Defaults (all exposed in settings):
 | Clear winner (by spec and by build agree, gap > margin) | 1 line: `[NeedSense] Gutgore Ripper → Kaelith (Rogue-Combat) +22% over Thrash Blade` |
 | Close call | Up to 3 ranked lines, first line says "close call" |
 | By spec and by build disagree | `By spec: Grok (Shaman-Enh) +14% \| Thorn (Hunter-MM) +6%` / `By build: Thorn (Hunter, spell power build) +18%` |
+| A real upgrade by build only (R48) | `[NeedSense] <item> — by spec: no clear upgrade` / `[NeedSense] by build: Thorn (Hunter, spell power build) +18%` |
 | Nobody gets a real upgrade | 1 line: `No clear upgrade for anyone — greed away` (can be turned off) |
 | Someone couldn't be inspected | Appended: `(couldn't check: Sela)` |
 | Unscored effect on item | Appended: `(has an effect not scored)` |
+
+**Line length.** Every line fits the 255-byte chat limit. When it wouldn't, NeedSense shortens it in this order: drop the poor-fit note, drop trailing entries, collapse the unchecked list to "N players", replace the item link with its bare `[name]` (never cut inside a link, R14), then (R50) drop " over <replaced item>", drop the remaining notes, and finally cut the plain-text tail at a character boundary and end it with "…".
 
 **Only one copy announces.** If several group members run NeedSense, they agree through hidden addon messages that one of them posts. The rule: the group leader if they run it, otherwise the lowest GUID. If addon messages are restricted in instances (verify, §8), the fallback is a random 0.5–2 s delay, then skip posting if a `[NeedSense]` line for the same item has already appeared.
 
@@ -181,15 +194,17 @@ Transcription is copying, not judging. The rule: if a page is ambiguous, record 
 - The formula and its tests live in the repo.
 
 **Generator script** (runs on the dev PC, not in-game):
-- Reads the source files, applies the formula, computes agreement, and writes `Data/StatWeights.lua`.
+- Reads the source files, applies the formula, computes agreement, and writes `Data/Stats.lua`, `Data/Classes.lua` and `Data/Specs.lua`.
 - `check-sources` mode fetches each recorded URL and reports which pages changed since their recorded date, so the maintainer knows what to re-transcribe before a release.
 
 ### 5.8 Reputation tracker
 
 **Observing rolls.** Read who selected Need and who won each roll, through the loot-roll events/history API or the game's loot chat messages. Parsing uses the game's own localized message patterns (global strings), not English text.
 
-**What counts as an offense.** NeedSense must have had **complete data** for the roll: every relevant candidate inspected, and spec agreement not *low*. Otherwise nothing is recorded.
-1. **Needed over a much bigger upgrade.** The roller's gain was < 5% (or the item was tier 2 for them), *and* another member's gain was ≥ 15%, *and* the gap exceeds the close-call margin.
+**What counts as an offense.** NeedSense must have had **complete data** for the roll: every relevant candidate inspected, and the guides agreeing about this roll. For specs with at least 2 sources, "the guides agree" means the per-item source ranges of §5.5 (every guide must give the same answer); the older rule, spec agreement not *low*, applies only to specs with fewer than 2 sources. Otherwise nothing is recorded.
+- **Talent spec unknown (R45).** The client can report a spec ID of 0. When a player's talent spec is unknown and their loot spec did not come from their talents (declared with `!ns` or set by the NeedSense user), rules 2 and 3 record nothing for them: both judge partly by the spec the talents show. Rule 2 doesn't remember the roll either.
+1. **Needed over a much bigger upgrade.** The roller's gain was < 5% (or the item was tier 2 for them while the best other is tier 1, R6/R16), *and* another member's gain was ≥ 15%, *and* the gap exceeds the close-call margin.
+   - **Armor priority (owner's decision, R51).** Wearers of an item's armor type come first: when the item is tier 1 for the roller and the best other for that reading is tier 2, nothing is recorded. Example: a mage Needs a cloth hood that's −6% for her over a hunter's +92%. The announcement itself is unchanged.
 2. **Rolling for two specs in one run.** In the same group, the player rolled Need on items that fit two different specs of theirs.
    - **Which specs a roll could be for (R40/R42; replaces single-spec attribution).** Each non-exempt Need gets a *set*: every spec of the player's class for which the item is a real upgrade, judged by that spec's own stat fit, under the consensus or any single guide. Only the player's loot spec and current talent spec may also use their gear-build reading. A roll whose set is empty can't be explained, so it's ignored.
    - **When rule 2 fires.** Rule 2 fires when no single spec explains every Need the player made this run, i.e. the sets have an empty intersection. A healer whose every Need is a real upgrade for their healing spec is never charged, and someone who Needs an Agility helm and then a healing ring is.
@@ -209,9 +224,13 @@ Transcription is copying, not judging. The rule: if a page is ambiguous, record 
      - every player who can use the item has been inspected;
      - the roller isn't role-unclear;
      - the item has no unscored effect;
-     - no spec on which anyone gains anything has *low* agreement.
+     - no spec on which anyone gains anything has *low* agreement (fewer than 2 sources; otherwise every guide must agree, §5.5);
+     - the roller's talent spec is known, or his loot spec came from it (R45);
+     - an empty or worthless slot of the roller's doesn't count as "no upgrade" when the item carries a stat his class values (§5.4, R49).
    - Evidence phrasing is facts, not labels: `Needed Gutgore Ripper when it was no upgrade for anyone (Nov 12, …)`.
    - It is weighted and fades like the other offenses.
+
+**One roll counts once (owner's decision, R52).** One Need records at most one offense. The rules are checked together, in priority order: needed over a much bigger upgrade, then needed an item that was greed for everyone, then rolling for two specs. The roll still counts toward rule 2's spec sets, and when a higher offense takes its place, rule 2 still counts as fired for that player in that group, so a later innocent roll can't trigger it.
 
 **Weighting and fading.**
 - An offense where the player **won** counts 1.0. An offense where they lost the roll counts 0.5.
@@ -320,7 +339,7 @@ The public pages on CurseForge, WoWInterface and WowUp show how NeedSense does i
 - The repo is cloned and linked (symlink/junction) into the Forever client's `Interface\AddOns\NeedSense` folder. The exact install folder name will be verified.
 - Editor: VS Code with a Lua language server and WoW API annotations.
 - In-game: an error-capture addon (BugSack/BugGrabber) and the built-in event trace/frame stack tools.
-- Offline: Lua 5.1 + a test runner (busted) for the core; Python 3 for the data generator.
+- Offline: Lua 5.1 + LuaUnit (vendored in `tests/lib/`) for the core; Python 3.11+ for the data generator.
 
 ## 6. Approaches considered (stat numbers)
 
@@ -411,3 +430,60 @@ Each item below needs confirming before the feature that relies on it gets built
 - Window styling and layout details.
 - Data file format (Lua table, YAML or JSON) and generator structure.
 - Test strategy beyond the pure-Lua core.
+
+## 11. Rulings made during Plan 1
+
+Plan 1 was built task by task, with a controller ruling on every gap or conflict it met. This section keeps those rulings in the repository. Each line gives the ruling, why it was made, and what it costs if it's wrong. A later ruling can refine or replace an earlier one; the line says so. R51 and R52 are the owner's own decisions.
+
+- **R1.** `tests/run.lua`'s `CORE_FILES` grows task by task; no skip-missing logic. *Why:* no noisy output, no silently skipped typos. *Cost:* a trivial edit to `run.lua`.
+- **R2.** Task 2 (probe) was done offline: code, tests and the notes template; the in-game steps went to the owner's PC. *Why:* no game client in the cloud. *Cost:* the owner sets the TOC number (done: 16001).
+- **R3.** Fixture data is minimal and owned by the tests; the plan's TOML snippets show the format, not fixture values. *Why:* keeps Task 4's assertion valid. *Cost:* none.
+- **R4.** Task 7 used web research only; Classic conversions are marked unverified. *Why:* no client. *Cost:* data revisions after probe sessions.
+- **R5.** The core fixtures include Combat rogues. *Why:* Tasks 9 and 13 need them. *Cost:* none.
+- **R6.** Rule 1: a tier-2 roller's gain counts as 0 in the gap test; the stored gain keeps the real number. *Why:* §5.2, tier 2 isn't ranked while a tier-1 player gets a real upgrade (the cloth helm shouldn't go to the hunter). *Cost:* a tier-2 Need over a smaller tier-1 upgrade is flagged. Refined by R16.
+- **R7.** The generator writes files as UTF-8 with LF line endings. *Why:* Data/ regenerated on Windows must pass Linux CI's `--check`. *Cost:* none.
+- **R8.** Task 7 (transcription) ran after Tasks 8–14. *Why:* the core tests use fixtures, not `Data/`. *Cost:* none (order only).
+- **R9.** Task 7 ran in class batches with one review at the end. *Why:* 28 specs × 2–3 pages don't fit one context. *Cost:* more dispatches.
+- **R10.** Threshold comparisons use `ns.Defaults.tolerance` (1e-6), always favouring the judged player. *Why:* an exact +5% computed as 4.9999999999999964. *Cost:* none.
+- **R11.** "Fills an empty slot" means the slot is empty, or the worn item is worth 0 and the new one more (zeroCurrent); worth 0 → 0 is a 0% gain. Rank skips a role-unclear player's candidate spec whose result is zeroCurrent. *Why:* §5.4 "nothing useful there"; worthless worn gear is evidence against that candidate. *Cost:* a role-unclear player with real junk in a slot isn't ranked under that candidate.
+- **R12.** Unknown or missing agreement counts as low. *Why:* caution (§1, §4, §5.7). *Cost:* none.
+- **R13.** Rank checks "can use" before "inspected". *Why:* players who can't use the item never show as unchecked. *Cost:* none.
+- **R14.** If a line can't fit even with entries dropped and the unchecked list collapsed, the item link becomes `[name]`; a link is never cut. *Why:* otherwise a 300-byte link can't fit. *Cost:* a rare lost clickable link. Extended by R50.
+- **R15.** An unmeasurable (incomparable) roller gain in either reading means no rule-1 offense. *Why:* never accuse on incomplete data. *Cost:* a two-hand wielder Needing an off-hand over a big upgrade isn't flagged.
+- **R16.** A tier-2 roller's gain counts as 0 only when that reading's best other is tier 1; otherwise the real gain is judged. *Why:* R6's reason only holds against a tier-1 player. *Cost:* none.
+- **R17.** (Replaced by R40.) Rule 2 attributed a roll to an off-spec only when the loot spec gained nothing and the off-spec's gain was real. *Why:* don't blame a roll on an off-spec that gains nothing. *Cost:* —.
+- **R18.** An item with an unscored effect never counts for rule 1 and is ignored by rule 2 (rule 3 too). *Why:* the effect may be why they rolled. *Cost:* none.
+- **R19.** Role-unclear players never anchor an accusation and never make a roll non-exempt. *Why:* their gain is a best-of-candidates guess. *Cost:* fewer offenses in groups with role-unclear players.
+- **R20.** Rule 3's "greed for everyone": no usable player gains a real upgrade under any spec of their class. *Why:* keeps the owner's healer example safe. *Cost:* an off-spec-only upgrade never triggers rule 3. Amended by R28.
+- **R21.** NeedSense never works around a site's bot-blocking; Icy Veins and Wowhead are transcribed by hand later (§5.7, `docs/adding-sources.md`). *Why:* the sites' blocks are respected. *Cost:* those sources arrive later.
+- **R22.** CI's generated-data check runs only when `statdata/sources/*.toml` exist. *Why:* `stats.toml` existed first and the build would have failed. *Cost:* none.
+- **R23.** Hit, crit and the other rating stats are percentages (as Forever shows them); the crit budget is cited, the other percentage budgets are estimates. *Why:* the owner's in-game fact. *Cost:* none.
+- **R24.** A page that lists stats without claiming an order is transcribed as one tie, not a ranking. *Why:* transcription must not invent priority. *Cost:* such a source scores its stats equally.
+- **R25.** Rule 3 returns nothing if either verdict list holds a real upgrade, and it checks every spec's build reading too. *Why:* the build reading protects players as in rule 1, and rules 1–3 can't fire together. *Cost:* fewer rule-3 offenses.
+- **R26.** Role-unclear other players can block rule 3. *Why:* their possible upgrade is still an upgrade. *Cost:* fewer rule-3 offenses.
+- **R27.** Rule 3 fails closed on caller misuse: no player list, or any usable other player not inspected, means nothing is recorded. *Why:* complete data. *Cost:* none.
+- **R28.** Another usable player's unmeasurable result blocks rule 3; the roller's own unmeasurable specs are skipped, and all of them unmeasurable means nothing is recorded. *Why:* unmeasurable isn't useless (a two-hand warrior vs a shield). *Cost:* fewer rule-3 offenses.
+- **R29.** Each guide's gain bound comes from that guide's own result. *Why:* a call must hold under every guide; one guide rating a drop at 0 makes the low bound 0. *Cost:* none.
+- **R30.** The consensus can fall outside the guides' range, so ranged decisions need the consensus conditions and the range conditions together. *Why:* the game-math floor and build boost apply after averaging. *Cost:* fewer clear calls and offenses.
+- **R31.** "Clear" needs the winner's low bound to beat every other listed entry's high bound by the margin. *Why:* §5.5 "every combination of guides". *Cost:* more close calls.
+- **R32.** (Replaced by R40.) Off-spec attribution had to hold under every guide. *Why:* a false two-spec call on real data. *Cost:* —.
+- **R33.** Stat fit is per profile (consensus, build, each guide). A poor fit makes a gain count as no gain (an empty slot as 0); evidence keeps the raw numbers. *Why:* a wrong-stat item is no real upgrade. *Cost:* none.
+- **R34.** Stat fit is the valued share of the item's stat budget (§5.4): weapon DPS and base armor excluded, a stat valued when its score is ≥ 0.25, minimum fit 0.5. *Why:* the owner's plain meaning; a weighted formula was too strict on real data. *Cost:* a mostly-wrong item with a valued sliver may pass.
+- **R35.** A guide's "Armor" is transcribed as a tie of base armor and bonus armor. *Why:* tank guides mean both; jewelry carries bonus armor. *Cost:* none.
+- **R36.** Healer guides' "Spell Power", "Healing Power" or "Healing" is a tie of spell damage and healing. *Why:* in vanilla-style items both heal. *Cost:* none.
+- **R37.** For caster and healer specs, a guide's "Hit" and "Crit" are spell hit and spell crit (caps too); melee and ranged keep melee hit and crit. *Why:* Forever items show spell hit and crit as separate lines. *Cost:* none.
+- **R38.** Every fit check in the reputation rules leans toward the judged player: class fit where a poor fit would help accuse or where others' upgrades block, spec fit where a good fit would help accuse (§5.4). *Why:* fit must never help accuse. *Cost:* fewer offenses.
+- **R39.** Stamina counts toward fit only where it is valued (score ≥ 0.25); for class fit, where any spec of the class values it. *Why:* stamina is on nearly every item. *Cost:* none.
+- **R40.** Rule 2 works on sets: each counted Need gets every spec of the class that the item is a real upgrade for (spec fit, any guide); a Need no spec explains is ignored; TWO_SPECS when no single spec explains every Need (once per player per group). *Why:* single-spec attribution gave false two-spec calls on real data. *Cost:* some genuine two-spec rollers escape.
+- **R41.** Every class converts attack power into ranged attack power 1:1. *Why:* vanilla "+Attack Power" items raise ranged attack power too. *Cost:* none.
+- **R42.** Rule 2 uses the build reading only for the player's loot spec and talent spec. *Why:* an off-spec "build" made of main-spec gear is circular. *Cost:* none.
+- **R43.** Off-spec gear evidence counts an item whose fit for the spec is ≥ 0.5 under the consensus or any guide; one qualifying-item rule shared with build detection. *Why:* more evidence means fewer accusations. *Cost:* none.
+- **R44.** Enhancement's Method hit cap stays 17% (the page's "maximum useful"); its 8% is a stated minimum. *Why:* a cap is where added value stops. *Cost:* none.
+- **R45.** Rules 2 and 3 record nothing, and rule 2 stores nothing, when the talent spec is unknown and the loot spec didn't come from talents. *Why:* `GetInspectSpecialization` can return 0. *Cost:* rules 2 and 3 are silent for players whose spec ID is unknown.
+- **R46.** Only classes that can dual wield can use an off-hand weapon. *Why:* a paladin's empty off hand made the warrior's Need an offense. *Cost:* none.
+- **R47.** Stamina, base armor and weapon DPS are never builds. *Why:* as R34/R39. *Cost:* a genuine stamina "build" isn't recognised.
+- **R48.** No real upgrade by spec but one by build is a split: "by spec: no clear upgrade" / "by build: …". *Why:* "greed away" was posted while a build reading was a real upgrade. *Cost:* none.
+- **R49.** (Fail-safe; the owner may override.) Rule 3 records nothing when the roller's slot holds nothing of value under a reading's consensus (empty, or the worn item worth 0) and the item carries any stat his class values. Single guides don't count here: counting them cleared the owner's Retribution example on the generated data. *Why:* "no upgrade for anyone" was false for an empty-slot roller. *Cost:* an empty-slot roller Needing a mostly-wrong-stat item isn't flagged.
+- **R50.** A line still too long after R14 drops " over …", then the remaining notes, then cuts its plain-text tail with "…"; a link is never cut. *Why:* lines could exceed 255 bytes. *Cost:* a rare loss of detail.
+- **R51.** (Owner's decision.) Armor priority: rule 1 records nothing when the item is tier 1 for the roller and that reading's best other is tier 2. *Why:* wearers of the armor type come first. *Cost:* a tier-1 roller Needing an item that is a far bigger upgrade for a lower-armor class isn't flagged.
+- **R52.** (Owner's decision.) One roll counts once: `ns.Reputation.EvaluateRoll` returns at most one offense, needed over a bigger upgrade > greed for everyone > two specs; the roll still counts toward rule 2, and a two-spec offense it replaces still counts as fired. *Why:* one Need could stack two offenses, 2.0 points, an immediate warning. *Cost:* none for accuracy; fewer points per roll.

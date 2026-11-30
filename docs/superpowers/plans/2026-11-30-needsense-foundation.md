@@ -58,10 +58,12 @@ LICENSE  README.md  .gitignore  .editorconfig
 .github/workflows/test.yml          CI: Lua tests, Python tests, generated-data freshness
 Core/Defaults.lua                   all thresholds (Task 8)
 Core/Value.lua                      item value under a weight profile, with caps (Task 9)
+Core/Fit.lua                        stat fit and the one real-upgrade test (Task 18)
 Core/Gain.lua                       what an item replaces; gain % (Task 9)
 Core/Eligibility.lua                can-use filter; armor tiers (Task 10)
 Core/LootSpec.lua                   default spec, role-unclear, alias + !ns parsing (Task 11)
 Core/Build.lua                      build detection; by-build profile (Task 12)
+Core/Evidence.lua                   off-spec evidence (Task 19)
 Core/Rank.lua                       verdict: clear / close / split / none (Task 12)
 Core/Format.lua                     all chat lines (Task 13)
 Core/Reputation.lua                 offense rules, attribution, points, warnings (Task 14)
@@ -73,6 +75,8 @@ statdata/source-hashes.json                     page fingerprints (Task 6)
 tools/needsense_data/{__init__,__main__,model,load,consensus,emit,sources_check}.py
 tools/tests/test_*.py, tools/tests/fixtures/statdata/...   generator tests + tiny fixture dataset
 tests/run.lua  tests/lib/luaunit.lua  tests/wowstub.lua  tests/fixtures.lua  tests/core/test_*.lua
+tests/probe/test_*.lua                          probe tests on the WoW API stub (`run.lua probe`)
+tests/realdata/test_*.lua                       Core on the generated Data/ (`run.lua realdata`, final fix wave)
 docs/forever-client-notes.md                    Phase 0 findings (Task 2)
 ```
 
@@ -89,9 +93,9 @@ docs/forever-client-notes.md                    Phase 0 findings (Task 2)
 **Interfaces:**
 - Produces: `tests/run.lua`. It sets `package.path` to include `tests/lib/?.lua` and `tests/?.lua`, then creates one shared `ns = {}`. It loads, in this order, every file in the list `CORE_FILES` with `assert(loadfile(path))("NeedSense", ns)`. Then it loads every `tests/core/test_*.lua` with the same `ns`, and finally calls `os.exit(lu.LuaUnit.run())`. Each later task appends its file to `CORE_FILES`. The final order is:
   1. `Data/Stats.lua`, `Data/Classes.lua`, `Data/Specs.lua`;
-  2. `Core/Defaults.lua`, `Value.lua`, `Gain.lua`, `Eligibility.lua`, `LootSpec.lua`, `Build.lua`, `Rank.lua`, `Format.lua`, `Reputation.lua`.
+  2. `Core/Defaults.lua`, `Value.lua`, `Fit.lua`, `Gain.lua`, `Eligibility.lua`, `LootSpec.lua`, `Build.lua`, `Evidence.lua`, `Rank.lua`, `Format.lua`, `Reputation.lua` (`Fit.lua` from Task 18, `Evidence.lua` from Task 19).
 
-  Missing files are skipped with a printed note until their task lands.
+  There is no skip-missing logic (ruling R1, design §11): each task appends its own file when it lands, so a typo fails loudly.
 - Produces: the test files get `ns` via a global `NS` that `run.lua` sets before loading them.
 
 - [ ] **Step 1: Vendor LuaUnit 3.4**
@@ -597,7 +601,8 @@ This is a transcription task. Copy what the pages say and don't judge it. When a
 - `Item = { name=string, link=string, slot=SLOT, armorType="CLOTH"|"LEATHER"|"MAIL"|"PLATE"|nil, weaponType=string|nil, stats={[STAT]=number}, quality=0..5, reqLevel=number, classes={[CLASS]=true}|nil, bop=bool, unscoredEffect=bool }`
   - `SLOT` is one of `HEAD NECK SHOULDER BACK CHEST WRIST HANDS WAIST LEGS FEET FINGER TRINKET WEAPON_1H WEAPON_MH WEAPON_OH WEAPON_2H SHIELD HOLDABLE RANGED`.
   - Cloaks (`BACK`), jewelry and weapons have `armorType = nil`.
-- `Player = { guid=string, name=string, class=CLASS, level=number, inspected=bool, lootSpec=SPEC_ID|nil, lootSpecSource="talents"|"user"|"declared", roleUnclear=bool, candidateSpecs={SPEC_ID,...}, equipped={[EQUIP]=Item} }`
+- `Player = { guid=string, name=string, class=CLASS, level=number, inspected=bool, lootSpec=SPEC_ID|nil, lootSpecSource="talents"|"user"|"declared", talentSpec=SPEC_ID|nil, roleUnclear=bool, candidateSpecs={SPEC_ID,...}, equipped={[EQUIP]=Item} }`
+  - `talentSpec` (added by Task 19) is the spec the player's talents show now, from Forever's specialization ID; nil when unknown (rules 2 and 3 then fail closed unless `lootSpecSource` is `"talents"`, R45).
   - `EQUIP` is one of `HEAD NECK SHOULDER BACK CHEST WRIST HANDS WAIST LEGS FEET FINGER1 FINGER2 TRINKET1 TRINKET2 MAINHAND OFFHAND RANGED`.
 - `Profile = { weights={[STAT]=number}, caps={[STAT]=number}, buildStat=STAT|nil }`
 
@@ -1145,7 +1150,7 @@ This task implements design §5.4 "Off-spec evidence" and the rule 3 change in �
 
 ## After this plan
 
-When Tasks 1–14 are done:
+When Tasks 1–19 are done:
 - the generator is producing real `Data/` from transcribed sources;
 - the whole decision engine is tested offline;
 - `docs/forever-client-notes.md` records how the Forever client really behaves.
