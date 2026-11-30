@@ -96,10 +96,13 @@ function Reputation.EvaluateBiggerUpgrade(roller, won, verdict, data, ctx)
   }
 end
 
--- Scans every spec of the player's class (R20). Returns blocked, bestGain,
--- comparable. blocked = true when any spec shows a real upgrade (empty slot and
--- zero-current count), an unmeasurable gain, or a shaky positive gain.
-local function scanSpecs(player, item, data)
+-- Scans every spec of the player's class (R20) under both the spec profile and
+-- the build profile (R25b). Returns blocked, bestGain, comparable.
+-- blocked = true when any reading shows a real upgrade (empty slot and
+-- zero-current count) or a shaky positive gain. An incomparable reading of
+-- ANOTHER player blocks too (R28); the roller's own incomparable readings are
+-- skipped. bestGain/comparable describe the roller's spec-profile readings.
+local function scanSpecs(player, item, data, isRoller)
   local D = ns.Defaults
   local ids = {}
   for id, spec in pairs(data.Specs) do
@@ -108,13 +111,19 @@ local function scanSpecs(player, item, data)
   table.sort(ids)
   local bestGain, comparable = nil, 0
   for _, id in ipairs(ids) do
-    local g = ns.Gain.Compute(player, item, specProfile(data.Specs[id]), data)
-    if not g.incomparable then
-      comparable = comparable + 1
-      if g.emptySlot or g.gainPct == nil then return true end
-      if isRealGain(g) then return true end
-      if g.gainPct > D.tolerance and not agreementOk(data, id) then return true end
-      if bestGain == nil or g.gainPct > bestGain then bestGain = g.gainPct end
+    local build = ns.Build.Detect(player, id, data)
+    local profiles = { { specProfile(data.Specs[id]), true }, { ns.Build.Profile(id, build, data), false } }
+    for _, entry in ipairs(profiles) do
+      local g = ns.Gain.Compute(player, item, entry[1], data)
+      if g.incomparable then
+        if not isRoller then return true end
+      else
+        if entry[2] then comparable = comparable + 1 end
+        if g.emptySlot or g.gainPct == nil then return true end
+        if isRealGain(g) then return true end
+        if g.gainPct > D.tolerance and not agreementOk(data, id) then return true end
+        if entry[2] and (bestGain == nil or g.gainPct > bestGain) then bestGain = g.gainPct end
+      end
     end
   end
   return false, bestGain, comparable
@@ -124,16 +133,21 @@ end
 -- spec of their class. Any doubt -> nil.
 function Reputation.EvaluateNeedOnGreed(roller, won, players, verdict, data, ctx)
   local item = verdict.item
+  if type(players) ~= "table" then return nil end -- R27
   if verdict.unscored then return nil end
   if #verdict.unchecked > 0 then return nil end
   if not roller.inspected or roller.roleUnclear then return nil end
   if not ns.Eligibility.CanUse(roller, item, data) then return nil end
+  -- R25a: both lists hold only real upgrades; anyone having one means the item
+  -- was not greed for everyone (and keeps rules 1-3 mutually exclusive).
+  if #verdict.bySpec > 0 or #verdict.byBuild > 0 then return nil end
 
-  local blocked, rollerGain, comparable = scanSpecs(roller, item, data)
+  local blocked, rollerGain, comparable = scanSpecs(roller, item, data, true)
   if blocked or comparable == 0 then return nil end
-  for _, p in ipairs(players or {}) do
+  for _, p in ipairs(players) do
     if p.guid ~= roller.guid and ns.Eligibility.CanUse(p, item, data) then
-      if scanSpecs(p, item, data) then return nil end
+      if p.inspected ~= true then return nil end -- R27
+      if scanSpecs(p, item, data, false) then return nil end
     end
   end
   return {

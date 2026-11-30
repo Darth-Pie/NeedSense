@@ -661,12 +661,147 @@ function TestReputation:test_greed_all_roller_specs_incomparable_records_nothing
   lu.assertNil((greed(roller, { roller }, item)))
 end
 
-function TestReputation:test_greed_incomparable_other_is_skipped()
-  local item = F.item({ slot = "WEAPON_OH", weaponType = "DAGGER", stats = { SPELL_DAMAGE = 100 }, name = "Dirk" })
-  local twoH = F.item({ slot = "WEAPON_2H", stats = { SPELL_DAMAGE = 1 }, name = "Staff" })
-  local roller = F.player({ guid = "m", name = "Roller", equipped = {
-    OFFHAND = F.item({ slot = "WEAPON_OH", stats = { SPELL_DAMAGE = 98 } }) } })
-  local other = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
-    equipped = { MAINHAND = twoH } })
-  lu.assertNotNil((greed(roller, { roller, other }, item)))
+-- R28: another player's unmeasurable result is not "no upgrade".
+function TestReputation:test_greed_incomparable_other_blocks()
+  local twoH = F.item({ slot = "WEAPON_2H", stats = { AGI = 1 }, name = "Greataxe" })
+  local shield = F.item({ slot = "SHIELD", stats = { STA = 100 }, name = "Bulwark", link = "[Bulwark]" })
+  local function sham(guid, equipped)
+    return F.player({ guid = guid, name = guid, class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT", equipped = equipped })
+  end
+  local roller = sham("r", { OFFHAND = F.item({ slot = "SHIELD", stats = { AGI = 100 } }) })
+  -- control: the other shaman also has a shield worn -> measurable, no gain -> offense
+  local calm = sham("o", { OFFHAND = F.item({ slot = "SHIELD", stats = { AGI = 100 } }) })
+  local o, v = greed(roller, { roller, calm }, shield)
+  lu.assertEquals(#v.bySpec + #v.byBuild, 0)
+  lu.assertNotNil(o)
+  -- the other wields a 2H: shield vs 2H is incomparable -> unsure -> nil
+  local wielder = sham("o", { MAINHAND = twoH })
+  lu.assertNil((greed(roller, { roller, wielder }, shield)))
+end
+
+-- R25: the by-build reading protects everyone.
+local function buildFixture()
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, STA = 100 },
+    name = "Robe", link = "[Robe]" })
+  local s = 200 / 1.18 - 100 / 1.02
+  local function mageB(guid, withBuild)
+    local p = F.player({ guid = guid, name = guid, equipped = {
+      CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 100 / 1.02, STA = withBuild and s or 0 } }) } })
+    if withBuild then
+      for _, slot in ipairs({ "HEAD", "NECK", "BACK" }) do
+        p.equipped[slot] = F.item({ slot = slot, stats = { STA = 10 } })
+      end
+    end
+    return p
+  end
+  return item, mageB
+end
+
+local function emptyLists(v) v.bySpec = {}; v.byBuild = {} end
+
+function TestReputation:test_greed_roller_build_reading_blocks()
+  local item, mageB = buildFixture()
+  local plain = mageB("p", false)
+  -- control: spec +2, no build -> offense
+  lu.assertNotNil((greed(plain, { plain }, item)))
+  -- P1: spec +2, build +18 on the roller himself
+  local r = mageB("m", true)
+  local o, v = greed(r, { r }, item)
+  lu.assertAlmostEquals(v.byBuild[1].gainPct, 18, 1e-6)
+  lu.assertNil(o)
+  -- scanSpecs on its own (R25b): with the verdict lists hidden it still blocks
+  lu.assertNil((greed(r, { r }, item, nil, true, emptyLists)))
+end
+
+function TestReputation:test_greed_other_build_reading_blocks()
+  local item, mageB = buildFixture()
+  local roller, other = mageB("m", false), mageB("n", true)
+  -- P2: another mage's build reading is +18%
+  local o, v = greed(roller, { roller, other }, item)
+  lu.assertEquals(#v.bySpec, 0)
+  lu.assertEquals(#v.byBuild, 1)
+  lu.assertNil(o)
+  -- rules 1 and 3 never both fire on the same roll
+  lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, v, F.data, CTX))
+  lu.assertNil(R().NewRun():RecordNeed(roller, item, v, F.data, CTX))
+  -- R25b on its own
+  lu.assertNil((greed(roller, { roller, other }, item, nil, true, emptyLists)))
+end
+
+function TestReputation:test_greed_offspec_build_reading_blocks_when_lists_empty()
+  -- Shaman (loot spec Enh, AGI-heavy gear) is not flagged for a build under
+  -- Enh (AGI is scored), but under Resto AGI is unscored and stacked -> build
+  -- stat AGI. Hunter rolls on an AGI+healing helm.
+  local item = F.item({ slot = "HEAD", armorType = "LEATHER", stats = { HEALING = 100, AGI = 100 },
+    name = "Cap", link = "[Cap]" })
+  local hunter = F.player({ guid = "h", name = "Hunt", class = "HUNTER", lootSpec = "HUNTER_MARKSMANSHIP",
+    equipped = { HEAD = F.item({ slot = "HEAD", stats = { AGI = 100 } }) } })
+  local sham = F.player({ guid = "s", name = "Sham", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT",
+    equipped = {
+      HEAD = F.item({ slot = "HEAD", stats = { AGI = 50, STR = 100, HEALING = 100 / 1.02 } }),
+      NECK = F.item({ slot = "NECK", stats = { AGI = 10 } }),
+      BACK = F.item({ slot = "BACK", stats = { AGI = 10 } }),
+      WRIST = F.item({ slot = "WRIST", stats = { AGI = 10 } }),
+    } })
+  local o, v = greed(hunter, { hunter, sham }, item)
+  lu.assertEquals(#v.bySpec, 0)
+  lu.assertEquals(#v.byBuild, 0)
+  lu.assertEquals(#v.unchecked, 0)
+  lu.assertNil(o)
+  -- control: no AGI stacking -> no Resto build -> offense
+  sham.equipped.NECK, sham.equipped.BACK, sham.equipped.WRIST = nil, nil, nil
+  lu.assertNotNil((greed(hunter, { hunter, sham }, item)))
+end
+
+function TestReputation:test_greed_any_real_upgrade_in_lists_blocks()
+  local roller = mage(2)
+  lu.assertNotNil((greed(roller, { roller, lock(1) }, chest())))
+  lu.assertNil((greed(roller, { roller, lock(1) }, chest(), nil, true, function(v)
+    v.bySpec = { { player = { guid = "x" } } } end)))
+  lu.assertNil((greed(roller, { roller, lock(1) }, chest(), nil, true, function(v)
+    v.byBuild = { { player = { guid = "x" } } } end)))
+end
+
+-- R26: role-unclear OTHER players still block.
+function TestReputation:test_greed_role_unclear_other_blocks()
+  local item = F.item({ slot = "HEAD", armorType = "LEATHER", stats = { HEALING = 100 }, name = "Helm" })
+  local hunter = F.player({ guid = "h", name = "Hunt", class = "HUNTER", lootSpec = "HUNTER_MARKSMANSHIP",
+    equipped = { HEAD = F.item({ slot = "HEAD", stats = { AGI = 100 } }) } })
+  local function unclear(head)
+    return F.player({ guid = "s", name = "Sham", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT",
+      roleUnclear = true, candidateSpecs = { "SHAMAN_ENHANCEMENT" },
+      equipped = { HEAD = F.item({ slot = "HEAD", stats = head }) } })
+  end
+  -- Resto +100%; the verdict lists are genuinely empty (only Enh is a candidate)
+  local s = unclear({ AGI = 100, HEALING = 50 })
+  local o, v = greed(hunter, { hunter, s }, item)
+  lu.assertEquals(#v.bySpec + #v.byBuild + #v.unchecked, 0)
+  lu.assertNil(o)
+  -- zeroCurrent variant: worn head has no healing at all
+  local z = unclear({ AGI = 100 })
+  o, v = greed(hunter, { hunter, z }, item)
+  lu.assertEquals(#v.bySpec + #v.byBuild + #v.unchecked, 0)
+  lu.assertNil(o)
+  -- control: nothing to gain under any spec -> offense
+  local calm = unclear({ HEALING = 1000, AGI = 100 })
+  lu.assertNotNil((greed(hunter, { hunter, calm }, item)))
+end
+
+-- R27: fail closed on caller misuse.
+function TestReputation:test_greed_nil_players_records_nothing()
+  local roller = mage(2)
+  local v = eval(chest(), { roller, lock(1) })
+  lu.assertNil(R().EvaluateNeedOnGreed(roller, true, nil, v, F.data, CTX))
+  lu.assertNotNil(R().EvaluateNeedOnGreed(roller, true, { roller, lock(1) }, v, F.data, CTX))
+end
+
+function TestReputation:test_greed_uninspected_other_records_nothing()
+  local roller = mage(2)
+  for _, flag in ipairs({ false, "nil" }) do
+    local ghost = lock(1)
+    ghost.inspected = flag ~= "nil" and flag or nil
+    -- hide from verdict.unchecked so only the explicit guard is tested
+    lu.assertNil((greed(roller, { roller, ghost }, chest(), nil, true, function(v) v.unchecked = {} end)))
+  end
+  lu.assertNotNil((greed(roller, { roller, lock(1) }, chest())))
 end
