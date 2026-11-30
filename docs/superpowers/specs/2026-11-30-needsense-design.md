@@ -134,6 +134,10 @@ Defaults (all exposed in settings):
 - **Icy Veins** and **Wowhead** Forever stat priority pages: the stat order exactly as published, with "to cap" markers, URL, and date read.
 - **Pawn** numbers where Forever-specific values exist. These are normalized so the top stat = 1.0.
 - Further sources can be added later without code changes.
+- **Staged sources (owner's decision, 2026-11-30).**
+  - **Why:** Icy Veins refuses automated readers, and Wowhead's stat lists only appear in a real browser. NeedSense respects those blocks.
+  - **Now:** the first data release is transcribed from Forever guides that allow automated reading: **Warcraft Tavern, RankedBoost and Method**.
+  - **Later:** the owner adds the Icy Veins and Wowhead entries by hand from a browser. `docs/adding-sources.md` lists their URLs per spec. Each addition is one more `[[source]]` entry, with equal weight in the consensus.
 - **Coverage gaps (Claude's call).** Some specs may have fewer than two Forever-specific sources. For those, the same sites' Classic Era pages are added as stand-ins, each marked `classic-standin` in the data. A spec with only one source in total is treated as **low** agreement, which means wider close-call margins and no offenses recorded.
 
 **Levels (Claude's call).** NeedSense advises in groups at every level, not just 60.
