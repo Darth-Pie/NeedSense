@@ -18,6 +18,8 @@ local CORE_FILES = {
   "Core/Gain.lua",
   "Core/Eligibility.lua",
   "Core/LootSpec.lua",
+  "Core/Build.lua",
+  "Core/Rank.lua",
 }
 
 local PROBE_MODE = arg and arg[1] == "probe"
