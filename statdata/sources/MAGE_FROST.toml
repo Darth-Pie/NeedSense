@@ -1,0 +1,29 @@
+[[source]]
+name = "Warcraft Tavern"
+url = "https://www.warcrafttavern.com/forever/guides/frost-mage/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["SPELL_DAMAGE", "FROST_SPELL_DAMAGE", "CRIT", "HASTE", "INT", "SPI", "MP5", "STA"]]
+caps = {}
+standin = false
+note = "R24: page claims no order, so transcribed as ONE tie tier. Page says 'We're waiting to see level 60 to figure out exact stat priorities'. Subsections listed (not ranked): 'Spell Damage & Frost Spell Damage'; 'Spell Haste'; 'Spell Critical Strike Chance'; Intellect; 'Spirit & Mp5'; Stamina. Mapped: Spell Critical Strike -> CRIT, Spell Haste -> HASTE. No caps."
+
+[[source]]
+name = "Method"
+url = "https://www.method.gg/wow-forever/class-guides/frost-mage/bis-gear-and-stats"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["HIT"], ["SPELL_DAMAGE"], ["CRIT"], ["HASTE"], ["INT"], ["SPELL_PENETRATION"], ["SPI"], ["STA"]]
+caps = { HIT = 17 }
+standin = false
+note = "Line 'Hit > Spell Damage > Crit Strike > Haste > Intellect > Spell Piercing > Spirit > Stamina'. Hit: 'For raid bosses, this is 17%.' 'Spell Piercing' mapped to SPELL_PENETRATION. Page carries 'Work in Progress' caveats on its BIS sections."
+
+[[source]]
+name = "RankedBoost"
+url = "https://rankedboost.com/world-of-warcraft/forever/class/mage/frost/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["HIT"], ["SPELL_DAMAGE"], ["HASTE"], ["MP5"], ["CRIT"], ["INT"]]
+caps = {}
+standin = false
+note = "Order 'Hit > Spell Power > Haste > MP5 > Crit > Intellect' (weights 1.31, 1.00, 0.92, 0.84, 0.69, 0.51); tiers Stack first (Hit, Spell Power, Haste, MP5), Then (Crit, Intellect). 'Spell Power' mapped to SPELL_DAMAGE. \"WoW Forever's cap is not announced\", so no cap recorded. RankedBoost weights are its own level 60 figures; 'Original game' marks values from the original game not confirmed for Forever."

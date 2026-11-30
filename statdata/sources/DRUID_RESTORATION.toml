@@ -1,0 +1,29 @@
+[[source]]
+name = "Warcraft Tavern"
+url = "https://www.warcrafttavern.com/forever/guides/restoration-druid/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["HEALING", "SPI", "HASTE", "CRIT", "INT"]]
+caps = {}
+standin = false
+note = "R24: page claims no order, so transcribed as ONE tie tier. Page says 'We're waiting to see level 60 to figure out exact stat priorities'. Subsections listed (not ranked): Healing Power; Spirit; Haste; Critical Strike; Intellect. No caps."
+
+[[source]]
+name = "Method"
+url = "https://www.method.gg/wow-forever/class-guides/restoration-druid/bis-gear-and-stats"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["HEALING"], ["INT"], ["SPI"], ["MP5"], ["CRIT"], ["HASTE"]]
+caps = {}
+standin = false
+note = "Line 'Healing Power > Intellect > Spirit > MP5 > Crit Chance > Haste'. No caps. Page's pre-raid BIS section is marked Work in Progress."
+
+[[source]]
+name = "RankedBoost"
+url = "https://rankedboost.com/world-of-warcraft/forever/class/druid/restoration/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["MP5"], ["HASTE"], ["SPELL_DAMAGE"], ["INT"], ["CRIT"], ["SPI"]]
+caps = {}
+standin = false
+note = "Order 'MP5 > Haste > Spell Power > Intellect > Crit > Spirit' (weights 1.77, 1.13, 1.00, 0.98, 0.67, 0.15); tiers Stack first (MP5, Haste), Then (Spell Power, Intellect, Crit), Least (Spirit). 'Spell Power' mapped to SPELL_DAMAGE (page does not distinguish healing). No caps. RankedBoost weights are its own level 60 figures; 'Original game' marks values from the original game not confirmed for Forever."

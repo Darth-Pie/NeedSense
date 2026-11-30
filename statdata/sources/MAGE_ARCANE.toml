@@ -1,0 +1,29 @@
+[[source]]
+name = "Warcraft Tavern"
+url = "https://www.warcrafttavern.com/forever/guides/arcane-mage/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["SPELL_DAMAGE", "ARCANE_SPELL_DAMAGE", "CRIT", "HASTE", "INT", "SPI", "MP5", "STA"]]
+caps = {}
+standin = false
+note = "R24: page claims no order, so transcribed as ONE tie tier. Page says 'We're waiting to see level 60 to figure out exact stat priorities'. Subsections listed (not ranked): 'Spell Damage & Arcane Spell Damage'; Intellect; 'Spell Critical Strike Chance'; 'Spell Haste'; 'Spirit & MP5'; Stamina. Mapped: Spell Critical Strike -> CRIT, Spell Haste -> HASTE. No caps (percentages on the page are talent effects, not caps)."
+
+[[source]]
+name = "Method"
+url = "https://www.method.gg/wow-forever/class-guides/arcane-mage/bis-gear-and-stats"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["HIT"], ["SPELL_DAMAGE"], ["CRIT"], ["SPELL_PENETRATION"], ["HASTE"], ["INT"], ["SPI"], ["STA"]]
+caps = { HIT = 17 }
+standin = false
+note = "Line 'Hit > Spell Damage > Crit Strike > Spell Piercing > Haste > Intellect > Spirit > Stamina'. Hit: 'For raid bosses, this is 17%.' 'Spell Piercing' mapped to SPELL_PENETRATION. Page carries 'Work in Progress' caveats on its BIS sections."
+
+[[source]]
+name = "RankedBoost"
+url = "https://rankedboost.com/world-of-warcraft/forever/class/mage/arcane/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["HIT"], ["SPELL_DAMAGE"], ["HASTE"], ["CRIT"], ["MP5"], ["INT"]]
+caps = {}
+standin = false
+note = "Order 'Hit > Spell Power > Haste > Crit > MP5 > Intellect' (weights 1.48, 1.00, 0.86, 0.79, 0.71, 0.53); tiers Stack first (Hit, Spell Power), Then (rest). 'Spell Power' mapped to SPELL_DAMAGE. \"WoW Forever's cap is not announced\", so no cap recorded. RankedBoost weights are its own level 60 figures; 'Original game' marks values from the original game not confirmed for Forever."

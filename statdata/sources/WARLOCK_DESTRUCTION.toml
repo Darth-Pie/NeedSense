@@ -1,0 +1,29 @@
+[[source]]
+name = "Warcraft Tavern"
+url = "https://www.warcrafttavern.com/forever/guides/destruction-warlock/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["SPELL_DAMAGE", "FIRE_SPELL_DAMAGE"], ["CRIT"], ["HIT"], ["HASTE"], ["SPELL_PENETRATION"], ["INT"], ["SPI"]]
+caps = { HIT = 17 }
+standin = false
+note = "Line 'Spell Power / Fire Damage > Crit > Hit (until capped) > Haste > Spell Pierce > Intellect > Spirit' for the Sayaad raid build at level 60; page calls values from pre-raid BiS sims 'a rough guide'. Mapped Spell Power / Fire Damage to SPELL_DAMAGE + FIRE_SPELL_DAMAGE (one tier). Hit: 'Bosses need 17% Hit for your spells to never miss.' Stamina only in heading, omitted."
+
+[[source]]
+name = "Method"
+url = "https://www.method.gg/wow-forever/class-guides/destruction-warlock/bis-gear-and-stats"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["HIT"], ["SPELL_PENETRATION"], ["SPELL_DAMAGE"], ["HASTE"], ["FIRE_SPELL_DAMAGE"], ["SHADOW_SPELL_DAMAGE"], ["CRIT"], ["INT"], ["MP5"], ["SPI"]]
+caps = { HIT = 17 }
+standin = false
+note = "List: 'Hit to 17%' > 'Spell Piercing (up until 0 resistance)' > Spell Damage > Haste > Fire Spell Damage > Shadow Spell Damage > Critical Strike Chance > Intellect > MP5 > Spirit, recorded as published (Fire and Shadow as separate entries). Page: 'We are unsure how much haste gear will be available'; 'Critical Strike is less valuable as you get a lot from the Talent Tree.' Page carries 'Work in Progress' caveats on its BIS sections."
+
+[[source]]
+name = "RankedBoost"
+url = "https://rankedboost.com/world-of-warcraft/forever/class/warlock/destruction/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["SPELL_DAMAGE"], ["HIT"], ["HASTE"], ["CRIT"], ["STA"], ["MP5"]]
+caps = {}
+standin = false
+note = "Order 'Spell Power > Hit > Haste > Crit > Stamina > MP5' (weights 1.00, 0.98, 0.69, 0.52, 0.29, 0.24); tiers Stack first (Spell Power, Hit, Haste), Then (Crit, Stamina), Least (MP5). 'Spell Power' mapped to SPELL_DAMAGE. \"WoW Forever's cap is not announced\", so no cap recorded. RankedBoost weights are its own level 60 figures; 'Original game' marks values from the original game not confirmed for Forever."

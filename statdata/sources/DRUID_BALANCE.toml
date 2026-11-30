@@ -1,0 +1,29 @@
+[[source]]
+name = "Warcraft Tavern"
+url = "https://www.warcrafttavern.com/forever/guides/balance-druid/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["SPELL_DAMAGE", "HIT", "CRIT", "HASTE", "INT", "SPI"]]
+caps = {}
+standin = false
+note = "R24: page claims no order, so transcribed as ONE tie tier. Page says 'We're waiting to see level 60 to figure out exact stat priorities'. Subsections listed (not ranked): Spell Damage; Hit; Critical Strike; Haste; Intellect; Spirit. Incidental remarks: Spell Damage 'is your most important stat'; Spirit: 'other stats that increase your damage are more important'. Hit mentions 'the Hit cap' for endgame but gives no figure, so no cap recorded."
+
+[[source]]
+name = "Method"
+url = "https://www.method.gg/wow-forever/class-guides/balance-druid/bis-gear-and-stats"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["SPELL_PENETRATION"], ["HIT"], ["SPELL_DAMAGE"], ["HASTE"], ["CRIT"], ["ARCANE_SPELL_DAMAGE"], ["NATURE_SPELL_DAMAGE"], ["INT"], ["MP5"], ["SPI"]]
+caps = { HIT = 17 }
+standin = false
+note = "List '1. Spell Pierce 2. Hit Chance (until 17%) 3. Spell Damage 4. Haste 5. Critical Strike Chance 6. Arcane Damage 7. Nature Damage 8. Intellect 9. Mp5 10. Spirit'. Spell Pierce mapped to SPELL_PENETRATION. Page: 'Haste and Mp5 have yet to be found on gear in WoW Forever'; 'a lot of uncertainty surrounding Spell Pierce'; priority can shift with gear. Page carries 'Work in Progress' caveats on its BIS sections."
+
+[[source]]
+name = "RankedBoost"
+url = "https://rankedboost.com/world-of-warcraft/forever/class/druid/balance/"
+read_on = "2026-11-30"
+kind = "rank"
+order = [["HIT"], ["MP5"], ["SPELL_DAMAGE"], ["HASTE"], ["CRIT"], ["INT"]]
+caps = {}
+standin = false
+note = "Order 'Hit > MP5 > Spell Power > Haste > Crit > Intellect' (weights 1.25, 1.06, 1.00, 0.93, 0.70, 0.61). 'Spell Power' mapped to SPELL_DAMAGE. 'Our Hit weight drops to zero at the cap' but \"WoW Forever's cap is not announced\", so no cap recorded. RankedBoost weights are its own level 60 figures; 'Original game' marks values from the original game not confirmed for Forever."
