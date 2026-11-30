@@ -23,11 +23,22 @@ for _, path in ipairs(CORE_FILES) do
   assert(loadfile(path))("NeedSense", NS)
 end
 
+-- Command used to list a directory, chosen by OS (Windows path is untested
+-- in CI; package.config's first char is the directory separator).
+local function listCommand(dir, isWindows)
+  if isWindows then
+    return 'dir /b "' .. dir:gsub("/", "\\") .. '" 2>nul'
+  end
+  return 'ls "' .. dir .. '" 2>/dev/null'
+end
+
 local function listTests(dir)
+  local isWindows = package.config:sub(1, 1) == "\\"
   local files = {}
-  local p = io.popen('ls "' .. dir .. '" 2>/dev/null')
+  local p = io.popen(listCommand(dir, isWindows))
   if p then
     for name in p:lines() do
+      name = name:gsub("\r$", "")
       if name:match("^test_.*%.lua$") then files[#files + 1] = name end
     end
     p:close()
@@ -36,7 +47,13 @@ local function listTests(dir)
   return files
 end
 
-for _, name in ipairs(listTests(TEST_DIR)) do
+local testFiles = listTests(TEST_DIR)
+if #testFiles == 0 then
+  io.stderr:write("run.lua: no test files found in " .. TEST_DIR .. "\n")
+  os.exit(1)
+end
+
+for _, name in ipairs(testFiles) do
   assert(loadfile(TEST_DIR .. "/" .. name))("NeedSense", NS)
 end
 
