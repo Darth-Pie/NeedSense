@@ -152,3 +152,12 @@ function TestFormat:test_warning_variants()
     "[NeedSense] Grok's past rolls: Needed Z over someone's empty slot (Nov 12, spec from you).")
   lu.assertNil(ns.Format.Warning(rec, 2000 * DAY, dateFn))
 end
+
+function TestFormat:test_warning_need_on_greed()
+  local now = 1010 * DAY
+  local rec = { guid = "g", lastName = "Grok", offenses = {
+    { type = "NEED_ON_GREED", itemName = "Gutgore Ripper", time = 1000 * DAY, specSource = "talents",
+      rollerGain = 2 } } }
+  lu.assertEquals(ns.Format.Warning(rec, now, dateFn),
+    "[NeedSense] Grok's past rolls: Needed Gutgore Ripper when it was no upgrade for anyone (Nov 12, spec from talents).")
+end

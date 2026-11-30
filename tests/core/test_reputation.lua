@@ -487,3 +487,186 @@ function TestReputation:test_unscored_roll_not_recorded_in_run()
   waist.unscoredEffect = true
   lu.assertNil(run:RecordNeed(sham, waist, eval(waist, { sham, rogue }), F.data, ctx))
 end
+
+-- ===== Task 15: EvaluateNeedOnGreed (design 5.8 rule 3) =====
+
+local function greed(roller, players, item, data, won, mutate)
+  local d = data or F.data
+  local v = eval(item, players, d)
+  if mutate then mutate(v) end
+  return R().EvaluateNeedOnGreed(roller, won == nil and true or won, players, v, d, CTX), v
+end
+
+function TestReputation:test_greed_plain_item_is_offense()
+  local roller = mage(2)
+  local o = greed(roller, { roller, lock(1) }, chest())
+  lu.assertNotNil(o)
+  lu.assertEquals(o.type, "NEED_ON_GREED")
+  lu.assertEquals(o.itemName, "Robe")
+  lu.assertEquals(o.itemLink, "[Robe]")
+  lu.assertEquals(o.time, 1000)
+  lu.assertEquals(o.instance, "Karazhan")
+  lu.assertEquals(o.specSource, "talents")
+  lu.assertIs(o.won, true)
+  lu.assertNil(o.best)
+  lu.assertAlmostEquals(o.rollerGain, 2, 1e-6)
+  -- won is normalised
+  lu.assertIs(greed(roller, { roller, lock(1) }, chest(), nil, false).won, false)
+  lu.assertIs(greed(roller, { roller, lock(1) }, chest(), nil, "yes").won, false)
+  lu.assertIs(greed(roller, { roller, lock(1) }, chest(), nil, nil).won, true)
+end
+
+function TestReputation:test_greed_roller_gain_is_best_over_specs()
+  -- shaman roller, leather AGI head: Enh +2, Resto worthless item (-100).
+  local item = F.item({ slot = "HEAD", armorType = "LEATHER", stats = { AGI = 100 }, name = "Cap", link = "[Cap]" })
+  local sham = F.player({ guid = "s", name = "Sham", class = "SHAMAN", lootSpec = "SHAMAN_RESTORATION",
+    equipped = { HEAD = F.item({ slot = "HEAD", stats = { AGI = 100 / 1.02, HEALING = 10 } }) } })
+  local o = greed(sham, { sham }, item)
+  lu.assertNotNil(o)
+  lu.assertAlmostEquals(o.rollerGain, 2, 1e-4)
+end
+
+function TestReputation:test_greed_healer_example_is_safe()
+  -- Enh-loot-spec shaman Needs a healing helm; no healer present. It is a
+  -- real upgrade for the shaman's Resto spec, so it is not greed for everyone.
+  local item = F.item({ slot = "HEAD", armorType = "LEATHER", stats = { HEALING = 100 }, name = "Helm" })
+  local function sham(head)
+    return F.player({ guid = "s", name = "Sham", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT",
+      equipped = { HEAD = F.item({ slot = "HEAD", stats = head }) } })
+  end
+  local s = sham({ AGI = 100, HEALING = 50 })
+  lu.assertNil((greed(s, { s }, item)))
+  -- control: the same shaman whose worn head is already far better in healing
+  -- shows no real gain under any spec -> offense.
+  local s2 = sham({ HEALING = 1000, AGI = 100 })
+  lu.assertNotNil((greed(s2, { s2 }, item)))
+  -- control: without the Resto spec in the data only the loot spec is judged.
+  local d = F.clone(F.data)
+  d.Specs.SHAMAN_RESTORATION = nil
+  lu.assertNotNil((greed(s, { s }, item, d)))
+end
+
+function TestReputation:test_greed_other_players_offspec_real_upgrade_blocks()
+  local item = F.item({ slot = "HEAD", armorType = "LEATHER", stats = { HEALING = 100 }, name = "Helm" })
+  local hunter = F.player({ guid = "h", name = "Hunt", class = "HUNTER", lootSpec = "HUNTER_MARKSMANSHIP",
+    equipped = { HEAD = F.item({ slot = "HEAD", stats = { AGI = 100 } }) } })
+  local function sham(head)
+    return F.player({ guid = "s", name = "Sham", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT",
+      equipped = { HEAD = F.item({ slot = "HEAD", stats = head }) } })
+  end
+  local off = sham({ AGI = 100, HEALING = 50 }) -- Resto +100%
+  lu.assertNil((greed(hunter, { hunter, off }, item)))
+  local no = sham({ HEALING = 1000, AGI = 100 })
+  lu.assertNotNil((greed(hunter, { hunter, no }, item)))
+end
+
+function TestReputation:test_greed_other_empty_slot_or_zero_current_blocks()
+  local roller = mage(2)
+  local bare = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    equipped = {} })
+  lu.assertNil((greed(roller, { roller, bare }, chest())))
+  -- zero-current: worn chest worthless to the warlock
+  local zero = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    equipped = { CHEST = F.item({ slot = "CHEST", stats = { AGI = 50 } }) } })
+  lu.assertNil((greed(roller, { roller, zero }, chest())))
+end
+
+function TestReputation:test_greed_real_upgrade_threshold_favours_player()
+  local roller = mage(2)
+  lu.assertNil((greed(roller, { roller, lock(5) }, chest())))      -- exactly 5 is real
+  lu.assertNotNil((greed(roller, { roller, lock(4.9) }, chest())))
+  local r5 = mage(5)
+  lu.assertNil((greed(r5, { r5, lock(1) }, chest())))              -- roller at 5 is real
+  local r49 = mage(4.9)
+  lu.assertNotNil((greed(r49, { r49, lock(1) }, chest())))
+end
+
+function TestReputation:test_greed_roller_empty_slot_never_offends()
+  local roller = mage(nil)
+  lu.assertNil((greed(roller, { roller, lock(1) }, chest())))
+end
+
+function TestReputation:test_greed_unchecked_player_records_nothing()
+  local roller = mage(2)
+  -- the ghost's own gain is small, so only the unchecked guard stops the offense
+  local ghost = F.player({ guid = "g", name = "Ghost", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    inspected = false, equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, 100, 1) } })
+  local o, v = greed(roller, { roller, lock(1), ghost }, chest())
+  lu.assertEquals(#v.unchecked, 1)
+  lu.assertNil(o)
+end
+
+function TestReputation:test_greed_uninspected_roller_records_nothing()
+  local roller = mage(2, { inspected = false })
+  -- hide it from verdict.unchecked so only the roller guard is under test
+  lu.assertNil((greed(roller, { roller, lock(1) }, chest(), nil, true, function(v) v.unchecked = {} end)))
+end
+
+function TestReputation:test_greed_role_unclear_roller_records_nothing()
+  local roller = mage(2, { roleUnclear = true, candidateSpecs = { "MAGE_FROST" } })
+  local o, v = greed(roller, { roller, lock(1) }, chest())
+  lu.assertEquals(#v.unchecked, 0)
+  lu.assertNil(o)
+  local ok = mage(2)
+  lu.assertNotNil((greed(ok, { ok, lock(1) }, chest())))
+end
+
+function TestReputation:test_greed_unscored_item_records_nothing()
+  local item = chest()
+  item.unscoredEffect = true
+  local roller = mage(2)
+  local o, v = greed(roller, { roller, lock(1) }, item)
+  lu.assertTrue(v.unscored)
+  lu.assertNil(o)
+end
+
+function TestReputation:test_greed_roller_who_cannot_use_item_records_nothing()
+  local item = chest()
+  item.classes = { WARLOCK = true }
+  local roller = mage(2)
+  lu.assertNil((greed(roller, { roller, lock(1) }, item)))
+end
+
+function TestReputation:test_greed_player_who_cannot_use_item_is_ignored()
+  local item = chest()
+  item.classes = { MAGE = true }
+  local roller = mage(2)
+  lu.assertNotNil((greed(roller, { roller, lock(40) }, item)))
+end
+
+function TestReputation:test_greed_low_agreement_gain_blocks()
+  local d = F.clone(F.data)
+  d.Specs.MAGE_FROST.agreement = "low"
+  local roller = mage(3)
+  lu.assertNil((greed(roller, { roller, lock(1) }, chest(), d)))
+  -- missing agreement behaves like low
+  d.Specs.MAGE_FROST.agreement = nil
+  lu.assertNil((greed(roller, { roller, lock(1) }, chest(), d)))
+  -- another player's shaky spec with a +3% gain
+  local d2 = F.clone(F.data)
+  d2.Specs.WARLOCK_AFFLICTION.agreement = "low"
+  local r2 = mage(1)
+  lu.assertNil((greed(r2, { r2, lock(3) }, chest(), d2)))
+  -- no gain (or a loss) under a shaky spec is no reason to hold back
+  local d3 = F.clone(F.data)
+  d3.Specs.MAGE_FROST.agreement = "low"
+  lu.assertNotNil((greed(mage(0), { mage(0), lock(1) }, chest(), d3)))
+  lu.assertNotNil((greed(mage(-3), { mage(-3), lock(1) }, chest(), d3)))
+end
+
+function TestReputation:test_greed_all_roller_specs_incomparable_records_nothing()
+  local item = F.item({ slot = "WEAPON_OH", weaponType = "DAGGER", stats = { SPELL_DAMAGE = 100 }, name = "Dirk" })
+  local twoH = F.item({ slot = "WEAPON_2H", stats = { SPELL_DAMAGE = 1 }, name = "Staff" })
+  local roller = F.player({ guid = "m", name = "Roller", equipped = { MAINHAND = twoH } })
+  lu.assertNil((greed(roller, { roller }, item)))
+end
+
+function TestReputation:test_greed_incomparable_other_is_skipped()
+  local item = F.item({ slot = "WEAPON_OH", weaponType = "DAGGER", stats = { SPELL_DAMAGE = 100 }, name = "Dirk" })
+  local twoH = F.item({ slot = "WEAPON_2H", stats = { SPELL_DAMAGE = 1 }, name = "Staff" })
+  local roller = F.player({ guid = "m", name = "Roller", equipped = {
+    OFFHAND = F.item({ slot = "WEAPON_OH", stats = { SPELL_DAMAGE = 98 } }) } })
+  local other = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    equipped = { MAINHAND = twoH } })
+  lu.assertNotNil((greed(roller, { roller, other }, item)))
+end

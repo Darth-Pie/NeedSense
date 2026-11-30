@@ -150,6 +150,8 @@ function Format.Warning(record, now, dateFn)
   local middle
   if latest.type == "TWO_SPECS" then
     middle = "Needed for two specs in one run"
+  elseif latest.type == "NEED_ON_GREED" then
+    middle = "Needed " .. latest.itemName .. " when it was no upgrade for anyone"
   elseif latest.best and latest.best.emptySlot then
     middle = "Needed " .. latest.itemName .. " over someone's empty slot"
   else

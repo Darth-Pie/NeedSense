@@ -96,6 +96,54 @@ function Reputation.EvaluateBiggerUpgrade(roller, won, verdict, data, ctx)
   }
 end
 
+-- Scans every spec of the player's class (R20). Returns blocked, bestGain,
+-- comparable. blocked = true when any spec shows a real upgrade (empty slot and
+-- zero-current count), an unmeasurable gain, or a shaky positive gain.
+local function scanSpecs(player, item, data)
+  local D = ns.Defaults
+  local ids = {}
+  for id, spec in pairs(data.Specs) do
+    if spec.class == player.class then ids[#ids + 1] = id end
+  end
+  table.sort(ids)
+  local bestGain, comparable = nil, 0
+  for _, id in ipairs(ids) do
+    local g = ns.Gain.Compute(player, item, specProfile(data.Specs[id]), data)
+    if not g.incomparable then
+      comparable = comparable + 1
+      if g.emptySlot or g.gainPct == nil then return true end
+      if isRealGain(g) then return true end
+      if g.gainPct > D.tolerance and not agreementOk(data, id) then return true end
+      if bestGain == nil or g.gainPct > bestGain then bestGain = g.gainPct end
+    end
+  end
+  return false, bestGain, comparable
+end
+
+-- Design 5.8 rule 3: Need on an item that was no upgrade for anyone under any
+-- spec of their class. Any doubt -> nil.
+function Reputation.EvaluateNeedOnGreed(roller, won, players, verdict, data, ctx)
+  local item = verdict.item
+  if verdict.unscored then return nil end
+  if #verdict.unchecked > 0 then return nil end
+  if not roller.inspected or roller.roleUnclear then return nil end
+  if not ns.Eligibility.CanUse(roller, item, data) then return nil end
+
+  local blocked, rollerGain, comparable = scanSpecs(roller, item, data)
+  if blocked or comparable == 0 then return nil end
+  for _, p in ipairs(players or {}) do
+    if p.guid ~= roller.guid and ns.Eligibility.CanUse(p, item, data) then
+      if scanSpecs(p, item, data) then return nil end
+    end
+  end
+  return {
+    type = "NEED_ON_GREED",
+    itemName = item.name, itemLink = item.link,
+    time = ctx.time, instance = ctx.instance, won = won == true,
+    rollerGain = rollerGain, best = nil, specSource = roller.lootSpecSource,
+  }
+end
+
 function Reputation.AttributeSpec(player, item, data)
   local D = ns.Defaults
   local loot = player.lootSpec
