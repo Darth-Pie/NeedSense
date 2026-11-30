@@ -1,21 +1,19 @@
 # NeedSense stat table for WoW Forever (level 60, 1.60.1).
 #
-# UNITS. Every combat stat below is in the unit printed on the item, which for Forever
-# appears to be RATING POINTS, not percent. Evidence (all secondary, no in-game tooltip yet):
-#   - RankedBoost item DB lists gear as "+10 Expertise / +10 Hit" (flat numbers):
-#     https://rankedboost.com/world-of-warcraft/forever/items/
-#   - RankedBoost stats page reads the beta game files: "10 rating per 1% hit, 14 rating per
-#     1% crit at level 60", shared by melee, ranged and spell (marked "not tested in play"):
-#     https://rankedboost.com/world-of-warcraft/forever/stats/
-#   - Counter-evidence: Warcraft Tavern says secondary stats are "generally provided as
-#     percentages on equipment" (https://www.warcrafttavern.com/forever/guides/stats/), and
-#     Icy Veins quotes caps in percent (Ret Paladin: hit 8%, expertise 6.5%).
-#   Treat the rating unit as UNVERIFIED until a Forever tooltip is probed in game (Task 2).
+# UNITS. Hit, crit, spell hit/crit, expertise, dodge, parry, block and haste are PERCENT:
+# one point = 1% (owner-confirmed: Forever items show them as percentages, like vanilla's
+# "Improves your chance to hit by 1%"). An earlier guess of rating points was overruled.
+#   Evidence for percent: Warcraft Tavern says secondary stats are "generally provided as
+#   percentages on equipment" (https://www.warcrafttavern.com/forever/guides/stats/); Icy Veins
+#   quotes caps in percent (Ret Paladin: hit 8%, expertise 6.5%).
+#   RankedBoost's item DB shows flat numbers and its stats page speaks of rating per 1%
+#   (https://rankedboost.com/world-of-warcraft/forever/stats/); that reading is not used.
 # Method.gg says Hit and Crit "now apply to Melee, Ranged and Spell instead of being
 # separated" (https://www.method.gg/wow-classic/itemization-updates-in-world-of-warcraft-forever-expertise-spell-damage-more),
 # so SPELL_HIT/SPELL_CRIT may never appear on items; the keys are kept for guide transcription.
 #
-# BUDGET = item-budget cost of ONE point of the stat in the unit above.
+# BUDGET = item-budget cost of ONE point of the stat in the unit above (for percent stats,
+# the cost of 1%).
 # Cited values come from https://warcraft.wiki.gg/wiki/Stat_budget
 # CAUTION: that page is tagged "outdated" and "accuracy disputed"/fact-check, and its values
 # are cited for Burning Crusade/Cataclysm/3.2, not for Forever. Treat them as the best
@@ -74,21 +72,22 @@ budget = 0.5
 budget_source = "estimated equal to AP (1/2); the page does not list ranged AP separately"
 estimate = true
 
-# Unit: rating points. 14 rating = 1% at level 60 (RankedBoost, beta files), so 1% costs 14,
-# matching the brief's 1% crit = 14.
+# Unit: percent, 1 point = 1% (owner-confirmed: Forever items show crit as a percentage,
+# like vanilla). 1% melee crit costs 14 budget, per the Stat budget page.
 [stats.CRIT]
-name = "Critical Strike"
-budget = 1
-budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point)"
+name = "Critical Strike (%)"
+budget = 14
+budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (1% melee crit = 14)"
 estimate = false
 
-# Unit: rating points. 10 rating = 1% hit at level 60 (RankedBoost, beta files). Item seen as
-# '+10 Hit' on RankedBoost.
+# Unit: percent, 1 point = 1% (owner-confirmed: Forever items show hit as a percentage,
+# like vanilla 'Improves your chance to hit by 1%').
+# ESTIMATE: budget set equal to 1% crit (14); not separately cited.
 [stats.HIT]
-name = "Hit"
-budget = 1
-budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point)"
-estimate = false
+name = "Hit (%)"
+budget = 14
+budget_source = "estimated: 1% of this stat is assumed to cost the same as 1% crit (14), vanilla itemization tier; no source states it"
+estimate = true
 
 # Unit: spell damage/power points. Forever bonus-healing gear also carries spell power
 # (Method.gg).
@@ -109,31 +108,34 @@ budget = 1
 budget_source = "estimated equal to SPELL_DAMAGE; no healing budget published"
 estimate = true
 
-# Unit: rating points (same rating as CRIT per Method.gg combined Hit/Crit).
+# Unit: percent, 1 point = 1% (owner-confirmed percentages). Method.gg says Hit/Crit now apply
+# to melee, ranged and spell alike, so this key may never appear on items.
+# ESTIMATE: budget set equal to 1% melee crit (14).
 [stats.SPELL_CRIT]
-name = "Spell Critical Strike"
-budget = 1
-budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point); combined with melee crit per Method.gg"
-estimate = false
-
-# Unit: rating points (same rating as HIT per Method.gg combined Hit/Crit).
-[stats.SPELL_HIT]
-name = "Spell Hit"
-budget = 1
-budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point); combined with melee hit per Method.gg"
-estimate = false
-
-# Unit: rating points. Replaces weapon skill; 'works similarly to TBC' (Method.gg). Seen '+10
-# Expertise' on RankedBoost items. Rating-per-percent not known to us.
-# ESTIMATE flag: the 'all combat ratings = 1' rule is assumed to cover Expertise; no Forever
-# source states it.
-[stats.EXPERTISE]
-name = "Expertise"
-budget = 1
-budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point)"
+name = "Spell Critical Strike (%)"
+budget = 14
+budget_source = "estimated equal to CRIT (14 per 1%); https://warcraft.wiki.gg/wiki/Stat_budget"
 estimate = true
 
-# Unit: assumed rating points. Classic items give Defense SKILL; Forever unit unknown
+# Unit: percent, 1 point = 1% (owner-confirmed percentages). Method.gg says Hit/Crit now apply
+# to melee, ranged and spell alike, so this key may never appear on items.
+# ESTIMATE: budget set equal to 1% crit (14).
+[stats.SPELL_HIT]
+name = "Spell Hit (%)"
+budget = 14
+budget_source = "estimated: 1% of this stat is assumed to cost the same as 1% crit (14), vanilla itemization tier; no source states it"
+estimate = true
+
+# Unit: percent, 1 point = 1% (Icy Veins quotes expertise caps in percent, e.g. 6.5%;
+# owner says Forever shows combat stats as percentages). Replaces weapon skill (Method.gg).
+# ESTIMATE: budget set equal to 1% crit (14); no source states it.
+[stats.EXPERTISE]
+name = "Expertise (%)"
+budget = 14
+budget_source = "estimated: 1% of this stat is assumed to cost the same as 1% crit (14), vanilla itemization tier; no source states it"
+estimate = true
+
+# Unit: defense skill points (not a percentage). Classic items give Defense SKILL; Forever unit unknown
 # (RankedBoost: 'no announced per-point effect').
 # ESTIMATE: both the unit and the budget are assumed.
 [stats.DEFENSE]
@@ -142,28 +144,28 @@ budget = 1
 budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point); unit assumed"
 estimate = true
 
-# Unit: assumed rating points (Classic items show a percent).
-# ESTIMATE: unit and budget assumed.
+# Unit: percent, 1 point = 1% (Classic items show a percent; owner-confirmed percentages).
+# ESTIMATE: budget set equal to 1% crit (14).
 [stats.DODGE]
-name = "Dodge"
-budget = 1
-budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point); unit assumed"
+name = "Dodge (%)"
+budget = 14
+budget_source = "estimated: 1% of this stat is assumed to cost the same as 1% crit (14), vanilla itemization tier; no source states it"
 estimate = true
 
-# Unit: assumed rating points (Classic items show a percent).
-# ESTIMATE: unit and budget assumed.
+# Unit: percent, 1 point = 1% (Classic items show a percent; owner-confirmed percentages).
+# ESTIMATE: budget set equal to 1% crit (14).
 [stats.PARRY]
-name = "Parry"
-budget = 1
-budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point); unit assumed"
+name = "Parry (%)"
+budget = 14
+budget_source = "estimated: 1% of this stat is assumed to cost the same as 1% crit (14), vanilla itemization tier; no source states it"
 estimate = true
 
-# Unit: assumed rating points (Classic items show a percent).
-# ESTIMATE: unit and budget assumed.
+# Unit: percent, 1 point = 1% (Classic items show a percent; owner-confirmed percentages).
+# ESTIMATE: budget set equal to 1% crit (14).
 [stats.BLOCK]
-name = "Block"
-budget = 1
-budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point); unit assumed"
+name = "Block (%)"
+budget = 14
+budget_source = "estimated: 1% of this stat is assumed to cost the same as 1% crit (14), vanilla itemization tier; no source states it"
 estimate = true
 
 # Unit: block value points.
@@ -266,15 +268,13 @@ budget = 1
 budget_source = "estimated equal to SPELL_DAMAGE"
 estimate = true
 
-# Unit: assumed rating points. Listed as a stat by RankedBoost; Warcraft Tavern says 'no
-# complete information yet' and names only Wind Blessed and Berserking as sources. Seen:
-# https://rankedboost.com/world-of-warcraft/forever/stats/ and
-# https://www.warcrafttavern.com/forever/guides/stats/. Not seen on any item yet.
-# ESTIMATE: unit and budget assumed.
+# Unit: percent, 1 point = 1% (owner-confirmed percentages). Listed as a stat by RankedBoost;
+# Warcraft Tavern says 'no complete information yet'. Not seen on any item yet.
+# ESTIMATE: budget set equal to 1% crit (14).
 [stats.HASTE]
-name = "Haste"
-budget = 1
-budget_source = "https://warcraft.wiki.gg/wiki/Stat_budget (all combat ratings: 1 per rating point); unit assumed"
+name = "Haste (%)"
+budget = 14
+budget_source = "estimated: 1% of this stat is assumed to cost the same as 1% crit (14), vanilla itemization tier; no source states it"
 estimate = true
 
 # Unit: skill points. WEAPON-TYPE SPECIFIC in vanilla ('+X Swords skill'), so one key stands

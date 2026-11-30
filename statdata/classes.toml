@@ -1,17 +1,15 @@
 # Class data at level 60 only (floor applied once at generation time).
 # Every class is unverified: no in-game measurement exists yet.
-# CONVERSION UNITS: CRIT / SPELL_CRIT are in RATING (stats.toml units): value = 14 rating per 1%
-# (RankedBoost beta-file reading, level 60) / (agility or intellect per 1%). Example: warrior
-# 20 AGI per 1% -> 14/20 = 0.7 crit rating per AGI.
+# CONVERSION UNITS: CRIT / SPELL_CRIT are in PERCENT per point (stats.toml units, owner-confirmed):
+# value = 1 / (agility or intellect per 1%). Example: warrior 20 AGI per 1% -> 0.05 crit% per AGI.
 # Sources: AGI->crit, STR->AP, AGI->AP/RAP, AGI->armor, STR->block value: Warcraft Tavern Forever
 # stats guide https://www.warcrafttavern.com/forever/guides/stats/
 # (a Classic-derived guide; it does not say it was re-measured for Forever). Mage INT->spell crit
 # 1% per 59.5 at level 60: https://warcraft.wiki.gg/wiki/Attributes_(pre-6.0)
-# 14 rating per 1% crit: https://rankedboost.com/world-of-warcraft/forever/stats/
 # OMITTED on purpose (no citable Classic value found): INT->SPELL_CRIT for priest, warlock,
 # paladin, shaman, druid (Tavern only says 54-60 per class; the warcraft.wiki.gg Spell critical
 # strike table gave 69.88 for mage at 60, inconsistent with 59.5, so it was not used);
-# AGI->DODGE (Tavern gives % per AGI, but DODGE's Forever unit is unknown).
+# AGI->DODGE (Tavern gives % per AGI; not transcribed).
 # Casters' melee AGI->CRIT is omitted as irrelevant.
 
 # Forever: warrior page lists Plate Mail level 40 and Dual Wield level 20 (same as Classic). https://warcraft.wiki.gg/wiki/Warrior_abilities_(Forever)
@@ -22,12 +20,12 @@ armor = { CLOTH = 1, LEATHER = 1, MAIL = 1, PLATE = 40 }
 weapons = ["AXE_1H", "AXE_2H", "MACE_1H", "MACE_2H", "SWORD_1H", "SWORD_2H", "DAGGER", "FIST", "POLEARM", "STAFF", "BOW", "GUN", "CROSSBOW", "THROWN"]
 dual_wield = true
 shield = true
-conversions_source = "https://www.warcrafttavern.com/forever/guides/stats/; mage spell crit https://warcraft.wiki.gg/wiki/Attributes_(pre-6.0); 14 rating per 1% from https://rankedboost.com/world-of-warcraft/forever/stats/"
+conversions_source = "https://www.warcrafttavern.com/forever/guides/stats/; mage spell crit https://warcraft.wiki.gg/wiki/Attributes_(pre-6.0)"
 unverified = true
 
 [classes.WARRIOR.conversions]
 STR = { AP = 2 }
-AGI = { RAP = 1, CRIT = 0.7, ARMOR_BONUS = 2 }
+AGI = { RAP = 1, CRIT = 0.05, ARMOR_BONUS = 2 }
 
 # Forever: paladin page lists Plate Mail level 40 (same as Classic). https://warcraft.wiki.gg/wiki/Paladin_abilities_(Forever)
 # Weapons from Classic norms.
@@ -37,12 +35,12 @@ armor = { CLOTH = 1, LEATHER = 1, MAIL = 1, PLATE = 40 }
 weapons = ["AXE_1H", "AXE_2H", "MACE_1H", "MACE_2H", "SWORD_1H", "SWORD_2H", "POLEARM"]
 dual_wield = false
 shield = true
-conversions_source = "https://www.warcrafttavern.com/forever/guides/stats/; mage spell crit https://warcraft.wiki.gg/wiki/Attributes_(pre-6.0); 14 rating per 1% from https://rankedboost.com/world-of-warcraft/forever/stats/"
+conversions_source = "https://www.warcrafttavern.com/forever/guides/stats/; mage spell crit https://warcraft.wiki.gg/wiki/Attributes_(pre-6.0)"
 unverified = true
 
 [classes.PALADIN.conversions]
 STR = { AP = 2, BLOCK_VALUE = 0.05 }
-AGI = { CRIT = 0.7, ARMOR_BONUS = 2 }
+AGI = { CRIT = 0.05, ARMOR_BONUS = 2 }
 
 # Forever: hunter page lists Mail level 40 and Dual Wield level 20 (same as Classic). https://warcraft.wiki.gg/wiki/Hunter_abilities_(Forever)
 # Weapons from Classic norms.
@@ -52,11 +50,11 @@ armor = { CLOTH = 1, LEATHER = 1, MAIL = 40 }
 weapons = ["AXE_1H", "AXE_2H", "SWORD_1H", "SWORD_2H", "DAGGER", "FIST", "POLEARM", "STAFF", "BOW", "GUN", "CROSSBOW", "THROWN"]
 dual_wield = true
 shield = false
-conversions_source = "https://www.warcrafttavern.com/forever/guides/stats/; mage spell crit https://warcraft.wiki.gg/wiki/Attributes_(pre-6.0); 14 rating per 1% from https://rankedboost.com/world-of-warcraft/forever/stats/"
+conversions_source = "https://www.warcrafttavern.com/forever/guides/stats/; mage spell crit https://warcraft.wiki.gg/wiki/Attributes_(pre-6.0)"
 unverified = true
 
 [classes.HUNTER.conversions]
-AGI = { AP = 1, RAP = 2, CRIT = 0.2642, ARMOR_BONUS = 2 }
+AGI = { AP = 1, RAP = 2, CRIT = 0.018868, ARMOR_BONUS = 2 }
 
 # Forever: rogue page lists Dual Wield level 10 and Parry level 12 (matches vanilla Classic as I know it). https://warcraft.wiki.gg/wiki/Rogue_abilities_(Forever)
 # Weapons from Classic norms (Classic rogues use AXE_1H too).
@@ -66,11 +64,11 @@ armor = { CLOTH = 1, LEATHER = 1 }
 weapons = ["DAGGER", "SWORD_1H", "MACE_1H", "AXE_1H", "FIST", "BOW", "GUN", "CROSSBOW", "THROWN"]
 dual_wield = true
 shield = false
-conversions_source = "https://www.warcrafttavern.com/forever/guides/stats/; mage spell crit https://warcraft.wiki.gg/wiki/Attributes_(pre-6.0); 14 rating per 1% from https://rankedboost.com/world-of-warcraft/forever/stats/"
+conversions_source = "https://www.warcrafttavern.com/forever/guides/stats/; mage spell crit https://warcraft.wiki.gg/wiki/Attributes_(pre-6.0)"
 unverified = true
 
 [classes.ROGUE.conversions]
-AGI = { AP = 1, RAP = 1, CRIT = 0.4828, ARMOR_BONUS = 2 }
+AGI = { AP = 1, RAP = 1, CRIT = 0.034483, ARMOR_BONUS = 2 }
 
 # No Forever proficiency changes found (class page not fetched for priest).
 # Weapons from Classic norms.
@@ -80,7 +78,7 @@ armor = { CLOTH = 1 }
 weapons = ["MACE_1H", "DAGGER", "STAFF", "WAND"]
 dual_wield = false
 shield = false
-conversions_source = "https://www.warcrafttavern.com/forever/guides/stats/; mage spell crit https://warcraft.wiki.gg/wiki/Attributes_(pre-6.0); 14 rating per 1% from https://rankedboost.com/world-of-warcraft/forever/stats/"
+conversions_source = "https://www.warcrafttavern.com/forever/guides/stats/; mage spell crit https://warcraft.wiki.gg/wiki/Attributes_(pre-6.0)"
 unverified = true
 
 [classes.PRIEST.conversions]
@@ -93,12 +91,12 @@ armor = { CLOTH = 1, LEATHER = 1, MAIL = 40 }
 weapons = ["AXE_1H", "AXE_2H", "MACE_1H", "MACE_2H", "DAGGER", "FIST", "STAFF"]
 dual_wield = true
 shield = true
-conversions_source = "https://www.warcrafttavern.com/forever/guides/stats/; mage spell crit https://warcraft.wiki.gg/wiki/Attributes_(pre-6.0); 14 rating per 1% from https://rankedboost.com/world-of-warcraft/forever/stats/"
+conversions_source = "https://www.warcrafttavern.com/forever/guides/stats/; mage spell crit https://warcraft.wiki.gg/wiki/Attributes_(pre-6.0)"
 unverified = true
 
 [classes.SHAMAN.conversions]
 STR = { AP = 2, BLOCK_VALUE = 0.05 }
-AGI = { CRIT = 0.7, ARMOR_BONUS = 2 }
+AGI = { CRIT = 0.05, ARMOR_BONUS = 2 }
 
 # No Forever proficiency changes found (class page not fetched for mage).
 # Weapons from Classic norms.
@@ -108,11 +106,11 @@ armor = { CLOTH = 1 }
 weapons = ["DAGGER", "SWORD_1H", "STAFF", "WAND"]
 dual_wield = false
 shield = false
-conversions_source = "https://www.warcrafttavern.com/forever/guides/stats/; mage spell crit https://warcraft.wiki.gg/wiki/Attributes_(pre-6.0); 14 rating per 1% from https://rankedboost.com/world-of-warcraft/forever/stats/"
+conversions_source = "https://www.warcrafttavern.com/forever/guides/stats/; mage spell crit https://warcraft.wiki.gg/wiki/Attributes_(pre-6.0)"
 unverified = true
 
 [classes.MAGE.conversions]
-INT = { SPELL_CRIT = 0.2353 }
+INT = { SPELL_CRIT = 0.016807 }
 
 # No Forever proficiency changes found (class page not fetched for warlock).
 # Weapons from Classic norms.
@@ -122,7 +120,7 @@ armor = { CLOTH = 1 }
 weapons = ["DAGGER", "SWORD_1H", "STAFF", "WAND"]
 dual_wield = false
 shield = false
-conversions_source = "https://www.warcrafttavern.com/forever/guides/stats/; mage spell crit https://warcraft.wiki.gg/wiki/Attributes_(pre-6.0); 14 rating per 1% from https://rankedboost.com/world-of-warcraft/forever/stats/"
+conversions_source = "https://www.warcrafttavern.com/forever/guides/stats/; mage spell crit https://warcraft.wiki.gg/wiki/Attributes_(pre-6.0)"
 unverified = true
 
 [classes.WARLOCK.conversions]
@@ -135,9 +133,9 @@ armor = { CLOTH = 1, LEATHER = 1 }
 weapons = ["MACE_1H", "MACE_2H", "DAGGER", "FIST", "STAFF", "POLEARM"]
 dual_wield = false
 shield = false
-conversions_source = "https://www.warcrafttavern.com/forever/guides/stats/; mage spell crit https://warcraft.wiki.gg/wiki/Attributes_(pre-6.0); 14 rating per 1% from https://rankedboost.com/world-of-warcraft/forever/stats/"
+conversions_source = "https://www.warcrafttavern.com/forever/guides/stats/; mage spell crit https://warcraft.wiki.gg/wiki/Attributes_(pre-6.0)"
 unverified = true
 
 [classes.DRUID.conversions]
 STR = { AP = 2 }
-AGI = { AP = 1, CRIT = 0.7, ARMOR_BONUS = 2 }
+AGI = { AP = 1, CRIT = 0.05, ARMOR_BONUS = 2 }
