@@ -1,0 +1,32 @@
+local lu = require("luaunit")
+local F = require("fixtures")
+
+TestDefaults = {}
+
+function TestDefaults:test_values()
+  lu.assertEquals(NS.Defaults.realUpgradePct, 5)
+  lu.assertEquals(NS.Defaults.bigUpgradePct, 15)
+  lu.assertEquals(NS.Defaults.fadeDays, 90)
+  lu.assertEquals(NS.Defaults.agreementMultiplier.medium, 1.5)
+  lu.assertEquals(NS.Defaults.agreementMultiplier.low, 2)
+  lu.assertEquals(NS.Defaults.maxLineBytes, 255)
+  lu.assertEquals(NS.Defaults.announceNone, true)
+  lu.assertEquals(NS.Defaults.warnPublic, false)
+end
+
+function TestDefaults:test_fixtures()
+  lu.assertEquals(type(F.player{}.equipped), "table")
+  lu.assertEquals(F.data.Specs.MAGE_FROST.class, "MAGE")
+  lu.assertEquals(F.data.Specs.ROGUE_COMBAT.class, "ROGUE")
+  lu.assertEquals(F.data.Classes.ROGUE.dualWield, true)
+  lu.assertNil(F.data.Specs.HUNTER_MARKSMANSHIP.scores.SPELL_DAMAGE)
+  lu.assertEquals(F.item().name, "Test Item")
+  lu.assertEquals(F.item{ slot = "FEET" }.slot, "FEET")
+  lu.assertNotIs(F.item().stats, F.item().stats)
+end
+
+function TestDefaults:test_clone_independent()
+  local c = F.clone(F.data)
+  c.Specs.MAGE_FROST.agreement = "medium"
+  lu.assertEquals(F.data.Specs.MAGE_FROST.agreement, "high")
+end

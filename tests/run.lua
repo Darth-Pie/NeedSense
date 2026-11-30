@@ -13,6 +13,7 @@ local lu = require("luaunit")
 --   Core/LootSpec.lua, Core/Build.lua, Core/Rank.lua, Core/Format.lua,
 --   Core/Reputation.lua
 local CORE_FILES = {
+  "Core/Defaults.lua",
 }
 
 local PROBE_MODE = arg and arg[1] == "probe"
