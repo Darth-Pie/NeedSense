@@ -1,0 +1,367 @@
+local lu = require("luaunit")
+local F = require("fixtures")
+
+TestReputation = {}
+
+local R = function() return NS.Reputation end
+local DAY = 86400
+local CTX = { time = 1000, instance = "Karazhan" }
+
+-- Old equipped item whose single `stat` makes the replaced slot worth
+-- newValue / (1 + gain/100) to a spec weighing `stat` at `weight`; the new
+-- item (worth newValue) is then exactly `gain` percent better.
+local function old(slot, stat, weight, newValue, gain, extra)
+  local stats = { [stat] = newValue / (1 + gain / 100) / weight }
+  for k, v in pairs(extra or {}) do stats[k] = v end
+  return F.item({ slot = slot, stats = stats, name = "Old " .. slot })
+end
+
+-- Cloth CHEST, SPELL_DAMAGE 100. Frost/Afflic weight SD 1.0 -> value 100 each.
+local function chest() return F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100 },
+  name = "Robe", link = "[Robe]" }) end
+
+local function mage(gain, overrides)
+  local p = F.player({ guid = "m", name = "Roller" })
+  if gain then p.equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, 100, gain) } end
+  for k, v in pairs(overrides or {}) do p[k] = v end
+  return p
+end
+
+local function lock(gain)
+  return F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, 100, gain) } })
+end
+
+local function eval(item, players, data)
+  return NS.Rank.Evaluate(item, players, data or F.data)
+end
+
+function TestReputation:test_needed_over_bigger_upgrade()
+  -- roller mage +2 (2 < 5), warlock +22 (>= 15). margin = 5 (high agreement).
+  -- gap = 22 - 2 = 20 > 5. Offense.
+  local item, roller = chest(), mage(2)
+  local v = eval(item, { roller, lock(22) })
+  lu.assertFalse(R().IsExempt("m", v))
+  local o = R().EvaluateBiggerUpgrade(roller, true, v, F.data, CTX)
+  lu.assertNotNil(o)
+  lu.assertEquals(o.type, "BIGGER_UPGRADE")
+  lu.assertEquals(o.specSource, "talents")
+  lu.assertEquals(o.itemName, "Robe")
+  lu.assertEquals(o.itemLink, "[Robe]")
+  lu.assertEquals(o.time, 1000)
+  lu.assertEquals(o.instance, "Karazhan")
+  lu.assertIs(o.won, true)
+  lu.assertAlmostEquals(o.rollerGain, 2, 1e-6)
+  lu.assertEquals(o.best.name, "Lock")
+  lu.assertEquals(o.best.class, "WARLOCK")
+  lu.assertEquals(o.best.specId, "WARLOCK_AFFLICTION")
+  lu.assertAlmostEquals(o.best.gainPct, 22, 1e-6)
+  lu.assertEquals(o.best.emptySlot, false)
+  local lost = R().EvaluateBiggerUpgrade(roller, false, v, F.data, CTX)
+  lu.assertIs(lost.won, false)
+end
+
+function TestReputation:test_close_call_never_counts()
+  -- roller +2, warlock +6: 6 < 15 (not a big upgrade); gap 4 <= margin 5.
+  local item, roller = chest(), mage(2)
+  local v = eval(item, { roller, lock(6) })
+  lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, v, F.data, CTX))
+  -- big-upgrade test alone: warlock +14.9 is just under 15 -> nil
+  v = eval(item, { roller, lock(14.9) })
+  lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, v, F.data, CTX))
+  -- and +15 exactly is enough (tolerance favours the roller only at roller side;
+  -- 15 >= 15 - tol holds)
+  v = eval(item, { roller, lock(15) })
+  lu.assertNotNil(R().EvaluateBiggerUpgrade(roller, true, v, F.data, CTX))
+end
+
+function TestReputation:test_exempt_when_nobody_else_gains()
+  -- enhancement-spec shaman needs a healing-only leather helm. Nobody else
+  -- can use/benefit (no healer): bySpec/byBuild contain no other player.
+  local item = F.item({ slot = "HEAD", armorType = "LEATHER", stats = { HEALING = 100 } })
+  local sham = F.player({ guid = "s", name = "Sham", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT",
+    equipped = { HEAD = old("HEAD", "AGI", 0.6, 50, 10) } })
+  local m = mage(2)
+  local v = eval(item, { sham, m })
+  lu.assertTrue(R().IsExempt("s", v))
+  lu.assertNil(R().EvaluateBiggerUpgrade(sham, true, v, F.data, CTX))
+  -- not exempt once someone else gains
+  local item2 = chest()
+  local v2 = eval(item2, { mage(2), lock(22) })
+  lu.assertFalse(R().IsExempt("m", v2))
+  -- only the roller himself in the list -> exempt
+  local v3 = eval(item2, { mage(30), lock(1) }) -- warlock +1 is not real
+  lu.assertTrue(R().IsExempt("m", v3))
+  lu.assertTrue(R().IsExempt("m", eval(item2, { mage(30) })))
+end
+
+function TestReputation:test_incomplete_data_records_nothing()
+  -- identical to the offense scenario plus one uninspected player who could
+  -- use the item -> verdict.unchecked non-empty -> nil.
+  local item, roller = chest(), mage(2)
+  local ghost = F.player({ guid = "g", name = "Ghost", inspected = false })
+  local v = eval(item, { roller, lock(22), ghost })
+  lu.assertEquals(#v.unchecked, 1)
+  lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, v, F.data, CTX))
+  -- roller not inspected -> nil too
+  local r2 = mage(2, { inspected = false })
+  v = eval(item, { r2, lock(22) })
+  lu.assertNil(R().EvaluateBiggerUpgrade(r2, true, v, F.data, CTX))
+end
+
+function TestReputation:test_role_unclear_roller_never_offends()
+  -- candidateSpecs keeps the roller out of `unchecked`, so only roleUnclear
+  -- stops the offense.
+  local item = chest()
+  local roller = mage(2, { roleUnclear = true, candidateSpecs = { "MAGE_FROST" } })
+  local v = eval(item, { roller, lock(22) })
+  lu.assertEquals(#v.unchecked, 0)
+  lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, v, F.data, CTX))
+  local ok = mage(2)
+  lu.assertNotNil(R().EvaluateBiggerUpgrade(ok, true, eval(item, { ok, lock(22) }), F.data, CTX))
+end
+
+function TestReputation:test_build_reading_protects_roller()
+  -- Item: SPELL_DAMAGE 100 + STA 100. Frost scores no STA (weight 0).
+  -- Roller old chest: SD = 100/1.02, STA = s. Three more worn items carry STA,
+  -- so 4 qualifying items stack STA (buildMinItems 4) -> build stat STA, share 1
+  -- -> build weight STA = max(0,1)*budget 1 = 1.
+  -- Spec reading: new 100, old 100/1.02 -> +2%.
+  -- Build reading: new 200, old 100/1.02 + s = 200/1.18 -> +18%  (s below).
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, STA = 100 },
+    name = "Robe", link = "[Robe]" })
+  local s = 200 / 1.18 - 100 / 1.02
+  local function roller(withBuild)
+    local p = F.player({ guid = "m", name = "Roller", equipped = {
+      CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 100 / 1.02, STA = withBuild and s or 0 } }) } })
+    if withBuild then
+      for _, slot in ipairs({ "HEAD", "NECK", "BACK" }) do
+        p.equipped[slot] = F.item({ slot = slot, stats = { STA = 10 } })
+      end
+    end
+    return p
+  end
+  -- Warlock: SD value only for him (STA score 0.2 weights STA 0.2: new = 120)
+  -- old 120/1.22 via SD*? -> use +22 on his own profile.
+  local function warlock()
+    return F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+      equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, 120, 22) } })
+  end
+  -- Control: without the STA-stacked gear both readings say +2 -> offense.
+  local r0 = roller(false)
+  local o = R().EvaluateBiggerUpgrade(r0, true, eval(item, { r0, warlock() }), F.data, CTX)
+  lu.assertNotNil(o)
+  -- With the build gear: spec +2, build +18 -> build reading blocks it.
+  local r1 = roller(true)
+  local v = eval(item, { r1, warlock() })
+  lu.assertAlmostEquals(v.byBuild[1].gainPct, 22, 1e-6)
+  local roll = v.byBuild[2]
+  lu.assertEquals(roll.player.guid, "m")
+  lu.assertAlmostEquals(roll.gainPct, 18, 1e-6)
+  lu.assertNil(R().EvaluateBiggerUpgrade(r1, true, v, F.data, CTX))
+end
+
+function TestReputation:test_tier2_roller_counts()
+  -- Cloth helm AGI 100 + SPELL_DAMAGE 100. Hunter (primary MAIL at 60) wears
+  -- cloth as tier 2: AGI .6 -> value 60, old 60/1.3 -> +30 (stored evidence),
+  -- but counts as 0 in the gap test. Mage: SD 1.0 -> 100, old 100/1.2 -> +20.
+  -- Tier-1 real upgrade (mage) hides the hunter from the lists.
+  -- best 20 >= 15; gap = 20 - 0 = 20 > 5 -> offense, rollerGain 30.
+  local item = F.item({ slot = "HEAD", armorType = "CLOTH", stats = { AGI = 100, SPELL_DAMAGE = 100 },
+    name = "Hood", link = "[Hood]" })
+  local hunter = F.player({ guid = "h", name = "Hunt", class = "HUNTER", lootSpec = "HUNTER_MARKSMANSHIP",
+    equipped = { HEAD = old("HEAD", "AGI", 0.6, 60, 30) } })
+  local m = F.player({ guid = "m", name = "Mage", equipped = { HEAD = old("HEAD", "SPELL_DAMAGE", 1, 100, 20) } })
+  local v = eval(item, { hunter, m })
+  lu.assertEquals(NS.Eligibility.Tier(hunter, item, F.data), 2)
+  lu.assertEquals(#v.bySpec, 1)
+  local o = R().EvaluateBiggerUpgrade(hunter, true, v, F.data, CTX)
+  lu.assertNotNil(o)
+  lu.assertAlmostEquals(o.rollerGain, 30, 1e-6)
+  lu.assertEquals(o.best.name, "Mage")
+  -- a tier-1 roller with the same +30 gain would not offend
+  local h1 = F.player({ guid = "x", name = "Mage2", equipped = { HEAD = old("HEAD", "SPELL_DAMAGE", 1, 100, 30) } })
+  local v1 = eval(item, { h1, m })
+  lu.assertNil(R().EvaluateBiggerUpgrade(h1, true, v1, F.data, CTX))
+end
+
+function TestReputation:test_roller_gain_at_threshold_is_not_offense()
+  -- roller +5 exactly: low-gain test is gain < 5 - tol -> false -> nil.
+  local item = chest()
+  local at = mage(5)
+  lu.assertNil(R().EvaluateBiggerUpgrade(at, true, eval(item, { at, lock(22) }), F.data, CTX))
+  local just = mage(4.9)
+  lu.assertNotNil(R().EvaluateBiggerUpgrade(just, true, eval(item, { just, lock(22) }), F.data, CTX))
+end
+
+function TestReputation:test_empty_slot_roller_never_offends()
+  local item = chest()
+  local roller = mage(nil) -- nothing equipped: emptySlot
+  local v = eval(item, { roller, lock(22) })
+  lu.assertTrue(v.bySpec[1].emptySlot)
+  lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, v, F.data, CTX))
+end
+
+function TestReputation:test_low_agreement_blocks()
+  local item, roller = chest(), mage(2)
+  local data = F.clone(F.data)
+  data.Specs.WARLOCK_AFFLICTION.agreement = "low"
+  lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, lock(22) }, data), data, CTX))
+  data = F.clone(F.data)
+  data.Specs.MAGE_FROST.agreement = "low"
+  lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, lock(22) }, data), data, CTX))
+  data = F.clone(F.data)
+  data.Specs.WARLOCK_AFFLICTION.agreement = nil
+  lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, lock(22) }, data), data, CTX))
+  data = F.clone(F.data)
+  data.Specs.MAGE_FROST.agreement = "medium"
+  data.Specs.WARLOCK_AFFLICTION.agreement = "medium"
+  lu.assertNotNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, lock(22) }, data), data, CTX))
+end
+
+function TestReputation:test_unknown_or_unusable_roller_records_nothing()
+  local item = chest()
+  -- roller spec missing from data
+  local r = mage(2, { lootSpec = "MAGE_NOPE" })
+  local v = eval(item, { mage(2), lock(22) })
+  lu.assertNil(R().EvaluateBiggerUpgrade(r, true, v, F.data, CTX))
+  -- roller cannot use the item (leather-only fail: warlock cannot wear mail)
+  local mailItem = F.item({ slot = "CHEST", armorType = "MAIL", stats = { SPELL_DAMAGE = 100 } })
+  local hunter = F.player({ guid = "h", class = "HUNTER", lootSpec = "HUNTER_MARKSMANSHIP" })
+  local lk = lock(22)
+  lu.assertNil(R().EvaluateBiggerUpgrade(lk, true, eval(mailItem, { lk, hunter }), F.data, CTX))
+end
+
+function TestReputation:test_attribute_spec()
+  local sham = function(extra)
+    return F.player({ guid = "s", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT", equipped = extra })
+  end
+  local item = F.item({ slot = "WAIST", armorType = "LEATHER", stats = { HEALING = 100, AGI = 100 } })
+  -- loot spec real upgrade: enh new 60 (AGI .6), old 60/1.2 -> +20 -> ENH
+  local p = sham({ WAIST = old("WAIST", "AGI", 0.6, 60, 20) })
+  lu.assertEquals(R().AttributeSpec(p, item, F.data), "SHAMAN_ENHANCEMENT")
+  -- enh +2 (not real); resto new 50 (HEALING .5), old 50/1.3 -> +30 -> RESTO
+  p = sham({ WAIST = F.item({ slot = "WAIST", stats = { AGI = 100 / 1.02, HEALING = 50 / 1.3 / 0.5 } }) })
+  lu.assertEquals(R().AttributeSpec(p, item, F.data), "SHAMAN_RESTORATION")
+  -- enh +0; resto worthless current (zeroCurrent -> emptySlot) beats any number
+  p = sham({ WAIST = old("WAIST", "AGI", 0.6, 60, 0) })
+  lu.assertEquals(R().AttributeSpec(p, item, F.data), "SHAMAN_RESTORATION")
+  -- exactly +5 on loot spec counts as real (>= 5 - tol)
+  p = sham({ WAIST = old("WAIST", "AGI", 0.6, 60, 5) })
+  lu.assertEquals(R().AttributeSpec(p, item, F.data), "SHAMAN_ENHANCEMENT")
+  -- nothing comparable: two-hander equipped, off-hand item -> loot spec
+  local oh = F.item({ slot = "WEAPON_OH", stats = { AGI = 10 } })
+  p = sham({ MAINHAND = F.item({ slot = "WEAPON_2H", stats = { AGI = 5 } }) })
+  lu.assertEquals(R().AttributeSpec(p, oh, F.data), "SHAMAN_ENHANCEMENT")
+  -- all tied at 0 (nothing gains): alphabetically first spec id wins
+  local flat = F.item({ slot = "WAIST", armorType = "LEATHER", stats = { AGI = 100, HEALING = 100 } })
+  p = sham({ WAIST = F.item({ slot = "WAIST", stats = { AGI = 100, HEALING = 200 } }) })
+  -- enh: 60 vs 60 -> 0 ; resto: 50 vs 100 -> -50 ; enh highest and loot spec
+  lu.assertEquals(R().AttributeSpec(p, flat, F.data), "SHAMAN_ENHANCEMENT")
+  p.lootSpec = "SHAMAN_RESTORATION"
+  -- resto -50 (not real); enh 0 > -50 -> ENH
+  lu.assertEquals(R().AttributeSpec(p, flat, F.data), "SHAMAN_ENHANCEMENT")
+end
+
+-- Two-spec scenario helpers.
+local function twoSpecWorld()
+  local sham = F.player({ guid = "s", name = "Sham", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT",
+    equipped = { HEAD = old("HEAD", "AGI", 0.6, 60, 20), WAIST = old("WAIST", "AGI", 0.6, 60, 0) } })
+  local rogue = F.player({ guid = "r", name = "Rog", class = "ROGUE", lootSpec = "ROGUE_COMBAT",
+    equipped = { HEAD = old("HEAD", "AGI", 0.6, 60, 20), WAIST = old("WAIST", "AGI", 0.6, 60, 20) } })
+  -- roll 1: leather head AGI 100 -> enh +20 (loot spec real) -> ENH; rogue +20
+  local head = F.item({ slot = "HEAD", armorType = "LEATHER", stats = { AGI = 100 }, name = "Helm", link = "[Helm]" })
+  -- roll 2: leather waist AGI 100 + HEALING 100; enh +0 (not real), resto
+  -- zeroCurrent (emptySlot) -> RESTO; rogue +20 keeps it non-exempt
+  local waist = F.item({ slot = "WAIST", armorType = "LEATHER", stats = { AGI = 100, HEALING = 100 },
+    name = "Belt", link = "[Belt]" })
+  return sham, rogue, head, waist
+end
+
+function TestReputation:test_two_specs_once_per_run()
+  local sham, rogue, head, waist = twoSpecWorld()
+  local run = R().NewRun()
+  local ctx = { time = 5000, instance = "SSC", won = true }
+  lu.assertNil(run:RecordNeed(sham, head, eval(head, { sham, rogue }), F.data, ctx))
+  local o = run:RecordNeed(sham, waist, eval(waist, { sham, rogue }), F.data, ctx)
+  lu.assertNotNil(o)
+  lu.assertEquals(o.type, "TWO_SPECS")
+  lu.assertEquals(o.itemName, "Belt")
+  lu.assertEquals(o.itemLink, "[Belt]")
+  lu.assertEquals(o.time, 5000)
+  lu.assertEquals(o.instance, "SSC")
+  lu.assertIs(o.won, true)
+  lu.assertNil(o.best)
+  lu.assertNil(o.rollerGain)
+  lu.assertEquals(o.specSource, "talents")
+  -- third need: no second offense
+  lu.assertNil(run:RecordNeed(sham, head, eval(head, { sham, rogue }), F.data, ctx))
+  lu.assertNil(run:RecordNeed(sham, waist, eval(waist, { sham, rogue }), F.data, ctx))
+  -- another run starts fresh
+  local run2 = R().NewRun()
+  lu.assertNil(run2:RecordNeed(sham, head, eval(head, { sham, rogue }), F.data, ctx))
+  -- won defaults to false unless exactly true
+  local run3 = R().NewRun()
+  run3:RecordNeed(sham, head, eval(head, { sham, rogue }), F.data, { time = 1, instance = "x" })
+  local o3 = run3:RecordNeed(sham, waist, eval(waist, { sham, rogue }), F.data, { time = 1, instance = "x" })
+  lu.assertIs(o3.won, false)
+end
+
+function TestReputation:test_two_specs_survives_lootspec_change()
+  local sham, rogue, head, waist = twoSpecWorld()
+  local run = R().NewRun()
+  local ctx = { time = 5000, instance = "SSC" }
+  lu.assertNil(run:RecordNeed(sham, head, eval(head, { sham, rogue }), F.data, ctx))
+  -- player re-specs mid-run: loot spec becomes Restoration. Belt: resto
+  -- zeroCurrent -> loot spec real -> RESTO (enh already remembered).
+  sham.lootSpec = "SHAMAN_RESTORATION"
+  local o = run:RecordNeed(sham, waist, eval(waist, { sham, rogue }), F.data, ctx)
+  lu.assertNotNil(o)
+  lu.assertEquals(o.type, "TWO_SPECS")
+end
+
+function TestReputation:test_record_need_ignores_unreliable_rolls()
+  local sham, rogue, head, waist = twoSpecWorld()
+  local ctx = { time = 1, instance = "x" }
+  -- uninspected / roleUnclear shaman: nothing remembered
+  local run = R().NewRun()
+  local un = F.clone(sham); un.inspected = false
+  run:RecordNeed(un, head, eval(head, { sham, rogue }), F.data, ctx)
+  local ru = F.clone(sham); ru.roleUnclear = true
+  run:RecordNeed(ru, head, eval(head, { sham, rogue }), F.data, ctx)
+  -- unchecked player in verdict: ignored
+  local ghost = F.player({ guid = "g", name = "Ghost", class = "ROGUE", inspected = false })
+  run:RecordNeed(sham, head, eval(head, { sham, rogue, ghost }), F.data, ctx)
+  -- exempt: shaman alone gains -> ignored
+  run:RecordNeed(sham, waist, eval(waist, { sham }), F.data, ctx)
+  -- none of the above counted. The exempt belt roll would have recorded RESTO;
+  -- a real head roll (ENH) must therefore still be only one spec -> nil.
+  lu.assertNil(run:RecordNeed(sham, head, eval(head, { sham, rogue }), F.data, ctx))
+end
+
+local function rec(offs) return { guid = "g", lastName = "N", offenses = offs } end
+local function off(t, won) return { type = "BIGGER_UPGRADE", time = t, won = won } end
+
+function TestReputation:test_points_weights_and_fade()
+  local now = 200 * DAY
+  -- won 1.0 + lost 0.5 = 1.5; 91-day-old offense = 0
+  local r = rec({ off(now - 10 * DAY, true), off(now - 20 * DAY, false), off(now - 91 * DAY, true) })
+  lu.assertAlmostEquals(R().ActivePoints(r, now), 1.5, 1e-9)
+  -- exactly 90 days old is faded (strictly less than); just inside still counts
+  lu.assertEquals(R().ActivePoints(rec({ off(now - 90 * DAY, true) }), now), 0)
+  lu.assertEquals(R().ActivePoints(rec({ off(now - 90 * DAY + 1, true) }), now), 1.0)
+  lu.assertEquals(R().ActivePoints(rec({}), now), 0)
+end
+
+function TestReputation:test_should_warn_threshold()
+  local now = 200 * DAY
+  local t = now - DAY
+  -- 2 won = 2.0 exactly -> true
+  lu.assertTrue(R().ShouldWarn(rec({ off(t, true), off(t, true) }), now))
+  -- 1 won + 1 lost = 1.5 -> false
+  lu.assertFalse(R().ShouldWarn(rec({ off(t, true), off(t, false) }), now))
+  -- 4 lost = 2.0 -> true
+  lu.assertTrue(R().ShouldWarn(rec({ off(t, false), off(t, false), off(t, false), off(t, false) }), now))
+  -- 2 won, one faded -> 1.0 -> false
+  lu.assertFalse(R().ShouldWarn(rec({ off(t, true), off(now - 91 * DAY, true) }), now))
+end

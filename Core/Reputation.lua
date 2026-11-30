@@ -1,0 +1,178 @@
+local _, ns = ...
+
+local Reputation = {}
+ns.Reputation = Reputation
+
+local DAY_SECONDS = 86400
+
+local function isRealGain(g)
+  local D = ns.Defaults
+  return g.emptySlot or (g.gainPct ~= nil and g.gainPct >= D.realUpgradePct - D.tolerance)
+end
+
+local function specProfile(spec)
+  return { weights = spec.weights, caps = spec.caps }
+end
+
+local function hasOther(list, guid)
+  for _, e in ipairs(list or {}) do
+    if e.player.guid ~= guid then return true end
+  end
+  return false
+end
+
+local function firstOther(list, guid)
+  for _, e in ipairs(list or {}) do
+    if e.player.guid ~= guid then return e end
+  end
+  return nil
+end
+
+-- True when nobody else gains really from the item under either reading.
+function Reputation.IsExempt(rollerGuid, verdict)
+  return not (hasOther(verdict.bySpec, rollerGuid) or hasOther(verdict.byBuild, rollerGuid))
+end
+
+local function agreementOk(data, specId)
+  local spec = data.Specs[specId]
+  local a = spec and spec.agreement
+  return a ~= nil and a ~= "low" and ns.Defaults.agreementMultiplier[a] ~= nil
+end
+
+-- One reading. Returns { rollerGain = number|nil, best = entry } or nil.
+local function reading(roller, item, verdict, data, profile, list, tier2)
+  local D = ns.Defaults
+  local g = ns.Gain.Compute(roller, item, profile, data)
+  local effective
+  if g.incomparable or tier2 then
+    effective = 0
+  elseif g.emptySlot or g.gainPct == nil then
+    return nil
+  else
+    effective = g.gainPct
+  end
+  if not tier2 and not (effective < D.rollerMaxPct - D.tolerance) then return nil end
+
+  local best = firstOther(list, roller.guid)
+  if not best then return nil end
+  if not (best.emptySlot or (best.gainPct ~= nil and best.gainPct >= D.bigUpgradePct - D.tolerance)) then
+    return nil
+  end
+  if not (best.emptySlot or (best.gainPct - effective > verdict.margin + D.tolerance)) then
+    return nil
+  end
+  if not (agreementOk(data, roller.lootSpec) and agreementOk(data, best.specId)) then return nil end
+  return { gain = g, best = best }
+end
+
+function Reputation.EvaluateBiggerUpgrade(roller, won, verdict, data, ctx)
+  local item = verdict.item
+  if #verdict.unchecked > 0 then return nil end
+  if not roller.inspected or roller.roleUnclear then return nil end
+  local spec = data.Specs[roller.lootSpec]
+  if not spec then return nil end
+  if not ns.Eligibility.CanUse(roller, item, data) then return nil end
+  if Reputation.IsExempt(roller.guid, verdict) then return nil end
+
+  local tier2 = ns.Eligibility.Tier(roller, item, data) == 2
+  local bySpec = reading(roller, item, verdict, data, specProfile(spec), verdict.bySpec, tier2)
+  if not bySpec then return nil end
+  local build = ns.Build.Detect(roller, roller.lootSpec, data)
+  local buildProfile = ns.Build.Profile(roller.lootSpec, build, data)
+  if not reading(roller, item, verdict, data, buildProfile, verdict.byBuild, tier2) then return nil end
+
+  local best = bySpec.best
+  local g = bySpec.gain
+  local rollerGain = nil
+  if not g.emptySlot and not g.incomparable then rollerGain = g.gainPct end
+  return {
+    type = "BIGGER_UPGRADE",
+    itemName = item.name, itemLink = item.link,
+    time = ctx.time, instance = ctx.instance, won = won,
+    rollerGain = rollerGain,
+    best = {
+      name = best.player.name, class = best.player.class, specId = best.specId,
+      gainPct = best.gainPct, emptySlot = best.emptySlot,
+    },
+    specSource = roller.lootSpecSource,
+  }
+end
+
+function Reputation.AttributeSpec(player, item, data)
+  local D = ns.Defaults
+  local loot = player.lootSpec
+  local lootDef = data.Specs[loot]
+  if lootDef then
+    local g = ns.Gain.Compute(player, item, specProfile(lootDef), data)
+    if not g.incomparable and isRealGain(g) then return loot end
+  end
+
+  local ids = {}
+  for id, spec in pairs(data.Specs) do
+    if spec.class == player.class then ids[#ids + 1] = id end
+  end
+  table.sort(ids)
+
+  local bestId, bestGain, bestEmpty
+  for _, id in ipairs(ids) do
+    local g = ns.Gain.Compute(player, item, specProfile(data.Specs[id]), data)
+    if not g.incomparable then
+      if g.emptySlot then
+        if not bestEmpty then bestId, bestEmpty, bestGain = id, true, nil end
+      elseif not bestEmpty and g.gainPct ~= nil and (bestGain == nil or g.gainPct > bestGain) then
+        bestId, bestGain = id, g.gainPct
+      end
+    end
+  end
+  return bestId or loot
+end
+
+local Run = {}
+Run.__index = Run
+
+function Reputation.NewRun()
+  return setmetatable({ specs = {}, counts = {}, fired = {} }, Run)
+end
+
+function Run:RecordNeed(player, item, verdict, data, ctx)
+  if #verdict.unchecked > 0 then return nil end
+  if not player.inspected or player.roleUnclear then return nil end
+  if Reputation.IsExempt(player.guid, verdict) then return nil end
+
+  local specId = Reputation.AttributeSpec(player, item, data)
+  if not specId then return nil end
+  local guid = player.guid
+  local set = self.specs[guid]
+  if not set then set = {}; self.specs[guid] = set; self.counts[guid] = 0 end
+  if not set[specId] then
+    set[specId] = true
+    self.counts[guid] = self.counts[guid] + 1
+  end
+  if self.counts[guid] >= 2 and not self.fired[guid] then
+    self.fired[guid] = true
+    return {
+      type = "TWO_SPECS",
+      itemName = item.name, itemLink = item.link,
+      time = ctx.time, instance = ctx.instance, won = ctx.won == true,
+      rollerGain = nil, best = nil, specSource = player.lootSpecSource,
+    }
+  end
+  return nil
+end
+
+function Reputation.ActivePoints(record, now)
+  local D = ns.Defaults
+  local window = D.fadeDays * DAY_SECONDS
+  local points = 0
+  for _, o in ipairs(record.offenses or {}) do
+    if now - o.time < window then
+      points = points + (o.won and D.winWeight or D.lossWeight)
+    end
+  end
+  return points
+end
+
+function Reputation.ShouldWarn(record, now)
+  local D = ns.Defaults
+  return Reputation.ActivePoints(record, now) >= D.warnPoints - D.tolerance
+end

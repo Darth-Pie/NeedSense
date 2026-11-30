@@ -21,6 +21,7 @@ local CORE_FILES = {
   "Core/Build.lua",
   "Core/Rank.lua",
   "Core/Format.lua",
+  "Core/Reputation.lua",
 }
 
 local PROBE_MODE = arg and arg[1] == "probe"
