@@ -22,6 +22,14 @@ Data generator (available once the generator lands):
 
     cd tools && python -m needsense_data build --root .. --check
 
+Source change detector (fetches every transcribed guide page and compares
+against `statdata/source-hashes.json`; add `--update` to record the new hashes):
+
+    cd tools && python -m needsense_data check-sources --root ..
+
+A `CHANGED` result is a hint to re-read the page, not proof that its stat order
+changed: page chrome (menus, ads, comments) changes too.
+
 ## License
 
 MIT
