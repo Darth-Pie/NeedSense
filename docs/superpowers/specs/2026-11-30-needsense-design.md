@@ -167,7 +167,17 @@ Transcription is copying, not judging. The rule: if a page is ambiguous, record 
 - Each offense stores where the spec came from (`talents` / `set by you` / `declared`), and the reputation window and any announcement show it with the evidence.
 - Role-unclear players (§5.3) still never get offenses until they declare.
 
-**Exemption: no harm, no foul.** A Need roll never counts, toward either rule, when nobody else in the group would get a real upgrade from it for *their* loot spec. Example: an Enhancement-loot-spec shaman who's healing Needs a healing item, and there's no other healer.
+**Exemption: no harm, no foul.** A Need roll never counts toward rules 1 and 2 when nobody else in the group would get a real upgrade from it for *their* loot spec. Example: an Enhancement-loot-spec shaman who's healing Needs a healing item, and there's no other healer.
+
+3. **Needed an item that was greed for everyone (owner decision, 2026-11-30).** The player rolled Need on an item that was no real upgrade for anyone in the group, themselves included, under **any spec of their class** (main or off-spec). These are the drops NeedSense announces as "no clear upgrade for anyone, greed away".
+   - Checking every spec, not just loot specs, keeps the owner's earlier healer example safe. The Enhancement shaman's healing item is a real upgrade for their Restoration spec, so it isn't greed for everyone.
+   - The same complete-data rules apply:
+     - every player who can use the item has been inspected;
+     - the roller isn't role-unclear;
+     - the item has no unscored effect;
+     - no spec on which anyone gains anything has *low* agreement.
+   - Evidence phrasing is facts, not labels: `Needed Gutgore Ripper when it was no upgrade for anyone (Nov 12, …)`.
+   - It is weighted and fades like the other offenses.
 
 **Weighting and fading.**
 - An offense where the player **won** counts 1.0. An offense where they lost the roll counts 0.5.

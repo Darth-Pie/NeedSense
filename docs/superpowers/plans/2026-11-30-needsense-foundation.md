@@ -970,6 +970,50 @@ This is a transcription task. Copy what the pages say and don't judge it. When a
 
 ---
 
+### Task 15: "Greed for everyone" offense (added 2026-11-30 at the owner's request)
+
+This implements rule 3 of design §5.8.
+
+**Files:**
+- Modify: `Core/Reputation.lua`, `Core/Format.lua`
+- Test: `tests/core/test_reputation.lua`, `tests/core/test_format.lua`
+
+**Interfaces:**
+- Consumes:
+  - `Gain.Compute`, `Eligibility.CanUse`, `ns.Defaults` (`realUpgradePct`, `tolerance`).
+  - The Task 14 Offense and Record shapes, and its gates for unchecked players, unscored items and role-unclear players.
+- Produces: `ns.Reputation.EvaluateNeedOnGreed(roller, won, players, verdict, data, ctx) -> Offense|nil`, with `type = "NEED_ON_GREED"`, `best = nil`, and `rollerGain` = the roller's best gain over every spec of their class (evidence).
+
+  It returns an offense only when all of these hold:
+  - `#verdict.unchecked == 0`, the item isn't unscored, the roller is inspected and isn't role-unclear, and the roller can use the item.
+  - **No usable player is helped by any spec.** For every player in `players` who can use the item (roller included), and every spec in `data.Specs` with that player's class, the spec-profile gain is not a real upgrade. That means it is not emptySlot and `gainPct < realUpgradePct - tolerance`. Incomparable results are skipped.
+  - **No shaky spec shows a gain.** No spec with a positive gain (`gainPct > tolerance`) has low or missing agreement.
+- Produces: a new `Format.Warning` middle text for `NEED_ON_GREED`: `Needed {itemName} when it was no upgrade for anyone`.
+
+- [ ] **Step 1: Write the failing tests**
+  - A plain greed item (every player's every spec below 5%) with the roller Needing → offense `NEED_ON_GREED`.
+  - The owner's healer example: an Enh-loot-spec shaman Needs a healing item with no other healer present. The item is a real upgrade for their Resto spec → nil.
+  - Another player's *off-spec* gains a real upgrade → nil.
+  - An unchecked player, a role-unclear roller, or an unscored item → nil (three cases).
+  - A spec with low agreement shows a +3% gain → nil.
+  - `Format.Warning` with a NEED_ON_GREED offense renders the exact middle text.
+
+- [ ] **Step 2: Run them to verify they fail**
+
+  Run `lua5.1 tests/run.lua`. Expected: FAIL.
+
+- [ ] **Step 3: Implement both changes**
+
+- [ ] **Step 4: Run all suites**
+
+  Run `lua5.1 tests/run.lua && (cd tools && python -m pytest -q)`. Expected: all pass.
+
+- [ ] **Step 5: Commit**
+
+  `git commit -m "feat(core): flag Need rolls on items that were greed for everyone"`
+
+---
+
 ## After this plan
 
 When Tasks 1–14 are done:
