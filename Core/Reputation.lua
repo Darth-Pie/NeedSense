@@ -43,8 +43,10 @@ end
 local function reading(roller, item, verdict, data, profile, list, tier2)
   local D = ns.Defaults
   local g = ns.Gain.Compute(roller, item, profile, data)
+  -- R15: an unmeasurable roller gain means unsure -> no offense.
+  if g.incomparable then return nil end
   local effective
-  if g.incomparable or tier2 then
+  if tier2 then
     effective = 0
   elseif g.emptySlot or g.gainPct == nil then
     return nil

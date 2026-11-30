@@ -365,3 +365,21 @@ function TestReputation:test_should_warn_threshold()
   -- 2 won, one faded -> 1.0 -> false
   lu.assertFalse(R().ShouldWarn(rec({ off(t, true), off(now - 91 * DAY, true) }), now))
 end
+
+function TestReputation:test_incomparable_roller_gain_never_offends()
+  -- Off-hand item. Mage (other) has an off-hand worth 100/1.2 -> +20 (>= 15).
+  -- Shaman roller wields a two-hander: Gain.Compute says incomparable (R15).
+  local item = F.item({ slot = "WEAPON_OH", stats = { SPELL_DAMAGE = 100 }, name = "Orb", link = "[Orb]" })
+  local m = F.player({ guid = "m", name = "Mage", equipped = { OFFHAND = old("OFFHAND", "SPELL_DAMAGE", 1, 100, 20) } })
+  local function shaman(mainhand, offhand)
+    return F.player({ guid = "s", name = "Sham", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT",
+      equipped = { MAINHAND = mainhand, OFFHAND = offhand } })
+  end
+  local twoH = F.item({ slot = "WEAPON_2H", stats = { AGI = 5 } })
+  local r = shaman(twoH)
+  lu.assertEquals(NS.Gain.Compute(r, item, { weights = F.data.Specs.SHAMAN_ENHANCEMENT.weights, caps = {} }, F.data).incomparable, "TWO_HANDER")
+  lu.assertNil(R().EvaluateBiggerUpgrade(r, true, eval(item, { r, m }), F.data, CTX))
+  -- control: same shaman with a comparable (worthless-to-enh) off-hand -> offense
+  local c = shaman(F.item({ slot = "WEAPON_MH", stats = { AGI = 5 } }), F.item({ slot = "WEAPON_OH", stats = { AGI = 10 } }))
+  lu.assertNotNil(R().EvaluateBiggerUpgrade(c, true, eval(item, { c, m }), F.data, CTX))
+end
