@@ -107,6 +107,20 @@ Everything in §8 ("Phase 0 verification") must be confirmed in the live client 
 
 Each spec's data carries an **agreement level** (high/medium/low), computed from how closely the sources' stat orders match (e.g. rank correlation). Agreement widens the close-call margin: high ×1, medium ×1.5, low ×2.
 
+**Per-item source check (owner's decision, 2026-11-30; supersedes the margin rule above for specs with ≥ 2 sources).** Spec-wide agreement punishes every item for disagreements that usually sit at the bottom of the guides' lists. NeedSense instead asks whether the guides would disagree about *this* item.
+- **Data.** For every spec, the generator also emits each source's own per-point weights (`sourceWeights`). These are made by the same steps as the consensus, applied to that one source: rank → score → × budget → game-math floor. The spec's consensus caps apply to them.
+- **Gain range.** For each entry, Rank computes the gain under every source's weights, in both the spec and the build reading, as a range `[gainLow, gainHigh]`. Sorting still uses the consensus gain.
+- **Close call.**
+  - The top entry is a **clear** winner only if `top.gainLow − second.gainHigh > closeMarginPts`. In words: under every combination of guides, the winner still wins by the base margin.
+  - Otherwise it's a **close call**.
+  - Empty slots behave as before: an empty slot beats any number, and two empty slots are a close call.
+- **Reputation.** The same ranges replace the agreement requirement:
+  - **Rule 1** requires that the roller's `gainHigh` is below the low-gain threshold, the best other's `gainLow` meets the big-upgrade threshold, and the gap holds on those bounds, under both readings.
+  - **Rule 3** requires every considered spec's `gainHigh` to stay below the real-upgrade threshold.
+  - Low-agreement specs can therefore record offenses when every guide agrees about that roll.
+- **Fallback.** Specs with fewer than 2 sources keep the old behaviour: the agreement multiplier, and no offenses.
+- **Agreement stays informational.** It's still computed and shown on the download pages.
+
 ### 5.6 Announcements
 
 Channel: party chat in a party, raid chat in a raid (or the instance channel if that's what the client uses for the group). Every line starts with `[NeedSense]`, and each line stays under the chat length limit.

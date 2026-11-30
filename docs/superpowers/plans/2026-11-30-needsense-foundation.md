@@ -1014,6 +1014,64 @@ This implements rule 3 of design §5.8.
 
 ---
 
+### Task 16: Per-source weights in the generated data (added 2026-11-30, owner decision)
+
+Implements the data half of design §5.5 "Per-item source check". It runs after Task 7's transcription and before Task 7's final `build`.
+
+**Files:**
+- Modify: `tools/needsense_data/consensus.py`, `tools/needsense_data/emit.py`, `tools/tests/test_consensus.py`, `tools/tests/test_emit.py`, `tools/tests/fixtures/expected/Specs.lua`
+
+**Interfaces:**
+- Produces: `SpecResult.source_weights: list[tuple[str, dict[str, float]]]`, as `(source name, per-point weights)` in file order.
+  - Each source's weights are computed by steps 1–2 for that source alone, then step 4 (× budget), then step 5 (the game-math floor, using the spec's conversions or else the class's).
+  - No averaging is applied.
+- Produces: in `Specs.lua`, `sourceWeights = { { name = "Method", weights = {...} }, ... }`, using the same number formatting and key sorting as `weights`.
+
+- [ ] **Step 1: Write the failing tests**
+  - `test_source_weights_one_per_source_in_order`
+  - `test_source_weights_match_single_source_consensus`. A spec whose only source is S gets `source_weights[0][1] == weights`.
+  - `test_source_weights_apply_floor`
+  - The golden `Specs.lua` regenerated and hand-reviewed.
+- [ ] **Step 2: Run them to verify they fail**
+- [ ] **Step 3: Implement**
+- [ ] **Step 4: Run all suites:** `cd tools && python -m pytest -q`, then `lua5.1 tests/run.lua`.
+- [ ] **Step 5: Commit:** `feat(data): emit per-source weights for the per-item source check`
+
+---
+
+### Task 17: Per-item source check in Rank and Reputation (added 2026-11-30, owner decision)
+
+Implements the Lua half of design §5.5.
+
+**Files:**
+- Modify: `Core/Build.lua`, `Core/Rank.lua`, `Core/Reputation.lua`, `tests/fixtures.lua`, `tests/core/test_build.lua`, `tests/core/test_rank.lua`, `tests/core/test_reputation.lua`
+
+**Interfaces:**
+- Consumes: `data.Specs[id].sourceWeights` from Task 16. `tests/fixtures.lua` gains `sourceWeights` for every fixture spec.
+- Produces: `ns.Build.ProfileFrom(weights, caps, scores, build, data) -> Profile`. It applies the build boost to any weight table. `Build.Profile` keeps its signature and calls this.
+- Produces: `Entry.gainLow` and `Entry.gainHigh`, the min and max gain across the spec's sources in that entry's reading. An emptySlot entry has both set to `math.huge`, and an incomparable source is skipped.
+- Changes the outcome rule:
+  - When both of the top two specs have ≥ 2 sources, `close` means NOT (`top.gainLow − second.gainHigh > closeMarginPts + tolerance`).
+  - Otherwise the old consensus-gap × agreement-multiplier rule applies.
+  - `verdict.margin` is `closeMarginPts` in the per-item path.
+- Changes Reputation rules 1 and 3 as the design says. Agreement checks are replaced by range checks when the specs involved have ≥ 2 sources. A spec with fewer than 2 sources still blocks offenses, as before.
+
+- [ ] **Step 1: Write the failing tests**
+  - **Rank:**
+    - A low-agreement spec where every source picks the same winner by a wide margin gives `clear`. Before this change it gave `close`.
+    - Sources that split on this item (top's `gainLow` falls below second's `gainHigh` plus the margin) give `close`.
+    - A single-source spec falls back to the old rule.
+  - **Reputation:**
+    - **Rule 1:** a low-agreement spec where every source agrees on the roll records an offense. If one source gives the roller ≥ 5%, nothing is recorded.
+    - **Rule 3:** if one source rates the item a real upgrade for someone, nothing is recorded.
+  - **Mutation checks:** every new guard must kill its own deletion. Run these in a scratch copy.
+- [ ] **Step 2: Run them to verify they fail**
+- [ ] **Step 3: Implement**
+- [ ] **Step 4: Run all suites:** `lua5.1 tests/run.lua`, `lua5.1 tests/run.lua probe` and `cd tools && python -m pytest -q`.
+- [ ] **Step 5: Commit:** `feat(core): per-item source check for close calls and reputation`
+
+---
+
 ## After this plan
 
 When Tasks 1–14 are done:
