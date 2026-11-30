@@ -9,6 +9,16 @@ local function copy(t)
   return c
 end
 
+-- Design 5.4 By build: the one rule for which equipped items count as
+-- evidence of how the player plays (build detection and off-spec evidence,
+-- ns.Evidence): blue or better (buildMinQuality) with a required level
+-- within buildLevelWindow of the player's. Missing fields count as 0.
+function Build.Qualifies(player, item)
+  local D = ns.Defaults
+  return (item.quality or 0) >= D.buildMinQuality
+    and (item.reqLevel or 0) >= (player.level or 0) - D.buildLevelWindow
+end
+
 -- Detects a stat the player's gear stacks although the spec scores it
 -- (nearly) not at all. Returns { stat = STAT, share = number } or nil.
 function Build.Detect(player, specId, data)
@@ -16,12 +26,11 @@ function Build.Detect(player, specId, data)
   local spec = data.Specs[specId]
   if not spec then return nil end
   local scores = spec.scores or {}
-  local minReq = (player.level or 0) - D.buildLevelWindow
 
   local qualifying = 0
   local counts, totals = {}, {}
   for _, item in pairs(player.equipped or {}) do
-    if (item.quality or 0) >= D.buildMinQuality and (item.reqLevel or 0) >= minReq then
+    if Build.Qualifies(player, item) then
       qualifying = qualifying + 1
       for stat, amount in pairs(item.stats or {}) do
         local score = scores[stat]

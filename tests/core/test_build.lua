@@ -37,6 +37,41 @@ function TestBuild:test_low_level_items_ignored()
   lu.assertNil(NS.Build.Detect(p, "HUNTER_MARKSMANSHIP", F.data))
 end
 
+-- Design 5.4 By build: the one rule for which equipped items are evidence
+-- (Build.Detect and Evidence.Supports both use it): quality >=
+-- buildMinQuality and reqLevel >= level - buildLevelWindow, missing fields
+-- counting as 0. Thresholds are read at call time.
+function TestBuild:test_qualifies()
+  lu.assertEquals(type(NS.Build.Qualifies), "function")
+  local p = F.player({ level = 60 })
+  local function q(overrides) return NS.Build.Qualifies(p, F.item(overrides)) end
+  lu.assertTrue(q({ quality = 3, reqLevel = 50 }))
+  lu.assertTrue(q({ quality = 4, reqLevel = 60 }))
+  lu.assertFalse(q({ quality = 2, reqLevel = 60 }))
+  lu.assertFalse(q({ quality = 3, reqLevel = 49 }))
+  local it = F.item(); it.quality = nil
+  lu.assertFalse(NS.Build.Qualifies(p, it))
+  it = F.item(); it.reqLevel = nil
+  lu.assertFalse(NS.Build.Qualifies(p, it))
+  -- the window moves with the level; no level counts as level 0
+  p.level = 50
+  lu.assertTrue(q({ reqLevel = 40 }))
+  lu.assertFalse(q({ reqLevel = 39 }))
+  p.level = nil
+  lu.assertTrue(q({ reqLevel = 0 }))
+  lu.assertTrue(q({ reqLevel = -10 }))
+  lu.assertFalse(q({ reqLevel = -11 }))
+  p.level = 60
+  local D = NS.Defaults
+  local quality, window = D.buildMinQuality, D.buildLevelWindow
+  D.buildMinQuality, D.buildLevelWindow = 4, 0
+  local a, b, c = q({ quality = 3, reqLevel = 60 }), q({ quality = 4, reqLevel = 59 }), q({ quality = 4, reqLevel = 60 })
+  D.buildMinQuality, D.buildLevelWindow = quality, window
+  lu.assertFalse(a)
+  lu.assertFalse(b)
+  lu.assertTrue(c)
+end
+
 function TestBuild:test_tie_goes_to_larger_total_then_key()
   local p = hunter(3, 0)
   local slots = { "HEAD", "NECK", "SHOULDER", "BACK" }

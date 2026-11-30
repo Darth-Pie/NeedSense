@@ -5,30 +5,38 @@ local _, ns = ...
 local Evidence = {}
 ns.Evidence = Evidence
 
+-- R43: an item is built for the spec when its SPEC fit (ns.Fit.StatFit)
+-- reaches minStatFit under the spec's consensus profile or under any one of
+-- its sources' profiles: more evidence means fewer accusations. An item with
+-- no fit (no budgeted stats) is no evidence. Tolerance favours the player.
+local function builtFor(item, spec, data)
+  local D = ns.Defaults
+  local function fits(weights)
+    local fit = ns.Fit.StatFit(item.stats, { weights = weights, caps = spec.caps }, data)
+    return fit ~= nil and fit >= D.minStatFit - D.tolerance
+  end
+  if fits(spec.weights) then return true end
+  for _, source in ipairs(spec.sourceWeights or {}) do
+    if fits(source.weights) then return true end
+  end
+  return false
+end
+
 -- True when something backs `specId` for `player`:
 -- * it is the player's loot spec (defaulted, set, or declared with !ns);
 -- * it is the spec their talents show now (player.talentSpec);
 -- * or their gear is invested in it: at least buildMinItems equipped items
---   that qualify as build evidence (the same rule as ns.Build.Detect:
---   quality >= buildMinQuality, reqLevel >= level - buildLevelWindow) have a
---   SPEC fit (ns.Fit.StatFit under the spec's consensus profile) of at least
---   minStatFit. Spec fit on purpose: the evidence must tell the specs of one
---   class apart. An item with no fit (no budgeted stats) is no evidence.
--- Tolerance favours the player.
+--   that qualify as evidence (ns.Build.Qualifies, the rule build detection
+--   uses) are built for it. Spec fit on purpose: the evidence must tell the
+--   specs of one class apart.
 function Evidence.Supports(player, specId, data)
   if specId == nil then return false end
   if specId == player.lootSpec or specId == player.talentSpec then return true end
   local spec = data.Specs[specId]
   if not spec then return false end
-  local D = ns.Defaults
-  local profile = ns.Build.Profile(specId, nil, data)
-  local minReq = (player.level or 0) - D.buildLevelWindow
   local count = 0
   for _, item in pairs(player.equipped or {}) do
-    if (item.quality or 0) >= D.buildMinQuality and (item.reqLevel or 0) >= minReq then
-      local fit = ns.Fit.StatFit(item.stats, profile, data)
-      if fit ~= nil and fit >= D.minStatFit - D.tolerance then count = count + 1 end
-    end
+    if ns.Build.Qualifies(player, item) and builtFor(item, spec, data) then count = count + 1 end
   end
-  return count >= D.buildMinItems
+  return count >= ns.Defaults.buildMinItems
 end

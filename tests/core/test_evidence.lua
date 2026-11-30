@@ -3,8 +3,9 @@ local F = require("fixtures")
 
 -- Task 19: off-spec evidence (design 5.4). A spec is backed when it is the
 -- player's loot spec or talent spec, or when enough of their qualifying gear
--- (blue or better, within buildLevelWindow levels) is built for it: SPEC fit
--- under its consensus profile >= minStatFit.
+-- (ns.Build.Qualifies: blue or better, within buildLevelWindow levels) is
+-- built for it: SPEC fit >= minStatFit under its consensus profile or any
+-- one of its guides' profiles (R43).
 TestEvidence = {}
 
 local function supports(player, specId, data)
@@ -71,19 +72,59 @@ function TestEvidence:test_spec_fit_not_class_fit()
   lu.assertFalse(supports(p, "PALADIN_PROTECTION"))
 end
 
-function TestEvidence:test_consensus_profile_not_a_guide()
-  -- One Holy guide values STR; the consensus does not. Four STR pieces do
-  -- not back Holy.
-  local d = F.clone(F.data)
-  local s = F.clone(d.Specs.PALADIN_HOLY.scores)
+function TestEvidence:test_any_guide_profile_counts()
+  -- R43: an item counts when its spec fit reaches minStatFit under the
+  -- consensus OR any one guide (more evidence, fewer accusations). One Holy
+  -- guide values STR; the consensus and the other guide do not. Four STR
+  -- pieces back Holy, wherever that guide sits in the list.
+  local base = F.data.Specs.PALADIN_HOLY.scores
+  local s = F.clone(base)
   s.STR = 1.0
-  F.setSources(d, "PALADIN_HOLY", { d.Specs.PALADIN_HOLY.scores, s })
   local p = pal(0)
   for i = 1, 4 do p.equipped[SLOTS[i]] = F.item({ slot = SLOTS[i], stats = { STR = 10 } }) end
-  lu.assertFalse(supports(p, "PALADIN_HOLY", d))
-  -- control: the same pieces with healing on them do
-  for i = 1, 4 do p.equipped[SLOTS[i]] = healPiece(SLOTS[i]) end
+  lu.assertEquals(NS.Fit.StatFit(p.equipped.NECK.stats, NS.Build.Profile("PALADIN_HOLY", nil, F.data), F.data), 0)
+  lu.assertTrue(supports(p, "PALADIN_HOLY", F.setSources(F.clone(F.data), "PALADIN_HOLY", { base, s })))
+  lu.assertTrue(supports(p, "PALADIN_HOLY", F.setSources(F.clone(F.data), "PALADIN_HOLY", { s, base })))
+  -- control: no guide values STR -> no backing
+  lu.assertFalse(supports(p, "PALADIN_HOLY"))
+  -- each item on its own: two pieces fit only under the STR guide, two only
+  -- under an AGI guide -> four items count
+  local a = F.clone(base)
+  a.AGI = 1.0
+  p.equipped.WRIST = F.item({ slot = "WRIST", stats = { AGI = 10 } })
+  p.equipped.WAIST = F.item({ slot = "WAIST", stats = { AGI = 10 } })
+  lu.assertTrue(supports(p, "PALADIN_HOLY", F.setSources(F.clone(F.data), "PALADIN_HOLY", { s, a })))
+  lu.assertFalse(supports(p, "PALADIN_HOLY", F.setSources(F.clone(F.data), "PALADIN_HOLY", { s, base })))
+end
+
+function TestEvidence:test_consensus_profile_counts_too()
+  -- The consensus is a reading of its own: guides that value only INT do
+  -- not stop healing pieces (HEALING 20 + STR 5) from fitting it (consensus
+  -- fit 10/15; every guide 0).
+  local d = F.setSources(F.clone(F.data), "PALADIN_HOLY", { { INT = 0.6 }, { INT = 0.6 } })
+  local p = pal(0)
+  for i = 1, 4 do p.equipped[SLOTS[i]] = F.item({ slot = SLOTS[i], stats = { HEALING = 20, STR = 5 } }) end
   lu.assertTrue(supports(p, "PALADIN_HOLY", d))
+  -- control: a STR-heavier piece fits nothing
+  for i = 1, 4 do p.equipped[SLOTS[i]] = F.item({ slot = SLOTS[i], stats = { HEALING = 20, STR = 20 } }) end
+  lu.assertFalse(supports(p, "PALADIN_HOLY", d))
+end
+
+function TestEvidence:test_one_qualifying_rule()
+  -- Build.Detect and Evidence.Supports share one qualifying-item rule,
+  -- Build.Qualifies: overriding it changes both. Five healing pieces give
+  -- the Ret paladin a HEALING build and back Holy.
+  local p = pal(5)
+  lu.assertEquals(NS.Build.Detect(p, "PALADIN_RETRIBUTION", F.data).stat, "HEALING")
+  lu.assertTrue(supports(p, "PALADIN_HOLY"))
+  local real = NS.Build.Qualifies
+  NS.Build.Qualifies = function() return false end
+  local ok, err = pcall(function()
+    lu.assertNil(NS.Build.Detect(p, "PALADIN_RETRIBUTION", F.data))
+    lu.assertFalse(supports(p, "PALADIN_HOLY"))
+  end)
+  NS.Build.Qualifies = real
+  if not ok then error(err, 0) end
 end
 
 function TestEvidence:test_fit_threshold_favours_the_player()
