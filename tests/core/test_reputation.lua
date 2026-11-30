@@ -2567,3 +2567,140 @@ function TestReputation:test_i4_is_exempt_reads_both_lists()
   lu.assertEquals(#v.bySpec, 0)
   lu.assertFalse(R().IsExempt("m", v))
 end
+
+-- ===== R51 (owner decision): armor priority in rule 1 =====
+-- Wearers of an item's armor type come first: a roller for whom the item
+-- is tier 1 is never flagged when that reading's best other is tier 2.
+-- Cloth hood AGI 100 + SD 100 (test_tier2_roller_counts' hood; fit 1/2 for
+-- both classes): the mage reads -6%, the hunter (cloth is tier 2 for him)
+-- +92%.
+local function clothHood() return F.item({ slot = "HEAD", armorType = "CLOTH", stats = { AGI = 100, SPELL_DAMAGE = 100 },
+  name = "Hood", link = "[Hood]" }) end
+
+local function hoodMage(gain) return F.player({ guid = "m", name = "Mage",
+  equipped = { HEAD = old("HEAD", "SPELL_DAMAGE", 1, 100, gain) } }) end
+
+local function hoodHunter(gain) return F.player({ guid = "h", name = "Hunt", class = "HUNTER", lootSpec = "HUNTER_MARKSMANSHIP",
+  equipped = { HEAD = old("HEAD", "AGI", 0.6, 60, gain) } }) end
+
+function TestReputation:test_r51_tier1_roller_over_tier2_best_other_records_nothing()
+  local m, h = hoodMage(-6), hoodHunter(92)
+  local v = eval(clothHood(), { m, h })
+  lu.assertEquals(v.bySpec[1].player.name, "Hunt")
+  lu.assertEquals(v.bySpec[1].tier, 2)
+  near(v.bySpec[1].gainPct, 92)
+  lu.assertNil(R().EvaluateBiggerUpgrade(m, true, v, F.data, CTX))
+  -- per reading: a warlock's +22% (tier 1) anchors the spec reading, but his
+  -- SPI build makes it +4% by build, so the hunter leads the build list
+  local x = 100 / 1.22
+  local w = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    equipped = { HEAD = F.item({ slot = "HEAD", stats = { SPELL_DAMAGE = x, SPI = 100 / 1.04 - x } }) } })
+  for _, slot in ipairs({ "NECK", "BACK", "WRIST" }) do w.equipped[slot] = F.item({ slot = slot, stats = { SPI = 10 } }) end
+  v = eval(clothHood(), { m, h, w })
+  lu.assertEquals(v.bySpec[1].player.name, "Lock")
+  lu.assertEquals(v.byBuild[1].player.name, "Hunt")
+  lu.assertNil(R().EvaluateBiggerUpgrade(m, true, v, F.data, CTX))
+end
+
+function TestReputation:test_r51_keeps_tier1_and_r16_offenses()
+  -- tier-1 roller, tier-1 best other: still an offense (the mage +2%, a
+  -- warlock +22%)
+  local item, roller = chest(), mage(2)
+  lu.assertNotNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, lock(22) }), F.data, CTX))
+  -- R16: a tier-2 roller (the hunter, +30% counted as 0) over a tier-1
+  -- best other (the mage, +20%): still an offense
+  local h, m = hoodHunter(30), hoodMage(20)
+  local v = eval(clothHood(), { h, m })
+  lu.assertEquals(v.bySpec[1].tier, 1)
+  lu.assertNotNil(R().EvaluateBiggerUpgrade(h, true, v, F.data, CTX))
+  -- R16: a tier-2 roller over a tier-2 best other is judged on his real
+  -- gain: the hunter +2%, the shaman (mail is his tier 1; cloth tier 2) +30%
+  local sham = F.player({ guid = "s", name = "Sham", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT",
+    equipped = { HEAD = old("HEAD", "AGI", 0.6, 60, 30) } })
+  local h2 = hoodHunter(2)
+  v = eval(clothHood(), { h2, sham })
+  lu.assertEquals(v.bySpec[1].tier, 2)
+  lu.assertNotNil(R().EvaluateBiggerUpgrade(h2, true, v, F.data, CTX))
+end
+
+-- ===== R52 (owner decision): one roll counts once =====
+-- Reputation.EvaluateRoll runs rules 1, 3 and 2 (run:RecordNeed) on one
+-- Need and returns at most one offense: BIGGER_UPGRADE > NEED_ON_GREED >
+-- TWO_SPECS. RecordNeed still stores the roll's spec set, and a TWO_SPECS
+-- suppressed by a higher offense still marks the GUID fired for the run.
+
+-- twoSpecWorld, with a rogue for whom the helm is +10% (real, so the helm
+-- is not exempt, but no big upgrade: the leather helm is tier 2 for the
+-- shaman, and against the rogue's +20% R16 makes it a BIGGER_UPGRADE).
+local function r52World()
+  local sham, rogue, head, waist, healer = twoSpecWorld()
+  rogue.equipped.HEAD = old("HEAD", "AGI", 0.6, 60, 10)
+  return sham, rogue, head, waist, healer
+end
+
+local function roll(run, roller, won, item, players, data)
+  local d = data or F.data
+  lu.assertEquals(type(R().EvaluateRoll), "function")
+  return R().EvaluateRoll(run, roller, won, item, players, eval(item, players, d), d, CTX)
+end
+
+function TestReputation:test_r52_rule1_and_rule2_on_one_roll_count_once()
+  local sham, rogue, head, waist, healer = r52World()
+  local run = R().NewRun()
+  lu.assertNil(roll(run, sham, true, head, { sham, rogue }))
+  -- the belt roll is a BIGGER_UPGRADE (the healer's +20%) and would also
+  -- be the TWO_SPECS: one offense only
+  local waistPlayers = { sham, rogue, healer }
+  lu.assertNotNil(R().EvaluateBiggerUpgrade(sham, true, eval(waist, waistPlayers), F.data, CTX))
+  local o = roll(run, sham, true, waist, waistPlayers)
+  lu.assertEquals(o.type, "BIGGER_UPGRADE")
+  -- TWO_SPECS was suppressed but counts as fired: a later innocent roll
+  -- (the Enh helm again) does not trigger it
+  lu.assertNil(roll(run, sham, true, head, { sham, rogue }))
+end
+
+function TestReputation:test_r52_rule1_roll_still_stores_its_spec_set()
+  -- The BIGGER_UPGRADE belt roll comes first; its {RESTO} set is stored, so
+  -- the innocent Enh helm afterwards is the TWO_SPECS.
+  local sham, rogue, head, waist, healer = r52World()
+  local run = R().NewRun()
+  lu.assertEquals(roll(run, sham, true, waist, { sham, rogue, healer }).type, "BIGGER_UPGRADE")
+  lu.assertEquals(roll(run, sham, false, head, { sham, rogue }).type, "TWO_SPECS")
+end
+
+function TestReputation:test_r52_single_rules_pass_through()
+  -- rule 3 alone
+  local roller = mage(2)
+  local o = roll(R().NewRun(), roller, true, chest(), { roller, lock(1) })
+  lu.assertEquals(o.type, "NEED_ON_GREED")
+  -- rule 2 alone: a healer with a +10% belt keeps the belt non-exempt but is
+  -- no big upgrade
+  local sham, rogue, head, waist = r52World()
+  local modest = F.player({ guid = "h", name = "Heals", class = "SHAMAN", lootSpec = "SHAMAN_RESTORATION",
+    equipped = { WAIST = old("WAIST", "HEALING", 0.5, 50, 10) } })
+  local run = R().NewRun()
+  lu.assertNil(roll(run, sham, true, head, { sham, rogue }))
+  o = roll(run, sham, true, waist, { sham, rogue, modest })
+  lu.assertEquals(o.type, "TWO_SPECS")
+  -- rule 1 alone
+  local r2 = mage(2)
+  lu.assertEquals(roll(R().NewRun(), r2, true, chest(), { r2, lock(22) }).type, "BIGGER_UPGRADE")
+  -- nothing at all
+  lu.assertNil(roll(R().NewRun(), mage(30), true, chest(), { mage(30), lock(22) }))
+end
+
+function TestReputation:test_r52_won_is_a_boolean()
+  local sham, rogue, head, waist, healer = r52World()
+  for _, case in ipairs({ { true, true }, { false, false }, { nil, false }, { "yes", false } }) do
+    local won, want = case[1], case[2]
+    local r1 = mage(2)
+    lu.assertIs(roll(R().NewRun(), r1, won, chest(), { r1, lock(22) }).won, want)
+    local r3 = mage(2)
+    lu.assertIs(roll(R().NewRun(), r3, won, chest(), { r3, lock(1) }).won, want)
+    local run = R().NewRun()
+    roll(run, sham, won, head, { sham, rogue })
+    local modest = F.clone(healer); modest.equipped.WAIST = old("WAIST", "HEALING", 0.5, 50, 10)
+    lu.assertIs(roll(run, sham, won, waist, { sham, rogue, modest }).won, want)
+  end
+  lu.assertNil(CTX.won) -- the caller's ctx is left alone
+end

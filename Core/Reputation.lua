@@ -55,6 +55,9 @@ local function reading(roller, item, verdict, data, build, list, tier2)
   if r.value == nil then return nil end
   local best = firstOther(list, roller.guid)
   if not best then return nil end
+  -- R51 (owner decision, armor priority): wearers of the item's armor type
+  -- come first, so a tier-1 roller is never flagged over a tier-2 best other.
+  if not tier2 and best.tier == 2 then return nil end
   -- R16: a tier-2 roller counts as 0 only against a tier-1 best other. An
   -- empty slot with an acceptable fit is math.huge and fails (A).
   local rollerValue, rollerHigh
@@ -282,6 +285,24 @@ function Run:RecordNeed(player, item, verdict, data, ctx)
     }
   end
   return nil
+end
+
+-- R52 (owner decision): one roll counts once. The entry point for a Need:
+-- runs rule 1, rule 3 and rule 2 (run:RecordNeed, which always stores the
+-- roll's spec set) and returns at most one offense, by priority
+-- BIGGER_UPGRADE > NEED_ON_GREED > TWO_SPECS. A TWO_SPECS that loses to a
+-- higher offense still marks the GUID fired for the run (RecordNeed does),
+-- so a later innocent roll cannot trigger it. `won` is passed on as a
+-- boolean; ctx is not modified.
+function Reputation.EvaluateRoll(run, roller, won, item, players, verdict, data, ctx)
+  won = won == true
+  local bigger = Reputation.EvaluateBiggerUpgrade(roller, won, verdict, data, ctx)
+  local greed = Reputation.EvaluateNeedOnGreed(roller, won, players, verdict, data, ctx)
+  local runCtx = {}
+  for k, v in pairs(ctx or {}) do runCtx[k] = v end
+  runCtx.won = won
+  local twoSpecs = run:RecordNeed(roller, item, verdict, data, runCtx)
+  return bigger or greed or twoSpecs
 end
 
 function Reputation.ActivePoints(record, now)
