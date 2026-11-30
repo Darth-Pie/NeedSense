@@ -2436,17 +2436,20 @@ function TestReputation:test_i2_worthless_current_roller_gaining_a_class_stat_is
   lu.assertNotNil((greed(worn, { worn, neckRogue() }, fireNeck())))
 end
 
-function TestReputation:test_i2_one_guide_reading_the_slot_worthless_blocks()
+function TestReputation:test_i2_judges_each_reading_by_its_consensus()
   -- Fury guides: the consensus, and one that weighs no AGI. The worn AGI 5
-  -- neck is worth 3 by consensus (-100% for the choker) but nothing under
-  -- that guide: any guide's reading counts (fail-safe, as R29/R30).
+  -- neck is worth 3 by consensus (-100% for the choker) and nothing under
+  -- that guide alone. R49 reads the consensus only: one guide finding the
+  -- worn item worthless is no reason (on the generated data that would
+  -- clear the owner's Retribution example, tests/realdata).
   local noAgi = F.clone(F.data.Specs.WARRIOR_FURY.scores); noAgi.AGI = nil
   local d = F.setSources(F.clone(F.data), "WARRIOR_FURY", { F.data.Specs.WARRIOR_FURY.scores, noAgi })
   local war = furyWithNeck(F.item({ slot = "NECK", stats = { AGI = 5 } }))
-  lu.assertNil((greed(war, { war, neckRogue() }, fireNeck(), d)))
-  -- control: both guides weigh AGI -> recorded
-  local both = F.setSources(F.clone(F.data), "WARRIOR_FURY", { F.data.Specs.WARRIOR_FURY.scores, F.data.Specs.WARRIOR_FURY.scores })
-  lu.assertNotNil((greed(war, { war, neckRogue() }, fireNeck(), both)))
+  lu.assertNotNil((greed(war, { war, neckRogue() }, fireNeck(), d)))
+  -- the same neck worth 0 by consensus (a guide-less AGI) does block
+  local zero = F.clone(d)
+  zero.Specs.WARRIOR_FURY.weights.AGI = nil
+  lu.assertNil((greed(war, { war, neckRogue() }, fireNeck(), zero)))
 end
 
 function TestReputation:test_i2_owner_mage_ring_still_recorded()

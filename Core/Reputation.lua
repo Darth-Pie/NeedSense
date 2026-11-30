@@ -153,9 +153,11 @@ local function scanSpecs(player, item, data, isRoller)
       else
         if rd.bySpec then comparable = comparable + 1 end
         if ns.Fit.IsReal(g, r.fit) then return true end
-        -- R49 (fail-safe): nothing of value in the roller's slot under some
-        -- reading, and the item carries a stat his class values.
-        if isRoller and r.anyNothingOfValue
+        -- R49 (fail-safe): the roller's slot holds nothing of value under
+        -- this reading's consensus (literally empty, or a worn item worth 0),
+        -- and the item carries a stat his class values. Single guides do not
+        -- count here: the owner's Retribution example stays recorded.
+        if isRoller and (g.emptySlot or g.worthlessCurrent)
             and ns.Fit.ClassValuesAny(item.stats, player.class, data, r.profile.weights) then
           return true
         end
