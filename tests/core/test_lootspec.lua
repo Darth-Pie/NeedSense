@@ -1,0 +1,103 @@
+local lu = require("luaunit")
+local F = require("fixtures")
+
+TestLootSpec = {}
+
+local L = function() return NS.LootSpec end
+
+local function has(list, v)
+  for _, x in ipairs(list) do if x == v then return true end end
+  return false
+end
+
+function TestLootSpec:test_most_points_wins()
+  local id, unclear, c = L().Default("SHAMAN", { 0, 31, 20 }, nil, F.data)
+  lu.assertEquals(id, "SHAMAN_ENHANCEMENT")
+  lu.assertFalse(unclear)
+  lu.assertEquals(c, { "SHAMAN_ENHANCEMENT" })
+end
+
+function TestLootSpec:test_feral_needs_role()
+  local id, unclear, c = L().Default("DRUID", { 0, 31, 20 }, nil, F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "DRUID_FERAL_DPS", "DRUID_FERAL_TANK" })
+end
+
+function TestLootSpec:test_feral_with_tank_role()
+  local id, unclear, c = L().Default("DRUID", { 0, 31, 20 }, "TANK", F.data)
+  lu.assertEquals(id, "DRUID_FERAL_TANK")
+  lu.assertFalse(unclear)
+  lu.assertEquals(c, { "DRUID_FERAL_TANK" })
+end
+
+function TestLootSpec:test_feral_with_healer_role_is_unclear()
+  local id, unclear, c = L().Default("DRUID", { 0, 31, 20 }, "HEALER", F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "DRUID_FERAL_DPS", "DRUID_FERAL_TANK" })
+end
+
+function TestLootSpec:test_talents_vs_role_conflict()
+  local id, unclear, c = L().Default("SHAMAN", { 0, 31, 20 }, "HEALER", F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertTrue(has(c, "SHAMAN_RESTORATION"))
+  lu.assertTrue(has(c, "SHAMAN_ENHANCEMENT"))
+  lu.assertEquals(#c, 2)
+end
+
+function TestLootSpec:test_tie_is_unclear()
+  local id, unclear, c = L().Default("SHAMAN", { 0, 25, 25 }, "DPS", F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "SHAMAN_ENHANCEMENT", "SHAMAN_RESTORATION" })
+end
+
+function TestLootSpec:test_nil_points_uses_role()
+  local id, unclear, c = L().Default("SHAMAN", nil, "HEALER", F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "SHAMAN_RESTORATION" })
+  id, unclear, c = L().Default("SHAMAN", nil, nil, F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "SHAMAN_ENHANCEMENT", "SHAMAN_RESTORATION" })
+  id, unclear, c = L().Default("SHAMAN", nil, "TANK", F.data)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "SHAMAN_ENHANCEMENT", "SHAMAN_RESTORATION" })
+end
+
+function TestLootSpec:test_all_zero_points_like_nil()
+  local id, unclear, c = L().Default("SHAMAN", { 0, 0, 0 }, "HEALER", F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "SHAMAN_RESTORATION" })
+end
+
+function TestLootSpec:test_top_tree_without_spec_like_nil()
+  local id, unclear, c = L().Default("SHAMAN", { 31, 0, 0 }, "HEALER", F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "SHAMAN_RESTORATION" })
+end
+
+function TestLootSpec:test_alias_case_insensitive()
+  lu.assertEquals(L().FromAlias("SHAMAN", " ENH ", F.data), "SHAMAN_ENHANCEMENT")
+  lu.assertNil(L().FromAlias("SHAMAN", nil, F.data))
+  lu.assertNil(L().FromAlias("SHAMAN", "  ", F.data))
+end
+
+function TestLootSpec:test_alias_other_class_rejected()
+  lu.assertNil(L().FromAlias("MAGE", "enh", F.data))
+end
+
+function TestLootSpec:test_parse_chat()
+  lu.assertEquals(L().ParseChat("!ns resto"), "resto")
+  lu.assertEquals(L().ParseChat("  !NS Resto  "), "resto")
+  lu.assertNil(L().ParseChat("!nsresto"))
+  lu.assertNil(L().ParseChat("hi !ns resto"))
+  lu.assertNil(L().ParseChat("!ns resto now"))
+  lu.assertNil(L().ParseChat(nil))
+  lu.assertNil(L().ParseChat(42))
+end

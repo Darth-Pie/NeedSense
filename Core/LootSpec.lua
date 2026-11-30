@@ -1,0 +1,108 @@
+local _, ns = ...
+
+local LootSpec = {}
+ns.LootSpec = LootSpec
+
+-- Sorted ids of the class's specs matching `pred(spec)` (nil pred = all).
+local function classSpecs(class, data, pred)
+  local out = {}
+  for id, s in pairs(data.Specs) do
+    if s.class == class and (not pred or pred(s)) then out[#out + 1] = id end
+  end
+  table.sort(out)
+  return out
+end
+
+-- Dedupe and sort a list of spec ids.
+local function normalize(list)
+  local seen, out = {}, {}
+  for _, id in ipairs(list) do
+    if not seen[id] then seen[id] = true; out[#out + 1] = id end
+  end
+  table.sort(out)
+  return out
+end
+
+local function append(dst, src)
+  for _, id in ipairs(src) do dst[#dst + 1] = id end
+end
+
+local function byRole(class, role, data)
+  return classSpecs(class, data, function(s) return s.role == role end)
+end
+
+local function treeSpecs(class, tree, data)
+  return classSpecs(class, data, function(s) return s.tree == tree end)
+end
+
+-- Role-based fallback when talents give no usable signal.
+local function roleFallback(class, role, data)
+  local c = role and byRole(class, role, data) or {}
+  if #c == 0 then c = classSpecs(class, data) end
+  return nil, true, normalize(c)
+end
+
+-- Returns specId|nil, roleUnclear, candidates. See design 5.3.
+function LootSpec.Default(class, treePoints, assignedRole, data)
+  local best, bestTrees = 0, {}
+  if treePoints then
+    for t = 1, 3 do
+      local p = treePoints[t] or 0
+      if p > best then best, bestTrees = p, { t }
+      elseif p == best and p > 0 then bestTrees[#bestTrees + 1] = t end
+    end
+  end
+  if best <= 0 then return roleFallback(class, assignedRole, data) end
+
+  if #bestTrees > 1 then
+    local c = {}
+    for _, t in ipairs(bestTrees) do append(c, treeSpecs(class, t, data)) end
+    c = normalize(c)
+    if #c == 0 then return roleFallback(class, assignedRole, data) end
+    return nil, true, c
+  end
+
+  local tree = treeSpecs(class, bestTrees[1], data)
+  if #tree == 0 then return roleFallback(class, assignedRole, data) end
+
+  if #tree == 1 then
+    local only = tree[1]
+    if assignedRole == nil or data.Specs[only].role == assignedRole then
+      return only, false, { only }
+    end
+  else
+    if assignedRole ~= nil then
+      local match = {}
+      for _, id in ipairs(tree) do
+        if data.Specs[id].role == assignedRole then match[#match + 1] = id end
+      end
+      if #match == 1 then return match[1], false, { match[1] } end
+    end
+    if assignedRole == nil then return nil, true, normalize(tree) end
+  end
+
+  -- Talents disagree with the assigned role (or role is ambiguous in tree).
+  local c = {}
+  append(c, tree)
+  append(c, byRole(class, assignedRole, data))
+  return nil, true, normalize(c)
+end
+
+function LootSpec.FromAlias(class, text, data)
+  if type(text) ~= "string" then return nil end
+  text = text:lower():match("^%s*(.-)%s*$")
+  if text == "" then return nil end
+  for id, s in pairs(data.Specs) do
+    if s.class == class and s.aliases then
+      for _, a in ipairs(s.aliases) do
+        if a == text then return id end
+      end
+    end
+  end
+  return nil
+end
+
+function LootSpec.ParseChat(message)
+  if type(message) ~= "string" then return nil end
+  return message:lower():match("^%s*!ns%s+(%S+)%s*$")
+end
