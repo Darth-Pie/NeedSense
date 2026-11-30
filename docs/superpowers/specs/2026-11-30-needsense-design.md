@@ -255,6 +255,36 @@ Transcription is copying, not judging. The rule: if a page is ambiguous, record 
 
   WoWInterface is added with `WOWI_API_TOKEN`. Its `.pkgmeta` ignore list follows the same pattern.
 
+### 5.11a Download-page explainer (owner request, 2026-11-30)
+
+The public pages on CurseForge, WoWInterface and WowUp show how NeedSense does its math. This is for transparency only; the addon itself doesn't need it.
+
+**Content**
+- **The pipeline in plain words:**
+  1. game math (stat conversions and budgets);
+  2. transcribed sources;
+  3. rank → per-budget score;
+  4. averaging;
+  5. per-point weights;
+  6. the game-math floor;
+  7. caps;
+  8. agreement (Kendall tau) and how it widens close-call margins.
+- **A worked example:** one item, three players, from stats to the chat line.
+- **Every stat, base and secondary,** in one table: name, unit, budget cost, where the budget came from (cited or marked estimate), and which classes convert into it. One paragraph explains what each stat does.
+- **Per spec:** a table of each stat's weight and score, its rank in each source, the cap, and the agreement level. Plus a bar chart of the spec's stat values.
+- **Every source,** with its URL and read date, and which specs use stand-ins.
+- **The decision rules:** real upgrade, close call, armor tiers, by spec vs. by build, and the three reputation rules with their safety checks. Every number comes from `ns.Defaults`.
+
+**How it's made (Claude's call)**
+- **The text and tables are generated, never hand-written.** A generator subcommand (`python -m needsense_data describe`) reads the same `statdata/` and consensus results that build `Data/`, so the pages can't drift from what the addon actually uses.
+- **One source, three formats:**
+  - Markdown/HTML for CurseForge;
+  - BBCode for WoWInterface;
+  - `README.md` for GitHub, which WowUp shows for GitHub-sourced addons.
+- **Charts are PNG files generated into the repo,** referenced by their GitHub URLs. Chart rendering may use one dev-only plotting dependency. That's an exception to the stdlib-only rule for this one optional tool.
+- **Long per-spec sections** go in collapsible blocks where a site supports them.
+- **Publishing:** if a site's upload API can update the project description, the release workflow pushes it. Otherwise the generator writes paste-ready files and `RELEASING.md` says where to paste them. This is checked during Plan 4.
+
 ### 5.12 Development setup (owner's home PC)
 
 - The repo is cloned and linked (symlink/junction) into the Forever client's `Interface\AddOns\NeedSense` folder. The exact install folder name will be verified.
