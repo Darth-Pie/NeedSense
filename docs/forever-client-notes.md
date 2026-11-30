@@ -4,7 +4,7 @@ Findings from the live Forever client, one section per design section 8 row. Fil
 
 **Go/no-go: GO.** #3 shows group loot is the dungeon loot method (the pug's leader set Group Loot, threshold Uncommon, and every green and blue drop opened a roll window).
 
-**Still open after this session:** #11 is not answerable from the client; the probe needs a second pass for item-stat keys (#5), spec IDs (#4, #12), `C_LootHistory` (#8), an out-of-range inspect (#4) and level-60 stat swaps (#10).
+**Still open after this session:** #11 is not answerable from the client; the probe needs a second pass for item-stat keys (#5), spec IDs (#4, #12), `C_LootHistory` (#8), an out-of-range inspect (#4) and level-60 stat swaps (#10). The probe is ready for pass 2: see "Pass 2 checklist" below.
 
 ## How to run the probe
 
@@ -21,7 +21,7 @@ Findings from the live Forever client, one section per design section 8 row. Fil
    ```
 
 2. In game, run `/dump GetBuildInfo()` and record all four return values under #1. The committed TOC already lists `16001` (see #1); if the client calls the probe out of date, put the 4th value first in `## Interface:`. Then `/reload`.
-3. Checklist:
+3. Pass 1 checklist (done 2026-11-30):
    1. `/nsprobe api`.
    2. Group up and run a dungeon with `/nsprobe autopost on`. Roll on at least one BoP item.
    3. `/nsprobe inspect` on a level-40+ player, once in range and once out of range.
@@ -29,7 +29,16 @@ Findings from the live Forever client, one section per design section 8 row. Fil
    5. `/nsprobe stats` before and after equipping a known Agility item and a known Intellect item.
    6. `/nsprobe guid` on two players.
    7. `/reload` to flush the saved variables.
-4. Output lands in `WTF\Account\<acct>\SavedVariables\NeedSenseProbe.lua` as `NeedSenseProbeDB.log`. Entry kinds: `event`, `api_result`, `register_failed` (an event name this client rejected), `probe_error`, `info`, `post`, `note`.
+4. Pass 2 checklist. What the probe now does by itself: table results (for example `C_Item.GetItemStats`) are logged with their keys and values; `CHAT_MSG_PARTY` and `CHAT_MSG_PARTY_LEADER` are logged; every `LOOT_HISTORY_UPDATE_DROP` calls `C_LootHistory.GetSortedInfoForDrop(encounterID, lootHandle)` and logs the result; `INSPECT_READY` dumps the target only when the event's GUID is the target's (otherwise a `note` "inspect skipped: not the target").
+   1. `/nsprobe api`, then `/nsprobe specs`: your own `GetSpecialization()` / `GetSpecializationInfo()`, then every spec ID from 1400 to 1600 that `GetSpecializationInfoByID` knows (#4, #12). Run it on each class you can log in with.
+   2. `/nsprobe item <link>` on items carrying spell damage, spell hit or crit, healing, weapon DPS, block value, defense and bonus armor: the `C_Item.GetItemStats` keys and values (#5).
+   3. Group up and run a dungeon with `/nsprobe autopost on`. Roll on at least one BoP item. Check the log for your own `CHAT_MSG_PARTY` (or `CHAT_MSG_PARTY_LEADER`) post (#6) and for the `C_LootHistory.GetSortedInfoForDrop` results (#8).
+   4. Target a level-40+ player and `/nsprobe inspect` in range, then again out of range, then three times within a few seconds (out-of-range behaviour and throttle, #4).
+   5. At level 60: `/nsprobe stats` before and after swapping one item that changes a single stat, for several classes (#10).
+   6. `/nsprobe guid` on the same two players as pass 1, after they relog (#9).
+   7. In a raid, if you join one: note the loot method (#3).
+   8. `/reload` to flush the saved variables.
+5. Output lands in `WTF\Account\<acct>\SavedVariables\NeedSenseProbe.lua` as `NeedSenseProbeDB.log`. Entry kinds: `event`, `api_result`, `register_failed` (an event name this client rejected), `probe_error`, `info`, `post`, `note`. Tables in results are copied three levels deep; deeper ones read `"<depth limit>"` and a table that contains itself reads `"<cycle>"`.
 
 ## #1
 
@@ -149,5 +158,5 @@ Findings from the live Forever client, one section per design section 8 row. Fil
 
 - **Finding:** yes. Forever has retail-style **specialization IDs** in a new range (1484, 1485, 1490 and 1491 were seen), and the Classic talent-tree APIs are gone, so the fallback ("tree with most points") cannot be computed.
 - **Evidence:** `GetInspectSpecialization` results under #4. Every item link carries the viewer's spec ID (`…:48:1484:…`: level 48, spec 1484, a druid).
-- **Decision for Plan 2:** spec = specialization ID. Plan 2 needs a table from Forever spec IDs to class and tree. Probe pass 2: `GetSpecializationInfoByID` over a range of IDs (around 1470 to 1520) and the player's own `GetSpecialization` / `GetSpecializationInfo`.
+- **Decision for Plan 2:** spec = specialization ID. Plan 2 needs a table from Forever spec IDs to class and tree. Probe pass 2: `GetSpecializationInfoByID` over a range of IDs (`/nsprobe specs` scans 1400 to 1600) and the player's own `GetSpecialization` / `GetSpecializationInfo`.
 

@@ -34,17 +34,35 @@ end
 
 local function say(msg) print("|cff33ccffNSProbe|r " .. tostring(msg)) end
 
--- Pack all return values (keeps trailing nils via n); non-primitives become strings.
+-- A copy of `v` that SavedVariables can store: tables are copied up to
+-- MAX_DEPTH levels deep (deeper ones become "<depth limit>"), a table that
+-- contains itself becomes "<cycle>", keys that are not strings or numbers
+-- and values that are functions, userdata or threads become strings.
+local MAX_DEPTH = 3
+local function serialize(v, depth, seen)
+  local tv = type(v)
+  if tv == "number" or tv == "string" or tv == "boolean" or tv == "nil" then return v end
+  if tv ~= "table" then return tostring(v) end
+  if seen[v] then return "<cycle>" end
+  if depth > MAX_DEPTH then return "<depth limit>" end
+  seen[v] = true
+  local out = {}
+  for k, x in pairs(v) do
+    local tk = type(k)
+    if tk ~= "string" and tk ~= "number" then k = tostring(k) end
+    out[k] = serialize(x, depth + 1, seen)
+  end
+  seen[v] = nil
+  return out
+end
+
+-- Pack all return values (keeps trailing nils via n); tables are serialized
+-- (keys and values, depth-limited and cycle-safe), other non-primitives
+-- become strings.
 local function pack(...)
   local out = { n = select("#", ...) }
   for i = 1, out.n do
-    local v = select(i, ...)
-    local tv = type(v)
-    if tv == "number" or tv == "string" or tv == "boolean" or tv == "nil" then
-      out[i] = v
-    else
-      out[i] = tostring(v)
-    end
+    out[i] = serialize((select(i, ...)), 1, {})
   end
   return out
 end
@@ -89,6 +107,8 @@ local EVENTS = {
   "LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNTER", "LOOT_HISTORY_ROLL_CHANGED",
   "LOOT_HISTORY_ROLL_COMPLETE", "LOOT_HISTORY_FULL_UPDATE",
   "CHAT_MSG_LOOT", "CHAT_MSG_SYSTEM", "CHAT_MSG_ADDON",
+  -- pass 2 (notes #6): party chat, so the log shows whether our posts arrived
+  "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER",
   "INSPECT_READY", "GROUP_ROSTER_UPDATE", "PARTY_LOOT_METHOD_CHANGED",
   "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN", "ACTIVE_TALENT_GROUP_CHANGED",
 }
@@ -103,6 +123,9 @@ local API_NAMES = {
   "UnitFullName", "NotifyInspect", "UnitGUID", "UnitStat", "UnitAttackPower",
   "UnitRangedAttackPower", "GetCritChance", "GetRangedCritChance", "GetSpellCritChance",
   "UnitPowerMax",
+  -- pass 2 (notes #8, #12)
+  "C_LootHistory.GetSortedInfoForDrop", "GetSpecialization", "GetSpecializationInfo",
+  "GetSpecializationInfoByID",
 }
 
 local function itemDump(link)
@@ -164,7 +187,22 @@ handlers.START_LOOT_ROLL = function(rollID)
   if db().autoPost then post("autopost on START_LOOT_ROLL") end
 end
 
-handlers.INSPECT_READY = function() inspectDump("target") end
+-- Pass 2 (notes #4): other addons start inspects too, so INSPECT_READY's
+-- GUID must be the target's before the dump says anything about the target.
+handlers.INSPECT_READY = function(guid)
+  local ok, target = tryPath("UnitGUID", "target")
+  if not ok or target == nil or target ~= guid then
+    log("note", { what = "inspect skipped: not the target", guid = tostring(guid), target = tostring(target) })
+    return
+  end
+  inspectDump("target")
+end
+
+-- Pass 2 (notes #8): is the loot history API a cleaner source of choices
+-- and winners than CHAT_MSG_LOOT?
+handlers.LOOT_HISTORY_UPDATE_DROP = function(encounterID, lootHandle)
+  tryPath("C_LootHistory.GetSortedInfoForDrop", encounterID, lootHandle)
+end
 
 local frame = CreateFrame("Frame")
 frame:SetScript("OnEvent", function(_, event, ...)
@@ -228,13 +266,41 @@ function commands.stats()
   tryPath("UnitPowerMax", "player", 0)
 end
 
+-- Pass 2 (notes #4, #12): the player's own spec, then every spec ID in
+-- SPEC_SCAN_FROM..SPEC_SCAN_TO that GetSpecializationInfoByID knows (only
+-- non-nil results are logged).
+local SPEC_SCAN_FROM, SPEC_SCAN_TO = 1400, 1600
+
+function commands.specs()
+  local ok, index = tryPath("GetSpecialization")
+  if ok and index ~= nil then tryPath("GetSpecializationInfo", index) end
+  local fn = resolve("GetSpecializationInfoByID")
+  if type(fn) ~= "function" then
+    log("api_result", { api = "GetSpecializationInfoByID", ok = false, err = "missing" })
+    return
+  end
+  local found = 0
+  for id = SPEC_SCAN_FROM, SPEC_SCAN_TO do
+    local r = pack(pcall(fn, id))
+    if r[1] and r[2] ~= nil then
+      found = found + 1
+      local result = { n = r.n - 1 }
+      for i = 2, r.n do result[i - 1] = r[i] end
+      log("api_result", { api = "GetSpecializationInfoByID", id = id, ok = true, result = result })
+    elseif not r[1] then
+      log("api_result", { api = "GetSpecializationInfoByID", id = id, ok = false, err = tostring(r[2]) })
+    end
+  end
+  log("info", { what = "spec scan", from = SPEC_SCAN_FROM, to = SPEC_SCAN_TO, found = found })
+end
+
 function commands.clear() db().log = {} end
 
 SlashCmdList["NEEDSENSEPROBE"] = function(msg)
   local cmd, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
   local fn = commands[cmd]
   if not fn then
-    say("commands: api inspect item <link> post autopost on|off guid stats clear")
+    say("commands: api inspect item <link> post autopost on|off guid stats specs clear")
     return
   end
   local ok, err = pcall(fn, rest)
