@@ -1,0 +1,163 @@
+local _, ns = ...
+
+-- Chat line formatting. Pure Lua: reads only ns (Defaults read at call time).
+local Format = {}
+ns.Format = Format
+
+local PREFIX = "[NeedSense]"
+
+local function round(g)
+  return math.floor((g or 0) + 0.5)
+end
+
+local function who(e, data)
+  local class = data.Classes[e.player.class]
+  local cname = class and class.name or tostring(e.player.class)
+  if e.buildStat then
+    local stat = data.Stats[e.buildStat]
+    local sname = stat and stat.name or e.buildStat
+    return e.player.name .. " (" .. cname .. ", " .. sname:lower() .. " build)"
+  end
+  local spec = data.Specs[e.specId]
+  local short = spec and spec.short or tostring(e.specId)
+  return e.player.name .. " (" .. cname .. "-" .. short .. ")"
+end
+
+local function gainText(e)
+  if e.emptySlot then return "fills an empty slot" end
+  return "+" .. round(e.gainPct) .. "%"
+end
+
+local function entryText(e, data)
+  return who(e, data) .. " " .. gainText(e)
+end
+
+local function uncheckedSuffix(unchecked, collapsed)
+  if not unchecked or #unchecked == 0 then return "" end
+  if collapsed then
+    return " (couldn't check: " .. #unchecked .. " players)"
+  end
+  return " (couldn't check: " .. table.concat(unchecked, ", ") .. ")"
+end
+
+-- Build the lines for one set of choices.
+-- o = { link, nClose, nSplit, collapsed }
+local function build(v, data, o)
+  local lines = {}
+  local link = o.link
+  if v.outcome == "none" then
+    lines[1] = PREFIX .. " " .. link .. ": no clear upgrade for anyone \226\128\148 greed away"
+  elseif v.outcome == "clear" then
+    local e = v.bySpec[1]
+    if not e then return nil end
+    local tail
+    if e.emptySlot then
+      tail = who(e, data) .. " fills an empty slot"
+    else
+      tail = who(e, data) .. " +" .. round(e.gainPct) .. "%"
+      if e.replacedName then tail = tail .. " over " .. e.replacedName end
+    end
+    lines[1] = PREFIX .. " " .. link .. " \226\134\146 " .. tail
+  elseif v.outcome == "close" then
+    for i = 1, math.min(o.nClose, #v.bySpec) do
+      local t = entryText(v.bySpec[i], data)
+      if i == 1 then
+        lines[1] = PREFIX .. " " .. link .. " \226\128\148 close call: 1. " .. t
+      else
+        lines[i] = PREFIX .. " " .. i .. ". " .. t
+      end
+    end
+    if #lines == 0 then return nil end
+  elseif v.outcome == "split" then
+    local parts = {}
+    for i = 1, math.min(o.nSplit, #v.bySpec) do
+      parts[i] = entryText(v.bySpec[i], data)
+    end
+    lines[1] = PREFIX .. " " .. link .. " \226\128\148 by spec: " .. table.concat(parts, " | ")
+    if v.byBuild and v.byBuild[1] then
+      lines[2] = PREFIX .. " by build: " .. entryText(v.byBuild[1], data)
+    end
+  else
+    return nil
+  end
+  local last = #lines
+  lines[last] = lines[last] .. uncheckedSuffix(v.unchecked, o.collapsed)
+  if v.unscored then lines[last] = lines[last] .. " (has an effect not scored)" end
+  return lines
+end
+
+local function fits(lines, maxBytes)
+  for _, l in ipairs(lines) do
+    if #l > maxBytes then return false end
+  end
+  return true
+end
+
+function Format.Verdict(v, data)
+  local D = ns.Defaults
+  if v.outcome == "none" and not D.announceNone then return {} end
+  local maxBytes = D.maxLineBytes
+  local o = {
+    link = v.item.link or ("[" .. v.item.name .. "]"),
+    nClose = math.min(3, D.maxLines), nSplit = 2, collapsed = false,
+  }
+  local lines = build(v, data, o)
+  if not lines then return {} end
+  if fits(lines, maxBytes) then return lines end
+
+  -- 1. drop trailing entries
+  while o.nClose > 1 or o.nSplit > 1 do
+    if v.outcome == "close" and o.nClose > 1 then
+      o.nClose = o.nClose - 1
+    elseif v.outcome == "split" and o.nSplit > 1 then
+      o.nSplit = o.nSplit - 1
+    else
+      break
+    end
+    lines = build(v, data, o)
+    if fits(lines, maxBytes) then return lines end
+  end
+  -- 2. collapse the unchecked list
+  o.collapsed = true
+  lines = build(v, data, o)
+  if fits(lines, maxBytes) then return lines end
+  -- 3. fall back to a bare item name (never cut inside a link)
+  o.link = "[" .. v.item.name .. "]"
+  return build(v, data, o)
+end
+
+function Format.LootSpecSet(name, specId, data)
+  return PREFIX .. " " .. name .. " is rolling for " .. data.Specs[specId].name .. " this run."
+end
+
+function Format.Intro()
+  return PREFIX .. " Loot advice on. Rolling for a different spec than you're playing? Type !ns <spec> (e.g. !ns enh)"
+end
+
+local SOURCES = { talents = "talents", user = "you", declared = "their own !ns" }
+
+function Format.Warning(record, now, dateFn)
+  local window = ns.Defaults.fadeDays * 86400
+  local latest, k = nil, 0
+  for _, off in ipairs(record.offenses or {}) do
+    if now - off.time < window then
+      k = k + 1
+      if not latest or off.time > latest.time then latest = off end
+    end
+  end
+  if not latest then return nil end
+  k = k - 1
+  local middle
+  if latest.type == "TWO_SPECS" then
+    middle = "Needed for two specs in one run"
+  elseif latest.best and latest.best.emptySlot then
+    middle = "Needed " .. latest.itemName .. " over someone's empty slot"
+  else
+    middle = "Needed " .. latest.itemName .. " over a +" .. round(latest.best and latest.best.gainPct) .. "% upgrade"
+  end
+  local source = SOURCES[latest.specSource] or tostring(latest.specSource)
+  local s = PREFIX .. " " .. record.lastName .. "'s past rolls: " .. middle
+    .. " (" .. dateFn(latest.time) .. ", spec from " .. source .. ")"
+  if k > 0 then s = s .. " and " .. k .. " other(s)" end
+  return s .. "."
+end

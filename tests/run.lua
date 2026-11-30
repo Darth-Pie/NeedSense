@@ -20,6 +20,7 @@ local CORE_FILES = {
   "Core/LootSpec.lua",
   "Core/Build.lua",
   "Core/Rank.lua",
+  "Core/Format.lua",
 }
 
 local PROBE_MODE = arg and arg[1] == "probe"

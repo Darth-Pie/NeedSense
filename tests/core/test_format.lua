@@ -1,0 +1,154 @@
+local lu = require("luaunit")
+local F = require("fixtures")
+local ns = NS
+
+TestFormat = {}
+
+local function ent(name, class, spec, gain, extra)
+  local e = { player = { name = name, class = class }, specId = spec, gainPct = gain,
+    emptySlot = false, tier = 1 }
+  for k, v in pairs(extra or {}) do e[k] = v end
+  return e
+end
+
+local function verdict(over)
+  local v = { item = F.item({ name = "Gutgore Ripper", link = "[Gutgore Ripper]" }),
+    bySpec = {}, byBuild = {}, outcome = "clear", margin = 5, unchecked = {}, unscored = false }
+  for k, x in pairs(over or {}) do v[k] = x end
+  return v
+end
+
+local A = function() return ent("Kaelith", "ROGUE", "ROGUE_COMBAT", 21.6, { replacedName = "Thrash Blade" }) end
+local B = function() return ent("Grok", "SHAMAN", "SHAMAN_ENHANCEMENT", 19.4) end
+local C = function() return ent("Mira", "MAGE", "MAGE_FROST", 18.5) end
+
+function TestFormat:setUp() self.announceNone = ns.Defaults.announceNone end
+function TestFormat:tearDown() ns.Defaults.announceNone = self.announceNone end
+
+local function checkLines(lines)
+  lu.assertTrue(#lines >= 1 and #lines <= 3)
+  for _, l in ipairs(lines) do
+    lu.assertTrue(#l <= 255, "too long: " .. #l)
+    lu.assertEquals(l:sub(1, 11), "[NeedSense]")
+  end
+end
+
+function TestFormat:test_clear_line_exact()
+  local v = verdict({ bySpec = { A() } })
+  lu.assertEquals(ns.Format.Verdict(v, F.data), {
+    "[NeedSense] [Gutgore Ripper] → Kaelith (Rogue-Combat) +22% over Thrash Blade" })
+end
+
+function TestFormat:test_clear_empty_slot()
+  local e = A(); e.emptySlot = true
+  lu.assertEquals(ns.Format.Verdict(verdict({ bySpec = { e } }), F.data), {
+    "[NeedSense] [Gutgore Ripper] → Kaelith (Rogue-Combat) fills an empty slot" })
+end
+
+function TestFormat:test_close_three_lines_with_unchecked_suffix()
+  local v = verdict({ outcome = "close", bySpec = { A(), B(), C() }, unchecked = { "Zed", "Yan" } })
+  lu.assertEquals(ns.Format.Verdict(v, F.data), {
+    "[NeedSense] [Gutgore Ripper] — close call: 1. Kaelith (Rogue-Combat) +22%",
+    "[NeedSense] 2. Grok (Shaman-Enh) +19%",
+    "[NeedSense] 3. Mira (Mage-Frost) +19% (couldn't check: Zed, Yan)",
+  })
+end
+
+function TestFormat:test_unscored_suffix_after_unchecked()
+  local v = verdict({ bySpec = { A() }, unchecked = { "Zed" }, unscored = true })
+  lu.assertEquals(ns.Format.Verdict(v, F.data)[1],
+    "[NeedSense] [Gutgore Ripper] → Kaelith (Rogue-Combat) +22% over Thrash Blade (couldn't check: Zed) (has an effect not scored)")
+end
+
+function TestFormat:test_split_two_lines()
+  local bb = ent("Mira", "MAGE", "MAGE_FROST", 14.5, { buildStat = "SPELL_DAMAGE" })
+  local v = verdict({ outcome = "split", bySpec = { A(), B(), C() }, byBuild = { bb } })
+  lu.assertEquals(ns.Format.Verdict(v, F.data), {
+    "[NeedSense] [Gutgore Ripper] — by spec: Kaelith (Rogue-Combat) +22% | Grok (Shaman-Enh) +19%",
+    "[NeedSense] by build: Mira (Mage, spell damage build) +15%",
+  })
+end
+
+function TestFormat:test_none_respects_setting()
+  local v = verdict({ outcome = "none" })
+  lu.assertEquals(ns.Format.Verdict(v, F.data), {
+    "[NeedSense] [Gutgore Ripper]: no clear upgrade for anyone — greed away" })
+  ns.Defaults.announceNone = false
+  lu.assertEquals(ns.Format.Verdict(v, F.data), {})
+end
+
+local function names10()
+  local t = {}
+  for i = 1, 10 do t[i] = "Playernamewithlongtail" .. i end
+  return t
+end
+
+function TestFormat:test_overlong_300_byte_link_falls_back_to_name()
+  local link = "|cffa335ee|Hitem:1234:::::::|h[" .. string.rep("X", 270) .. "]|h|r"
+  lu.assertTrue(#link >= 300)
+  local v = verdict({ outcome = "close", bySpec = { A(), B(), C() }, unchecked = names10() })
+  v.item.link = link
+  local lines = ns.Format.Verdict(v, F.data)
+  checkLines(lines)
+  local all = table.concat(lines, "\n")
+  lu.assertTrue(all:find(link, 1, true) ~= nil or all:find("[Gutgore Ripper]", 1, true) ~= nil)
+  lu.assertNil(all:find(link:sub(1, 40), 1, true) and not all:find(link, 1, true) and 1)
+  lu.assertStrContains(all, "[Gutgore Ripper]")
+  lu.assertStrContains(all, "(couldn't check: 10 players)")
+end
+
+function TestFormat:test_overlong_180_byte_link_kept()
+  local link = "|cffa335ee|Hitem:1234:::::::|h[" .. string.rep("X", 124) .. "]|h|r"
+  local v = verdict({ outcome = "close", bySpec = { A(), B(), C() }, unchecked = names10() })
+  v.item.link = link
+  local lines = ns.Format.Verdict(v, F.data)
+  checkLines(lines)
+  lu.assertStrContains(lines[1], link)
+  lu.assertStrContains(table.concat(lines, "\n"), "(couldn't check: 10 players)")
+end
+
+function TestFormat:test_overlong_split_drops_second_spec_entry()
+  local link = "[" .. string.rep("X", 185) .. "]"
+  local bb = ent("Mira", "MAGE", "MAGE_FROST", 14.5)
+  local v = verdict({ outcome = "split", bySpec = { A(), B() }, byBuild = { bb } })
+  v.item.link = link
+  local lines = ns.Format.Verdict(v, F.data)
+  checkLines(lines)
+  lu.assertEquals(lines[1], "[NeedSense] " .. link .. " — by spec: Kaelith (Rogue-Combat) +22%")
+end
+
+function TestFormat:test_intro_and_lootspec_exact()
+  lu.assertEquals(ns.Format.Intro(),
+    "[NeedSense] Loot advice on. Rolling for a different spec than you're playing? Type !ns <spec> (e.g. !ns enh)")
+  lu.assertEquals(ns.Format.LootSpecSet("Grok", "SHAMAN_ENHANCEMENT", F.data),
+    "[NeedSense] Grok is rolling for Enhancement this run.")
+end
+
+local DAY = 86400
+local function dateFn(t) return t == 1000 * DAY and "Nov 12" or "other" end
+
+function TestFormat:test_warning_exact()
+  local now = 1010 * DAY
+  local rec = { guid = "g", lastName = "Grok", offenses = {
+    { type = "BIGGER_UPGRADE", itemName = "Gutgore Ripper", time = 1000 * DAY, won = true,
+      best = { name = "Kaelith", class = "ROGUE", specId = "ROGUE_COMBAT", gainPct = 21.6, emptySlot = false },
+      specSource = "talents" },
+    { type = "TWO_SPECS", itemName = "X", time = 990 * DAY, specSource = "user" },
+    { type = "TWO_SPECS", itemName = "Old", time = 1 * DAY, specSource = "user" },
+  } }
+  lu.assertEquals(ns.Format.Warning(rec, now, dateFn),
+    "[NeedSense] Grok's past rolls: Needed Gutgore Ripper over a +22% upgrade (Nov 12, spec from talents) and 1 other(s).")
+end
+
+function TestFormat:test_warning_variants()
+  local now = 1010 * DAY
+  local rec = { guid = "g", lastName = "Grok", offenses = {
+    { type = "TWO_SPECS", itemName = "X", time = 1000 * DAY, specSource = "declared" } } }
+  lu.assertEquals(ns.Format.Warning(rec, now, dateFn),
+    "[NeedSense] Grok's past rolls: Needed for two specs in one run (Nov 12, spec from their own !ns).")
+  rec.offenses[1] = { type = "BIGGER_UPGRADE", itemName = "Z", time = 1000 * DAY, specSource = "user",
+    best = { emptySlot = true } }
+  lu.assertEquals(ns.Format.Warning(rec, now, dateFn),
+    "[NeedSense] Grok's past rolls: Needed Z over someone's empty slot (Nov 12, spec from you).")
+  lu.assertNil(ns.Format.Warning(rec, 2000 * DAY, dateFn))
+end
