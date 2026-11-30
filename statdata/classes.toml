@@ -54,6 +54,9 @@ conversions_source = "https://www.warcrafttavern.com/forever/guides/stats/; mage
 unverified = true
 
 [classes.HUNTER.conversions]
+# R41: vanilla-style "+Attack Power" items raise ranged attack power too, so AP feeds RAP 1:1.
+# Game math carried over from Classic; unverified for Forever.
+AP = { RAP = 1 }
 AGI = { AP = 1, RAP = 2, CRIT = 0.018868, ARMOR_BONUS = 2 }
 
 # Forever: rogue page lists Dual Wield level 10 and Parry level 12 (matches vanilla Classic as I know it). https://warcraft.wiki.gg/wiki/Rogue_abilities_(Forever)

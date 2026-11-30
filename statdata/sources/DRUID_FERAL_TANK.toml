@@ -3,20 +3,20 @@ name = "Warcraft Tavern"
 url = "https://www.warcrafttavern.com/forever/guides/feral-druid/"
 read_on = "2026-11-30"
 kind = "rank"
-order = [["DEFENSE", "DODGE", "ARMOR", "STA"]]
+order = [["DEFENSE", "DODGE", "ARMOR", "ARMOR_BONUS", "STA"]]
 caps = { DEFENSE = 440 }
 standin = false
-note = "R24: the 'Stat Priority - Bear Tank' section claims no order, so transcribed as ONE tie tier. Single combined Feral page with separate Cat DPS and Bear Tank sections; this is the Bear Tank part. Subsections listed (not ranked): Defense, Dodge, Armor, Stamina. Defense: 'For raid bosses, the Defense cap is 440.' (skill points)."
+note = "R24: the 'Stat Priority - Bear Tank' section claims no order, so transcribed as ONE tie tier. Single combined Feral page with separate Cat DPS and Bear Tank sections; this is the Bear Tank part. Subsections listed (not ranked): Defense, Dodge, Armor, Stamina. Defense: 'For raid bosses, the Defense cap is 440.' (skill points). R35: Armor->tie of ARMOR and ARMOR_BONUS."
 
 [[source]]
 name = "Method"
 url = "https://www.method.gg/wow-forever/class-guides/feral-tank-druid/bis-gear-and-stats"
 read_on = "2026-11-30"
 kind = "rank"
-order = [["WEAPON_DPS", "HIT", "CRIT", "HASTE", "STA", "ARMOR", "STR", "AGI", "DEFENSE"]]
+order = [["WEAPON_DPS", "HIT", "CRIT", "HASTE", "STA", "ARMOR", "ARMOR_BONUS", "STR", "AGI", "DEFENSE"]]
 caps = { HIT = 8, DEFENSE = 440 }
 standin = false
-note = "R24: no '>' ranking is stated; the page has an EP stat-weight table in mixed units (per +1% / per point), which I did not sort, so ONE tie tier. Text: 'Offensively, we'll favor Weapon DPS, Expertise, and Hit.' 'Stamina and Armor are the strongest defensive gains.' Caps: 'hard cap on Hit at 8%'; 'soft cap on Expertise at 6.5%' (hard cap 14% for parry, not recorded); 'soft cap at 440 Defense Skill'. EP table (per +1%): Expertise 14.91, Hit 7.66, Crit 4.58, Haste 2.83; Weapon DPS 2.68, Feral skill 2.18 (no key, omitted), Stamina 1.02, Strength 0.42, Agility 0.34. ARMOR from 'Armor'; DEFENSE from the cap text. Owner (2026-11-30): WoW Forever has no Expertise stat, so EXPERTISE is left out of order and caps."
+note = "R24: no '>' ranking is stated; the page has an EP stat-weight table in mixed units (per +1% / per point), which I did not sort, so ONE tie tier. Text: 'Offensively, we'll favor Weapon DPS, Expertise, and Hit.' 'Stamina and Armor are the strongest defensive gains.' Caps: 'hard cap on Hit at 8%'; 'soft cap on Expertise at 6.5%' (hard cap 14% for parry, not recorded); 'soft cap at 440 Defense Skill'. EP table (per +1%): Expertise 14.91, Hit 7.66, Crit 4.58, Haste 2.83; Weapon DPS 2.68, Feral skill 2.18 (no key, omitted), Stamina 1.02, Strength 0.42, Agility 0.34. ARMOR from 'Armor'; DEFENSE from the cap text. Owner (2026-11-30): WoW Forever has no Expertise stat, so EXPERTISE is left out of order and caps. R35: Armor->tie of ARMOR and ARMOR_BONUS."
 
 [[source]]
 name = "RankedBoost"
