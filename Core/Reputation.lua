@@ -150,6 +150,12 @@ local function scanSpecs(player, item, data, isRoller)
       else
         if rd.bySpec then comparable = comparable + 1 end
         if ns.Fit.IsReal(g, r.fit) then return true end
+        -- R49 (fail-safe): nothing of value in the roller's slot under some
+        -- reading, and the item carries a stat his class values.
+        if isRoller and r.anyNothingOfValue
+            and ns.Fit.ClassValuesAny(item.stats, player.class, data, r.profile.weights) then
+          return true
+        end
         if ranged then
           if r.anyReal then return true end
         elseif not agreementOk(data, id) and (g.emptySlot or g.gainPct > D.tolerance) then

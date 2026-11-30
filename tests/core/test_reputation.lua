@@ -1423,9 +1423,13 @@ function TestReputation:test_greed_poor_fit_roller_records_raw_gain()
   lu.assertNotNil(o)
   near(o.rollerGain, 50)
   -- R33 table: an empty ring slot with a poor fit counts 0 too; there is no
-  -- raw percentage to show
+  -- raw percentage to show. (R49: the band's INT sliver, which the mage
+  -- class values, now protects an empty-slot roller; a ring with nothing a
+  -- mage values is still recorded.)
   local bare = F.player({ guid = "m", name = "Mage", equipped = { FINGER2 = F.item({ slot = "FINGER", stats = { INT = 40 } }) } })
-  o = greed(bare, { bare }, band())
+  lu.assertNil((greed(bare, { bare }, band())))
+  local stamina = F.item({ slot = "FINGER", stats = { STA = 12, ARMOR_BONUS = 60 }, name = "Band", link = "[Band]" })
+  o = greed(bare, { bare }, stamina)
   lu.assertNotNil(o)
   lu.assertNil(o.rollerGain)
   -- the evidence is the best raw gain over the specs that have one: Enh +2,
@@ -2371,4 +2375,90 @@ function TestReputation:test_c2_offhand_dagger_never_lists_a_mage()
   lu.assertNil(R().EvaluateBiggerUpgrade(rog, true, v, F.data, CTX))
   lu.assertNil(R().NewRun():RecordNeed(rog, dirk, v, F.data, CTX))
   lu.assertEquals(#v.bySpec + #v.byBuild + #v.unchecked, 0)
+end
+
+-- I2 / R49 (fail-safe; the owner may override): a roller whose replaced
+-- slot holds nothing of value (literally empty, or a worn item worth 0 under
+-- the reading) is not told "no upgrade for anyone" when the item carries any
+-- stat his class values (R38 class rule: weight > 0 for some spec of the
+-- class, in its consensus or any source; stamina only where scored >=
+-- buildLowScore, R39). The fixture warrior class values STA (Protection)
+-- but no INT or spell damage.
+local function fireNeck(extra)
+  local stats = { STA = 10, INT = 8, SPELL_DAMAGE = 9 }
+  for k, v in pairs(extra or {}) do stats[k] = v end
+  return F.item({ slot = "NECK", stats = stats, name = "Choker", link = "[Choker]" })
+end
+
+local function furyWithNeck(neck)
+  return F.player({ guid = "w", name = "Thrak", class = "WARRIOR", lootSpec = "WARRIOR_FURY",
+    talentSpec = "WARRIOR_FURY", equipped = {
+      HEAD = F.item({ slot = "HEAD", armorType = "PLATE", stats = { STR = 18, STA = 14 } }), NECK = neck } })
+end
+
+local function neckRogue()
+  return F.player({ guid = "r", name = "Shiv", class = "ROGUE", lootSpec = "ROGUE_COMBAT",
+    talentSpec = "ROGUE_COMBAT", equipped = { NECK = F.item({ slot = "NECK", stats = { AGI = 10, STA = 6 } }) } })
+end
+
+function TestReputation:test_i2_empty_slot_roller_gaining_a_class_stat_is_not_accused()
+  -- No neck at all: the choker fills an empty slot, class fit 10/27 (poor).
+  local war = furyWithNeck(nil)
+  near(NS.Fit.ClassFit(fireNeck().stats, "WARRIOR", F.data), 10 / 27)
+  local o, v = greed(war, { war, neckRogue() }, fireNeck())
+  lu.assertEquals(#v.bySpec + #v.byBuild + #v.unchecked, 0)
+  lu.assertNil(o)
+  -- control: nothing on the choker matters to any warrior spec -> recorded
+  local plain = F.item({ slot = "NECK", stats = { INT = 8, SPELL_DAMAGE = 9 }, name = "Choker", link = "[Choker]" })
+  o = greed(war, { war, neckRogue() }, plain)
+  lu.assertNotNil(o)
+  lu.assertNil(o.rollerGain)
+end
+
+function TestReputation:test_i2_worthless_current_roller_gaining_a_class_stat_is_not_accused()
+  -- A spirit neck is worth 0 to every warrior spec. Fury values nothing on
+  -- the choker either (0 -> 0: gain 0, not an empty slot), yet the slot holds
+  -- nothing of value and the choker carries stamina.
+  local war = furyWithNeck(F.item({ slot = "NECK", stats = { SPI = 10 } }))
+  local g = NS.Rank.GainRange(war, fireNeck(), "WARRIOR_FURY", nil, F.data, true).consensus
+  lu.assertEquals(g.gainPct, 0)
+  lu.assertFalse(g.emptySlot)
+  lu.assertNil((greed(war, { war, neckRogue() }, fireNeck())))
+  -- with a strength sliver Fury reads it as zeroCurrent (an empty slot with
+  -- a poor class fit, 11/28)
+  local sliver = fireNeck({ STR = 1 })
+  lu.assertTrue(NS.Rank.GainRange(war, sliver, "WARRIOR_FURY", nil, F.data, true).consensus.zeroCurrent)
+  lu.assertNil((greed(war, { war, neckRogue() }, sliver)))
+  -- control: a worn neck worth something to Fury (STR 5) -> -100% -> recorded
+  local worn = furyWithNeck(F.item({ slot = "NECK", stats = { STR = 5 } }))
+  lu.assertNotNil((greed(worn, { worn, neckRogue() }, fireNeck())))
+end
+
+function TestReputation:test_i2_one_guide_reading_the_slot_worthless_blocks()
+  -- Fury guides: the consensus, and one that weighs no AGI. The worn AGI 5
+  -- neck is worth 3 by consensus (-100% for the choker) but nothing under
+  -- that guide: any guide's reading counts (fail-safe, as R29/R30).
+  local noAgi = F.clone(F.data.Specs.WARRIOR_FURY.scores); noAgi.AGI = nil
+  local d = F.setSources(F.clone(F.data), "WARRIOR_FURY", { F.data.Specs.WARRIOR_FURY.scores, noAgi })
+  local war = furyWithNeck(F.item({ slot = "NECK", stats = { AGI = 5 } }))
+  lu.assertNil((greed(war, { war, neckRogue() }, fireNeck(), d)))
+  -- control: both guides weigh AGI -> recorded
+  local both = F.setSources(F.clone(F.data), "WARRIOR_FURY", { F.data.Specs.WARRIOR_FURY.scores, F.data.Specs.WARRIOR_FURY.scores })
+  lu.assertNotNil((greed(war, { war, neckRogue() }, fireNeck(), both)))
+end
+
+function TestReputation:test_i2_owner_mage_ring_still_recorded()
+  -- The owner's mage example under rule 3: a weak (not empty) worn ring, a
+  -- stamina / bonus-armor ring nobody else wants -> recorded. Even with an
+  -- empty ring slot it is recorded: no mage guide weighs either stat.
+  local bare = F.item({ slot = "FINGER", stats = { STA = 12, ARMOR_BONUS = 71.4 }, name = "Bare", link = "[Bare]" })
+  local weak = F.player({ guid = "k", name = "Kaelith", talentSpec = "MAGE_FROST", equipped = {
+    FINGER1 = F.item({ slot = "FINGER", stats = { INT = 1, SPELL_DAMAGE = 1 } }),
+    FINGER2 = F.item({ slot = "FINGER", stats = { INT = 8, SPELL_DAMAGE = 7 } }) } })
+  local o = greed(weak, { weak }, bare)
+  lu.assertNotNil(o)
+  near(o.rollerGain, -100)
+  local empty = F.player({ guid = "k", name = "Kaelith", talentSpec = "MAGE_FROST", equipped = {
+    FINGER2 = F.item({ slot = "FINGER", stats = { INT = 8, SPELL_DAMAGE = 7 } }) } })
+  lu.assertNotNil((greed(empty, { empty }, bare)))
 end

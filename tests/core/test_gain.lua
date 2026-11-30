@@ -165,6 +165,11 @@ function TestGain:test_zero_value_both_is_zero_gain()
   lu.assertEquals(r.emptySlot, false)
   lu.assertEquals(r.gainPct, 0)
   lu.assertNil(r.zeroCurrent)
+  -- R49: the worn item is worth nothing here
+  lu.assertEquals(r.worthlessCurrent, true)
+  -- a worn item worth something is not
+  local q = F.player({ equipped = { CHEST = it("CHEST", 50) } })
+  lu.assertNil(compute(q, it("CHEST", 50)).worthlessCurrent)
 end
 
 function TestGain:test_literally_empty_slot_not_zerocurrent()

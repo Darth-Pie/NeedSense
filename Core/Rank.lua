@@ -56,6 +56,12 @@ end
 -- (spec fit of the profile; with `classFit`, R38 class fit taking the
 -- profile's own weights too), the fit-adjusted value (ns.Fit.Adjusted) and
 -- whether it is a real upgrade (ns.Fit.IsReal).
+-- R49: the replaced slot holds nothing of value under a gain result:
+-- literally empty, or a worn item worth 0 (zeroCurrent is an empty slot too).
+local function nothingOfValue(g)
+  return not g.incomparable and (g.emptySlot == true or g.worthlessCurrent == true)
+end
+
 local function readingUnder(player, item, profile, spec, data, classFit)
   local g = ns.Gain.Compute(player, item, profile, data)
   local fit
@@ -84,30 +90,34 @@ end
 --   ns.Fit.IsReal (the consensus's test when no source is comparable).
 -- * R38: `classFit` true takes class fit instead of spec fit everywhere: the
 --   rules pass it where a poor fit would help accuse. Rank uses spec fit.
+-- * R49: anyNothingOfValue: under the consensus or some comparable source
+--   the replaced slot holds nothing of value (empty, or worth 0).
 -- Returns { consensus = gainResult (raw), fit = consensus fit, value =
 -- fit-adjusted consensus, low = n|nil, high = n|nil, anyReal, allReal,
--- profile = p }.
+-- anyNothingOfValue, profile = p }.
 function Rank.GainRange(player, item, specId, build, data, classFit)
   local spec = data.Specs[specId]
   local profile = ns.Build.Profile(specId, build, data)
   local g, fit, value, real = readingUnder(player, item, profile, spec, data, classFit)
   local low, high
   local anyReal, allReal = false, true
+  local anyNothing = nothingOfValue(g)
   for _, source in ipairs(spec.sourceWeights or {}) do
     local p = ns.Build.ProfileFrom(source.weights, spec.caps, perBudget(source.weights, data), build, data)
-    local _, _, v, sourceReal = readingUnder(player, item, p, spec, data, classFit)
+    local sg, _, v, sourceReal = readingUnder(player, item, p, spec, data, classFit)
     if v ~= nil then
       if low == nil or v < low then low = v end
       if high == nil or v > high then high = v end
       anyReal = anyReal or sourceReal
       allReal = allReal and sourceReal
+      anyNothing = anyNothing or nothingOfValue(sg)
     end
   end
   if low == nil then
     low, high, anyReal, allReal = value, value, real, real
   end
   return { consensus = g, fit = fit, value = value, low = low, high = high,
-    anyReal = anyReal, allReal = allReal, profile = profile }
+    anyReal = anyReal, allReal = allReal, anyNothingOfValue = anyNothing, profile = profile }
 end
 
 local function entryFor(player, item, specId, build, tier, data)

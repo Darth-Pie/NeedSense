@@ -113,7 +113,10 @@ function Gain.Compute(player, item, profile, data)
     if newValue > 0 then
       return { gainPct = nil, emptySlot = true, replacedName = nil, zeroCurrent = true }
     end
-    return { gainPct = 0, emptySlot = false, replacedName = table.concat(chosen.names, " + ") }
+    -- R49: worthlessCurrent marks a worn item worth 0 here (the slot holds
+    -- nothing of value, though the new item adds nothing under this profile).
+    return { gainPct = 0, emptySlot = false, replacedName = table.concat(chosen.names, " + "),
+      worthlessCurrent = true }
   end
   return {
     gainPct = (newValue - chosen.value) / chosen.value * 100,

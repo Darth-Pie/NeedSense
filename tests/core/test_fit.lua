@@ -246,3 +246,32 @@ function TestFit:test_class_fit_takes_the_reading_profile()
   near(classFit({ STA = 12, ARMOR_BONUS = 100 }, "MAGE", nil, { STA = 0.2 }), 0)
   near(classFit({ STA = 12, ARMOR_BONUS = 100 }, "MAGE", nil, { STA = 0.3 }), 12 / 22)
 end
+
+-- ===== R49: does the item carry anything the class values? =====
+
+function TestFit:test_class_values_any()
+  local any = function(stats, class, weights) return NS.Fit.ClassValuesAny(stats, class, F.data, weights) end
+  -- stamina: Protection scores it 1.0 (warrior); no mage spec scores it, and
+  -- Affliction's 0.2 is below buildLowScore (warlock)
+  lu.assertTrue(any({ STA = 10 }, "WARRIOR"))
+  lu.assertFalse(any({ STA = 10 }, "MAGE"))
+  lu.assertFalse(any({ STA = 10 }, "WARLOCK"))
+  -- any weight above 0 for another stat
+  lu.assertTrue(any({ STA = 10, INT = 1 }, "MAGE"))
+  lu.assertFalse(any({ INT = 8, SPELL_DAMAGE = 9 }, "WARRIOR"))
+  -- base armor and weapon DPS count where weighed (an empty slot gains them)
+  lu.assertTrue(any({ ARMOR = 300 }, "WARRIOR"))
+  lu.assertFalse(any({ ARMOR = 300 }, "MAGE"))
+  lu.assertTrue(any({ WEAPON_DPS = 40 }, "ROGUE"))
+  -- a zero or negative amount adds nothing; no stats, nothing
+  lu.assertFalse(any({ INT = 0, STA = -5 }, "MAGE"))
+  lu.assertFalse(any({}, "MAGE"))
+  lu.assertFalse(any(nil, "MAGE"))
+  -- one guide's weight is enough
+  local d = F.setSources(F.clone(F.data), "MAGE_FROST", { F.data.Specs.MAGE_FROST.scores, { AGI = 0.1 } })
+  lu.assertTrue(NS.Fit.ClassValuesAny({ AGI = 5 }, "MAGE", d))
+  lu.assertFalse(any({ AGI = 5 }, "MAGE"))
+  -- the reading's own profile (a build boost) counts
+  lu.assertTrue(any({ SPI = 5 }, "MAGE", { SPI = 0.5 }))
+  lu.assertFalse(any({ SPI = 5 }, "MAGE"))
+end

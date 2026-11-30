@@ -48,12 +48,11 @@ function Fit.StatFit(stats, profile, data)
   return share(stats, data, function(stat, def) return scoreValued(weights[stat], def) end)
 end
 
--- R38 class fit, for the checks where a POOR fit would help accuse: a stat
--- is valued when ANY spec of `class` weighs it above 0 in its consensus or
--- any source, or `weights` (the reading's own profile, e.g. a build boost)
--- does. Stamina still needs a score >= buildLowScore in one of them (R39).
--- Same exclusions as StatFit.
-function Fit.ClassFit(stats, class, data, weights)
+-- R38's class rule: a stat is valued when ANY spec of `class` weighs it
+-- above 0 in its consensus or any source, or `weights` (the reading's own
+-- profile, e.g. a build boost) does. Stamina still needs a score >=
+-- buildLowScore in one of them (R39). Returns isValued(stat, def).
+local function classValuer(class, data, weights)
   local tables = {}
   for _, spec in pairs((data and data.Specs) or {}) do
     if spec.class == class then
@@ -62,16 +61,34 @@ function Fit.ClassFit(stats, class, data, weights)
     end
   end
   if weights then tables[#tables + 1] = weights end
-  return share(stats, data, function(stat, def)
+  return function(stat, def)
     for _, w in ipairs(tables) do
       if stat == "STA" then
-        if scoreValued(w[stat], def) then return true end
+        if def and def.budget and scoreValued(w[stat], def) then return true end
       elseif (w[stat] or 0) > 0 then
         return true
       end
     end
     return false
-  end)
+  end
+end
+
+-- R38 class fit, for the checks where a POOR fit would help accuse: the
+-- class rule above, with the same exclusions as StatFit.
+function Fit.ClassFit(stats, class, data, weights)
+  return share(stats, data, classValuer(class, data, weights))
+end
+
+-- R49: true when the item carries a positive amount of any stat `class`
+-- values by the class rule (stamina included where scored, base armor and
+-- weapon DPS included: an empty slot gains them too).
+function Fit.ClassValuesAny(stats, class, data, weights)
+  local defs = (data and data.Stats) or {}
+  local isValued = classValuer(class, data, weights)
+  for stat, amount in pairs(stats or {}) do
+    if amount > 0 and isValued(stat, defs[stat]) then return true end
+  end
+  return false
 end
 
 -- No fit (nothing to judge) passes; tolerance favours the item.
