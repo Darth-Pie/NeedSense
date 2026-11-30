@@ -1,18 +1,26 @@
 # Forever client notes (Phase 0)
 
-Findings from the live Forever client, one section per design section 8 row. Every field below is pending the owner's in-game session; Plan 2 must not start until these are filled in.
+Findings from the live Forever client, one section per design section 8 row. Filled from the owner's first probe session (2026-11-30): about an hour in game, a level-48 druid, one Maraudon pug run with four group rolls (two green BoE, two blue BoP; one Need by another player). The raw SavedVariables file stays on the owner's PC: it holds other players' names and GUIDs.
 
-**Go/no-go.** The owner has seen group-roll windows for BoP drops in Forever. If #3 shows group rolls are *not* the normal dungeon loot method, stop and tell the owner before Plan 2 (rethink scope before Phase 1).
+**Go/no-go: GO.** #3 shows group loot is the dungeon loot method (the pug's leader set Group Loot, threshold Uncommon, and every green and blue drop opened a roll window).
+
+**Still open after this session:** #11 is not answerable from the client; the probe needs a second pass for item-stat keys (#5), spec IDs (#4, #12), `C_LootHistory` (#8), an out-of-range inspect (#4) and level-60 stat swaps (#10).
 
 ## How to run the probe
 
-1. Link the probe into the client's AddOns folder (Windows, run in cmd):
+1. Link the probe into the client's AddOns folder (Windows). In cmd:
 
    ```
    mklink /J "<Forever>\Interface\AddOns\NeedSenseProbe" "<repo>\probe\NeedSenseProbe"
    ```
 
-2. In game, run `/dump GetBuildInfo()` and record all four return values under #1. Put the 4th (interface number) in `probe/NeedSenseProbe/NeedSenseProbe.toc` (`## Interface:`; the committed `120100` is a placeholder). Then `/reload`.
+   In PowerShell (`mklink` is a cmd built-in and does not exist there):
+
+   ```
+   New-Item -ItemType Junction -Path "<Forever>\Interface\AddOns\NeedSenseProbe" -Target "<repo>\probe\NeedSenseProbe"
+   ```
+
+2. In game, run `/dump GetBuildInfo()` and record all four return values under #1. The committed TOC already lists `16001` (see #1); if the client calls the probe out of date, put the 4th value first in `## Interface:`. Then `/reload`.
 3. Checklist:
    1. `/nsprobe api`.
    2. Group up and run a dungeon with `/nsprobe autopost on`. Roll on at least one BoP item.
@@ -29,9 +37,9 @@ Findings from the live Forever client, one section per design section 8 row. Eve
 
 **Fallback if it fails.** Pin a specific Ace3 version or patch it
 
-- **Finding:** _pending — owner's in-game session_
-- **Evidence:** _pending — owner's in-game session_
-- **Decision for Plan 2:** _pending — owner's in-game session_
+- **Finding:** Interface number **16001**. AddOns folder: `<install>\_forever_\Interface\AddOns`. `WOW_PROJECT_ID` is **18**. Ace3 not tested: the probe embeds no libraries.
+- **Evidence:** `GetBuildInfo()` returned `"1.60.1", "71139", "Nov 24 2026", 16001`. The probe loaded with `## Interface: 16001, 120105` and was not flagged out of date.
+- **Decision for Plan 2:** TOC `## Interface: 16001`. Plan 2's first in-game smoke test checks that Ace3 loads; the fallback stands if it does not.
 
 ## #2
 
@@ -39,9 +47,9 @@ Findings from the live Forever client, one section per design section 8 row. Eve
 
 **Fallback if it fails.** Read bind type from the item tooltip
 
-- **Finding:** _pending — owner's in-game session_
-- **Evidence:** _pending — owner's in-game session_
-- **Decision for Plan 2:** _pending — owner's in-game session_
+- **Finding:** `START_LOOT_ROLL(rollID, rollTimeMs, lootHandle)` fires when the window opens. Bind type is readable three ways, and all three agreed on all four items: `GetLootRollItemInfo` 5th return `bindOnPickUp` (true for BoP, false for BoE), `C_Item.GetItemInfo` 14th return `bindType` (1 BoP, 2 BoE), and tooltip line 2 ("Binds when picked up" / "Binds when equipped"). Roll timers: 60 s for green BoE, 180 s for blue BoP. A `CHAT_MSG_LOOT` line with a `|HlootHistory:<lootHandle>|h` link announces the drop just before the window opens.
+- **Evidence:** four `START_LOOT_ROLL` events with args such as `(2, 180000, 29168131)`. `GetLootRollItemInfo` returned 13 values, for example `(texture, "Satyr's Lash", 1, 3, true, true, true, false, 0, 0, 4, 0, false)`.
+- **Decision for Plan 2:** open on `START_LOOT_ROLL`; read BoP from `GetLootRollItemInfo`'s `bindOnPickUp`. The tooltip fallback is not needed.
 
 ## #3
 
@@ -49,9 +57,9 @@ Findings from the live Forever client, one section per design section 8 row. Eve
 
 **Fallback if it fails.** If raids use master loot, the advisor works in 5-mans only in v1
 
-- **Finding:** _pending — owner's in-game session_
-- **Evidence:** _pending — owner's in-game session_
-- **Decision for Plan 2:** _pending — owner's in-game session_
+- **Finding:** 5-man dungeons use **Group Loot** with an Uncommon threshold: every green and blue drop opened a Need/Greed window. Raids were not observed.
+- **Evidence:** on joining the pug, `CHAT_MSG_SYSTEM` "Looting set to Group Loot." and "Loot threshold set to Uncommon.", with `PARTY_LOOT_METHOD_CHANGED`. Four roll windows followed in Maraudon. `C_PartyInfo.GetLootMethod` exists; the global `GetLootMethod` does not.
+- **Decision for Plan 2:** go. Read the method from `C_PartyInfo.GetLootMethod`. Raid loot is still unknown: check it in a raid before v1 relies on raids; the master-loot fallback stands until then.
 
 ## #4
 
@@ -59,9 +67,9 @@ Findings from the live Forever client, one section per design section 8 row. Eve
 
 **Fallback if it fails.** No talent data: loot spec comes from the `!ns`/UI declaration, else "spec unknown" and by-build only. No inactive-spec data: the two-spec rule uses the specs of items rolled on, not declared specs
 
-- **Finding:** _pending — owner's in-game session_
-- **Evidence:** _pending — owner's in-game session_
-- **Decision for Plan 2:** _pending — owner's in-game session_
+- **Finding:** Inspect returns **equipped items** and a **specialization ID**, but **no talent points per tree** and **no inactive spec**. The Classic talent APIs (`GetNumTalentTabs`, `GetTalentTabInfo`, `GetActiveTalentGroup`, `GetNumTalentGroups`) are all missing. `GetInspectSpecialization` works and returned 1484, 1485, 1490, 1491 or 0. A deliberate in-range inspect got `INSPECT_READY` within the same second, with 17 of 19 slots returning item links and spec 1491. Out-of-range behaviour and the throttle were not tested.
+- **Evidence:** one `/nsprobe inspect` (`CanInspect` true, `CheckInteractDistance(…, 1)` true, `NotifyInspect`, then `INSPECT_READY` with the target's GUID). `INSPECT_READY` fired 61 times in an hour, mostly started by other addons (LibSpec and others) for players who were not the target. The probe dumps `"target"` on every one, so those 60 dumps (0 to 4 slots) say nothing about the inspected player. `ACTIVE_TALENT_GROUP_CHANGED(1, 0)` fired at login.
+- **Decision for Plan 2:** loot spec comes from `GetInspectSpecialization`, which needs a spec-ID-to-class-and-tree table (see #12). Use the no-inactive-spec fallback: the two-spec rule uses the specs of items rolled on. On `INSPECT_READY`, check the event's GUID against the unit's GUID before reading anything, because other addons trigger inspects too. Probe pass 2: inspect out of range, and time repeated `NotifyInspect` calls.
 
 ## #5
 
@@ -69,9 +77,9 @@ Findings from the live Forever client, one section per design section 8 row. Eve
 
 **Fallback if it fails.** Tooltip parsing only
 
-- **Finding:** _pending — owner's in-game session_
-- **Evidence:** _pending — owner's in-game session_
-- **Decision for Plan 2:** _pending — owner's in-game session_
+- **Finding:** `C_Item.GetItemStats` exists and returns a table, but the probe logged only the table's address, so **which stat keys it returns is still unknown** (probe bug). The global `GetItemStats` is missing. `C_TooltipInfo.GetHyperlink` returns every tooltip line as text, including weapon damage, speed, DPS, flat stats, Defense and spell damage. `C_Item.GetDetailedItemLevelInfo` returns the item level. Spell damage wording is the vanilla one. `/nsprobe item` was not run; the data comes from the four rolled items.
+- **Evidence:** tooltip lines such as "+8 Strength", "39 - 74 Damage" / "Speed 1.70", "(33.2 damage per second)", "Equip: Increased Defense +6.", "Equip: Increases damage and healing done by magical spells and effects by up to 8.".
+- **Decision for Plan 2:** tooltip parsing works as a floor. Probe pass 2: dump `C_Item.GetItemStats`' keys and values on rolled and linked items, then choose API or tooltip.
 
 ## #6
 
@@ -79,9 +87,9 @@ Findings from the live Forever client, one section per design section 8 row. Eve
 
 **Fallback if it fails.** Post the announcement when the user presses a key/button. **This is the biggest risk:** if addons can't post to group chat automatically at all, announcements need a one-click "post" button
 
-- **Finding:** _pending — owner's in-game session_
-- **Evidence:** _pending — owner's in-game session_
-- **Decision for Plan 2:** _pending — owner's in-game session_
+- **Finding:** no restriction seen from the API side. Four times, inside the instance, from a `START_LOOT_ROLL` handler with no key press, both `C_ChatInfo.SendChatMessage(msg, "PARTY")` and `SendChatMessage(msg, "PARTY")` returned without error. `ADDON_ACTION_BLOCKED` and `ADDON_ACTION_FORBIDDEN` (both registered) never fired. The owner confirms the posts appeared in party chat. The log itself does not show delivery, because the probe did not register `CHAT_MSG_PARTY`.
+- **Evidence:** `post` entries at each of the four `START_LOOT_ROLL`s, each followed by two `api_result` ok entries with no error; the owner saw "NeedSense probe test post" in party chat during the rolls (2026-11-30).
+- **Decision for Plan 2:** post announcements automatically from the roll event; the one-click "post" button fallback is not needed for 5-mans. Raid chat was not tested. Probe pass 2 registers `CHAT_MSG_PARTY` so the log records delivery.
 
 ## #7
 
@@ -89,9 +97,9 @@ Findings from the live Forever client, one section per design section 8 row. Eve
 
 **Fallback if it fails.** Delay-and-check fallback (§5.6)
 
-- **Finding:** _pending — owner's in-game session_
-- **Evidence:** _pending — owner's in-game session_
-- **Decision for Plan 2:** _pending — owner's in-game session_
+- **Finding:** yes. Hidden addon messages work on `PARTY` inside an instance, without the prefix being registered.
+- **Evidence:** `C_ChatInfo.SendAddonMessage("NSPROBE", "ping", "PARTY")` returned 0 (success) four times, and each came back as `CHAT_MSG_ADDON` from the sender within the same second. Other addons' traffic (LibSpec, OpenMapLoc and others) arrived on `PARTY` and `GUILD` throughout.
+- **Decision for Plan 2:** use addon messages; register the prefix with `C_ChatInfo.RegisterAddonMessagePrefix` anyway. The delay-and-check fallback is not needed for v1. Only the sender's own echo was seen, because no one else ran the probe.
 
 ## #8
 
@@ -99,9 +107,9 @@ Findings from the live Forever client, one section per design section 8 row. Eve
 
 **Fallback if it fails.** Chat message parsing with global strings
 
-- **Finding:** _pending — owner's in-game session_
-- **Evidence:** _pending — owner's in-game session_
-- **Decision for Plan 2:** _pending — owner's in-game session_
+- **Finding:** every choice and result arrives as a `CHAT_MSG_LOOT` line carrying `|HlootHistory:<lootHandle>|h[Loot]|h`, where `lootHandle` is `START_LOOT_ROLL`'s third argument. `LOOT_HISTORY_UPDATE_DROP(encounterID, lootHandle)` fires on each choice and `LOOT_ROLLS_COMPLETE(lootHandle)` at the end. The retail-era `LOOT_HISTORY_ROLL_CHANGED`, `LOOT_HISTORY_ROLL_COMPLETE` and `LOOT_HISTORY_FULL_UPDATE` are unknown events in this client. `C_LootHistory` was not called, so whether it exposes the same data is untested.
+- **Evidence:** lines in order for one BoP drop: "<name> has selected Need for: <item>", "<name> has selected Greed for: <item>", "You have selected Greed for: <item>", then "Need Roll - 46 for <item> by <name>", "<name> won: <item>", "<name> receives loot: <item>.". Greed-only drops list each "Greed Roll - N" before the winner. `encounterID` is 0 on trash and a number (424, 425) on bosses.
+- **Decision for Plan 2:** chat parsing with global strings works now and is keyed by `lootHandle`. Probe pass 2: call `C_LootHistory.GetSortedInfoForDrop(encounterID, lootHandle)` on `LOOT_HISTORY_UPDATE_DROP` as a possibly cleaner source.
 
 ## #9
 
@@ -109,9 +117,9 @@ Findings from the live Forever client, one section per design section 8 row. Eve
 
 **Fallback if it fails.** Key on name + realm/suffix, with a note
 
-- **Finding:** _pending — owner's in-game session_
-- **Evidence:** _pending — owner's in-game session_
-- **Decision for Plan 2:** _pending — owner's in-game session_
+- **Finding:** characters have two-part names ("First Last"). `UnitName` and `UnitFullName` return them as two values, first and last, with the surname in the slot retail uses for the realm. Chat events give the whole name with a space. GUIDs look like `Player-<server id>-<8 hex>`; server ids from 6794 to 6933 appeared among nearby players. Each player kept one GUID through the session (one party member: same GUID on 32 inspects and 32 loot lines). Stability across logouts was not tested.
+- **Evidence:** `/nsprobe guid` on two players: `UnitGUID` returned `Player-6794-…`, and `UnitName` / `UnitFullName` both returned the name split in two. `CHAT_MSG_LOOT` arg 2 is the full spaced name and arg 12 the GUID.
+- **Decision for Plan 2:** key players by GUID. Display name is `first .. " " .. last`; never join the two values with `-` as for realms. Probe pass 2: the same `/nsprobe guid` targets after a relog.
 
 ## #10
 
@@ -119,9 +127,9 @@ Findings from the live Forever client, one section per design section 8 row. Eve
 
 **Fallback if it fails.** Use Classic formulas, marked "unverified for Forever"
 
-- **Finding:** _pending — owner's in-game session_
-- **Evidence:** _pending — owner's in-game session_
-- **Decision for Plan 2:** _pending — owner's in-game session_
+- **Finding:** one rough druid data point at level 48. A gear swap moved Agility +1 and Intellect −2 together. Melee crit +0.064% per Agility (about 15.6 Agility per 1%), attack power +1 per Agility, spell crit −0.044% for −2 Intellect (about 46 Intellect per 1%), mana −30 for −2 Intellect (15 per point). Level 60 was not measured, so the Classic level-60 figures cannot be compared yet.
+- **Evidence:** two `/nsprobe stats` snapshots 14 s apart: `UnitStat` Agility 127→128 and Intellect 89→87, other stats unchanged; `GetCritChance` 20.2607→20.3248; `GetSpellCritChance` 15.2402→15.1966 (same for every school); `UnitAttackPower` 405→406; `UnitPowerMax(…, 0)` 2074→2044.
+- **Decision for Plan 2:** keep the Classic formulas, marked unverified for Forever. Probe pass 2 at level 60: one stat changed per swap, several classes.
 
 ## #11
 
@@ -129,9 +137,9 @@ Findings from the live Forever client, one section per design section 8 row. Eve
 
 **Fallback if it fails.** Single TOC with Forever interface number
 
-- **Finding:** _pending — owner's in-game session_
-- **Evidence:** _pending — owner's in-game session_
-- **Decision for Plan 2:** _pending — owner's in-game session_
+- **Finding:** not answerable from the client. The only clue is `WOW_PROJECT_ID` = 18, a new project id that the packager and CurseForge would have to know.
+- **Evidence:** `/nsprobe api`.
+- **Decision for Plan 2:** use the fallback (single TOC, `## Interface: 16001`) until the BigWigs packager and CurseForge list a Forever flavor.
 
 ## #12
 
@@ -139,7 +147,7 @@ Findings from the live Forever client, one section per design section 8 row. Eve
 
 **Fallback if it fails.** Spec = tree with most points
 
-- **Finding:** _pending — owner's in-game session_
-- **Evidence:** _pending — owner's in-game session_
-- **Decision for Plan 2:** _pending — owner's in-game session_
+- **Finding:** yes. Forever has retail-style **specialization IDs** in a new range (1484, 1485, 1490 and 1491 were seen), and the Classic talent-tree APIs are gone, so the fallback ("tree with most points") cannot be computed.
+- **Evidence:** `GetInspectSpecialization` results under #4. Every item link carries the viewer's spec ID (`…:48:1484:…`: level 48, spec 1484, a druid).
+- **Decision for Plan 2:** spec = specialization ID. Plan 2 needs a table from Forever spec IDs to class and tree. Probe pass 2: `GetSpecializationInfoByID` over a range of IDs (around 1470 to 1520) and the player's own `GetSpecialization` / `GetSpecializationInfo`.
 
