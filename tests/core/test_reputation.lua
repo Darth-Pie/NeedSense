@@ -551,32 +551,51 @@ end
 
 function TestReputation:test_greed_roller_gain_is_best_over_specs()
   -- shaman roller, leather AGI head: Enh +2, Resto worthless item (-100).
+  -- Task 19: his talents show Enh, so both specs are backed.
   local item = F.item({ slot = "HEAD", armorType = "LEATHER", stats = { AGI = 100 }, name = "Cap", link = "[Cap]" })
   local sham = F.player({ guid = "s", name = "Sham", class = "SHAMAN", lootSpec = "SHAMAN_RESTORATION",
+    talentSpec = "SHAMAN_ENHANCEMENT",
     equipped = { HEAD = F.item({ slot = "HEAD", stats = { AGI = 100 / 1.02, HEALING = 10 } }) } })
   local o = greed(sham, { sham }, item)
   lu.assertNotNil(o)
   lu.assertAlmostEquals(o.rollerGain, 2, 1e-4)
+  -- ... over the backed specs only: with no talent spec, Enh has no backing
+  sham.talentSpec = nil
+  o = greed(sham, { sham }, item)
+  lu.assertNotNil(o)
+  lu.assertAlmostEquals(o.rollerGain, -100, 1e-4)
 end
 
 function TestReputation:test_greed_healer_example_is_safe()
-  -- Enh-loot-spec shaman Needs a healing helm; no healer present. It is a
-  -- real upgrade for the shaman's Resto spec, so it is not greed for everyone.
+  -- The owner's healer example: an Enh-loot-spec shaman whose talents show
+  -- Restoration Needs a healing helm; no other healer is present (the
+  -- hunter gains nothing from it). It is a real upgrade for his Resto spec,
+  -- which his talents back (Task 19, design 5.4), so it is not greed for
+  -- everyone.
   local item = F.item({ slot = "HEAD", armorType = "LEATHER", stats = { HEALING = 100 }, name = "Helm" })
+  local hunter = F.player({ guid = "h", name = "Hunt", class = "HUNTER", lootSpec = "HUNTER_MARKSMANSHIP",
+    equipped = { HEAD = F.item({ slot = "HEAD", stats = { AGI = 100 } }) } })
   local function sham(head)
     return F.player({ guid = "s", name = "Sham", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT",
-      equipped = { HEAD = F.item({ slot = "HEAD", stats = head }) } })
+      talentSpec = "SHAMAN_RESTORATION", equipped = { HEAD = F.item({ slot = "HEAD", stats = head }) } })
   end
   local s = sham({ AGI = 100, HEALING = 50 })
+  local o, v = greed(s, { s, hunter }, item)
+  lu.assertEquals(#v.bySpec + #v.byBuild + #v.unchecked, 0)
+  lu.assertNil(o)
   lu.assertNil((greed(s, { s }, item)))
   -- control: the same shaman whose worn head is already far better in healing
   -- shows no real gain under any spec -> offense.
   local s2 = sham({ HEALING = 1000, AGI = 100 })
-  lu.assertNotNil((greed(s2, { s2 }, item)))
+  lu.assertNotNil((greed(s2, { s2, hunter }, item)))
   -- control: without the Resto spec in the data only the loot spec is judged.
   local d = F.clone(F.data)
   d.Specs.SHAMAN_RESTORATION = nil
-  lu.assertNotNil((greed(s, { s }, item, d)))
+  lu.assertNotNil((greed(s, { s, hunter }, item, d)))
+  -- Task 19: with Enh talents and no healing gear nothing backs Resto -> offense
+  local enh = sham({ AGI = 100, HEALING = 50 })
+  enh.talentSpec = "SHAMAN_ENHANCEMENT"
+  lu.assertNotNil((greed(enh, { enh, hunter }, item)))
 end
 
 function TestReputation:test_greed_other_players_offspec_real_upgrade_blocks()
@@ -1878,7 +1897,9 @@ function TestReputation:test_r40_genuine_two_spec_roller_is_caught()
   -- An Enh shaman Needs an AGI helm ({ENH}), then a healing ring with an AGI
   -- sliver over his STR 1 ring: Enh +140% raw, but spec fit 2/40; only Resto
   -- explains it -> TWO_SPECS. (R32 + R38 put both rolls on ENH.) His rings
-  -- carry STR, not AGI: four AGI pieces would give Resto an AGI build.
+  -- carry STR. AGI rings would change nothing: R42 gives a build reading only
+  -- to his loot spec and talent spec, so Resto gets no AGI build from them
+  -- (test_r42_off_spec_build_from_main_gear_explains_nothing).
   local sham, rogue, head = twoSpecWorld()
   sham.equipped.FINGER1 = F.item({ slot = "FINGER", stats = { STR = 1 } })
   sham.equipped.FINGER2 = F.item({ slot = "FINGER", stats = { STR = 20 } })
@@ -1918,7 +1939,7 @@ function TestReputation:test_r42_off_spec_build_from_main_gear_explains_nothing(
   local o = run:RecordNeed(sham, ring, eval(ring, { sham, leaf() }), F.data, CTX)
   lu.assertNotNil(o)
   lu.assertEquals(o.type, "TWO_SPECS")
-  -- the talent spec's build reading counts (Task 19 adds player.talentSpec):
+  -- the talent spec's build reading counts (R42; player.talentSpec):
   -- a Resto-talented shaman with the same gear -> helm {ENH, RESTO}, so
   -- Resto explains both Needs
   local talented = F.clone(sham); talented.talentSpec = "SHAMAN_RESTORATION"
@@ -2033,4 +2054,157 @@ function TestReputation:test_rule1_roller_range_takes_class_fit()
   lu.assertNil(o1)
   -- control: Fury's guides as in F.data (no DEFENSE) -> +2% everywhere -> recorded
   lu.assertNotNil((judge(fury, { fury, prot }, helm)))
+end
+
+-- ===== Task 19: off-spec evidence (design 5.4; 5.8 rule 3) =====
+-- For the ROLLER, rule 3 scans only the specs that something backs
+-- (ns.Evidence.Supports): his loot spec, his talent spec, or a spec his
+-- qualifying gear is built for. Other players still scan every spec.
+
+-- The owner's example. A Retribution paladin (talents and loot spec) in STR
+-- gear Needs a spell-damage ring. Retribution and Protection read it as
+-- -100% (his worn STR ring is worth something to them, the ring nothing);
+-- Holy reads his STR rings as worthless, so the ring fills an empty slot:
+-- a real upgrade. The mage's SD 40 rings are far better (-45.5%).
+local function sdRing() return F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 20, INT = 6 },
+  name = "Seal", link = "[Seal]" }) end
+
+local function ret(overrides)
+  local p = F.player({ guid = "p", name = "Pal", class = "PALADIN", lootSpec = "PALADIN_RETRIBUTION",
+    talentSpec = "PALADIN_RETRIBUTION", equipped = {
+      FINGER1 = F.item({ slot = "FINGER", stats = { STR = 8 } }), FINGER2 = F.item({ slot = "FINGER", stats = { STR = 10 } }),
+      HEAD = F.item({ slot = "HEAD", armorType = "PLATE", stats = { STR = 20, CRIT = 1 } }) } })
+  for k, v in pairs(overrides or {}) do p[k] = v end
+  return p
+end
+
+local function sdMage() return F.player({ guid = "m", name = "Mag", equipped = {
+  FINGER1 = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 40 } }),
+  FINGER2 = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 40 } }) } }) end
+
+-- Healing pieces (HEALING 20 + INT 10): Holy fit 1, Retribution fit 0.
+local function holyGear(p, n)
+  local slots = { "NECK", "BACK", "WRIST", "WAIST", "FEET" }
+  for i = 1, n do p.equipped[slots[i]] = F.item({ slot = slots[i], stats = { HEALING = 20, INT = 10 } }) end
+  return p
+end
+
+function TestReputation:test_t19_owner_ret_example()
+  local item = sdRing()
+  -- Ret talents + Ret loot spec, no spell gear, nobody else wants it: Holy
+  -- has no backing -> NEED_ON_GREED
+  local p = ret()
+  lu.assertFalse(NS.Evidence.Supports(p, "PALADIN_HOLY", F.data))
+  local holy = NS.Rank.GainRange(p, item, "PALADIN_HOLY", nil, F.data, true)
+  lu.assertTrue(NS.Fit.IsReal(holy.consensus, holy.fit))
+  local o, v = greed(p, { p, sdMage() }, item)
+  lu.assertEquals(#v.bySpec + #v.byBuild + #v.unchecked, 0)
+  lu.assertNotNil(o)
+  lu.assertEquals(o.type, "NEED_ON_GREED")
+  lu.assertEquals(o.itemName, "Seal")
+  near(o.rollerGain, -100)
+  -- three healing pieces are not enough
+  local three = holyGear(ret(), 3)
+  lu.assertFalse(NS.Evidence.Supports(three, "PALADIN_HOLY", F.data))
+  lu.assertNotNil((greed(three, { three, sdMage() }, item)))
+  -- four good-fit Holy pieces back Holy -> nil
+  local geared = holyGear(ret(), 4)
+  lu.assertTrue(NS.Evidence.Supports(geared, "PALADIN_HOLY", F.data))
+  lu.assertNil((greed(geared, { geared, sdMage() }, item)))
+  -- he declared Holy (!ns holy): his loot spec gains, so the verdict lists
+  -- hold him; with them hidden his loot spec still backs Holy -> nil
+  local declared = ret({ lootSpec = "PALADIN_HOLY", lootSpecSource = "declared" })
+  lu.assertNil((greed(declared, { declared, sdMage() }, item)))
+  lu.assertNil((greed(declared, { declared, sdMage() }, item, nil, true, emptyLists)))
+  -- his talents show Holy (loot spec still Ret) -> nil
+  local talented = ret({ talentSpec = "PALADIN_HOLY" })
+  o, v = greed(talented, { talented, sdMage() }, item)
+  lu.assertEquals(#v.bySpec + #v.byBuild, 0)
+  lu.assertNil(o)
+end
+
+function TestReputation:test_t19_other_players_unbacked_offspec_still_blocks()
+  -- The mage Needs the ring at +2%. The Ret paladin has nothing backing Holy,
+  -- yet his Holy reading (an empty slot) is a real upgrade: the cautious
+  -- side, it blocks.
+  local item = sdRing()
+  local m = F.player({ guid = "m", name = "Mag", equipped = {
+    FINGER1 = old("FINGER1", "SPELL_DAMAGE", 1, 21.8, 2), FINGER2 = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 40 } }) } })
+  local p = ret()
+  lu.assertFalse(NS.Evidence.Supports(p, "PALADIN_HOLY", F.data))
+  local o, v = greed(m, { m, p }, item)
+  lu.assertEquals(#v.bySpec + #v.byBuild + #v.unchecked, 0)
+  lu.assertNil(o)
+  -- control: a paladin whose Holy rings are already better gains nothing
+  -- under any spec -> offense
+  local calm = ret()
+  calm.equipped.FINGER1 = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 40, INT = 10 } })
+  calm.equipped.FINGER2 = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 40, INT = 10 } })
+  o = greed(m, { m, calm }, item)
+  lu.assertNotNil(o)
+  near(o.rollerGain, 2)
+end
+
+function TestReputation:test_t19_roller_without_a_backed_comparable_spec_records_nothing()
+  -- The roller's loot and talent spec are missing from the data, and his
+  -- gear backs neither Protection (three STR pieces) nor Holy: nothing
+  -- measures his gain -> nil, like "every roller spec incomparable". (The
+  -- verdict's unchecked list is hidden so only the scan decides.) Under every
+  -- paladin spec the STR 5 ring is no upgrade (Prot -37.5%, Holy 0%).
+  local d = F.clone(F.data)
+  d.Specs.PALADIN_RETRIBUTION = nil
+  local item = F.item({ slot = "FINGER", stats = { STR = 5 }, name = "Loop", link = "[Loop]" })
+  local hide = function(v) v.unchecked = {} end
+  local p = ret()
+  lu.assertFalse(NS.Evidence.Supports(p, "PALADIN_PROTECTION", d))
+  lu.assertFalse(NS.Evidence.Supports(p, "PALADIN_HOLY", d))
+  lu.assertNil((greed(p, { p }, item, d, true, hide)))
+  -- control: a fourth STR piece backs Protection -> measured -> offense
+  local q = ret()
+  q.equipped.WRIST = F.item({ slot = "WRIST", stats = { STR = 10 } })
+  lu.assertTrue(NS.Evidence.Supports(q, "PALADIN_PROTECTION", d))
+  local o = greed(q, { q }, item, d, true, hide)
+  lu.assertNotNil(o)
+  near(o.rollerGain, -37.5)
+end
+
+-- ===== Task 18 carry-overs: K9 and N9 (rule 2) =====
+
+function TestReputation:test_k9_loot_spec_build_reading_counts_when_talents_differ()
+  -- A Shadow-loot-spec priest whose talents show Holy. Four pieces carry
+  -- SPI (unscored by Shadow: build SPI, share 4/6); every piece carries SD
+  -- (Holy scores it 0.2: Holy's build stat is SD). He Needs a SPI ring
+  -- (SPI 12 + SD 2) over his SD 1 ring. Shadow: spec fit 2/14, but the SPI
+  -- build reads +900% at fit 1. Holy: fit 0 by spec, 2/14 by its SD build.
+  -- Only the loot spec's build reading explains it -> {SHADOW}.
+  local ring = F.item({ slot = "FINGER", stats = { SPI = 12, SPELL_DAMAGE = 2 }, name = "Ring", link = "[Ring]" })
+  local p = F.player({ guid = "v", name = "Vel", class = "PRIEST", lootSpec = "PRIEST_SHADOW", talentSpec = "PRIEST_HOLY",
+    equipped = { FINGER1 = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 1 } }),
+      FINGER2 = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 40 } }) } })
+  for _, slot in ipairs({ "HEAD", "NECK", "BACK", "WRIST" }) do
+    p.equipped[slot] = F.item({ slot = slot, stats = { SPI = 10, SPELL_DAMAGE = 5 } })
+  end
+  lu.assertEquals(NS.Build.Detect(p, "PRIEST_SHADOW", F.data).stat, "SPI")
+  lu.assertEquals(NS.Build.Detect(p, "PRIEST_HOLY", F.data).stat, "SPELL_DAMAGE")
+  local spec = NS.Rank.GainRange(p, ring, "PRIEST_SHADOW", nil, F.data)
+  lu.assertFalse(NS.Fit.IsReal(spec.consensus, spec.fit) or spec.anyReal)
+  lu.assertEquals(R().FitSpecs(p, ring, F.data), specSet("PRIEST_SHADOW"))
+  -- the same with no talent spec known
+  local plain = F.clone(p); plain.talentSpec = nil
+  lu.assertEquals(R().FitSpecs(plain, ring, F.data), specSet("PRIEST_SHADOW"))
+end
+
+function TestReputation:test_n9_run_keys_players_by_guid_not_name()
+  -- Forever's dual names are not unique (design 5.8 Storage). Two shamans
+  -- share the name "Sham": one Needs the Enh helm, the other the Resto belt.
+  -- Neither rolled for two specs.
+  local sham, rogue, head, waist, healer = twoSpecWorld()
+  local namesake = F.clone(sham); namesake.guid = "s2"
+  lu.assertEquals(namesake.name, sham.name)
+  local run = R().NewRun()
+  lu.assertNil(run:RecordNeed(sham, head, eval(head, { sham, rogue }), F.data, CTX))
+  lu.assertNil(run:RecordNeed(namesake, waist, eval(waist, { namesake, rogue, healer }), F.data, CTX))
+  -- each one's own second spec does fire, once per GUID
+  lu.assertEquals(run:RecordNeed(sham, waist, eval(waist, { sham, rogue, healer }), F.data, CTX).type, "TWO_SPECS")
+  lu.assertEquals(run:RecordNeed(namesake, head, eval(head, { namesake, rogue }), F.data, CTX).type, "TWO_SPECS")
 end

@@ -26,6 +26,9 @@ function F.player(overrides)
   return merge({
     guid = "Player-1", name = "Tester", class = "MAGE", level = 60,
     inspected = true, lootSpec = "MAGE_FROST", lootSpecSource = "talents",
+    -- Task 19: the spec the client reports right now (in game, from the
+    -- specialization ID). Unknown by default.
+    talentSpec = nil,
     roleUnclear = false, candidateSpecs = {}, equipped = {},
   }, overrides)
 end
@@ -173,6 +176,15 @@ spec("PALADIN_PROTECTION", "PALADIN", "Protection", "Prot", "TANK", 2, { "prot",
 specWithSources("PALADIN_RETRIBUTION", "PALADIN", "Retribution", "Ret", "DPS", 3, { "ret", "retribution" },
   { STR = 1.0, AGI = 0.5, CRIT = 0.5, HIT = 0.5 },
   { { STR = 0.8, AGI = 0.56, CRIT = 0.5, HIT = 0.5 }, { STR = 0.7, AGI = 0.44, CRIT = 0.5, HIT = 0.5 } })
+
+-- Task 19 (off-spec evidence): the paladin healer. Like the generated data
+-- it values spell damage, so a spell-damage item is a real upgrade for a
+-- Retribution paladin's Holy off-spec. Unlike the generated data, the
+-- fixture Retribution does not value spell damage or INT, so the owner's
+-- example is clean. Like the other paladin specs it weighs no BLOCK,
+-- BLOCK_VALUE or ARMOR_BONUS.
+spec("PALADIN_HOLY", "PALADIN", "Holy", "Holy", "HEALER", 1, { "holy" },
+  { HEALING = 1.0, SPELL_DAMAGE = 0.5, INT = 0.6, MP5 = 0.6, SPELL_CRIT = 0.4 }, "MP5", 2)
 
 F.data = { Stats = Stats, Classes = Classes, Specs = Specs }
 

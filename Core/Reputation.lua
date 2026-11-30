@@ -111,6 +111,10 @@ end
 
 -- Scans every spec of the player's class (R20) under both the spec reading and
 -- the build reading (R25b). Returns blocked, bestGain, comparable.
+-- Task 19 (design 5.4 off-spec evidence): for the ROLLER only the specs that
+-- ns.Evidence.Supports backs are scanned (an unbacked off-spec cannot
+-- excuse his Need); another player's every spec still counts (it can only
+-- block). A roller with no backed comparable spec has comparable 0.
 -- R38: every reading here takes CLASS fit, for the roller (a poor fit would
 -- help accuse him) and for the others (their real upgrades block).
 -- blocked = true when the consensus of any reading is a real upgrade by
@@ -127,7 +131,9 @@ local function scanSpecs(player, item, data, isRoller)
   local D = ns.Defaults
   local ids = {}
   for id, spec in pairs(data.Specs) do
-    if spec.class == player.class then ids[#ids + 1] = id end
+    if spec.class == player.class and (not isRoller or ns.Evidence.Supports(player, id, data)) then
+      ids[#ids + 1] = id
+    end
   end
   table.sort(ids)
   local bestGain, comparable = nil, 0
@@ -157,7 +163,8 @@ local function scanSpecs(player, item, data, isRoller)
 end
 
 -- Design 5.8 rule 3: Need on an item that was no upgrade for anyone under any
--- spec of their class. Any doubt -> nil.
+-- spec of their class (for the roller: any backed spec, Task 19). Any doubt
+-- -> nil; so is a roller with no backed comparable spec (unmeasurable).
 function Reputation.EvaluateNeedOnGreed(roller, won, players, verdict, data, ctx)
   local item = verdict.item
   if type(players) ~= "table" then return nil end -- R27
