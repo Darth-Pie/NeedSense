@@ -2208,3 +2208,120 @@ function TestReputation:test_n9_run_keys_players_by_guid_not_name()
   lu.assertEquals(run:RecordNeed(sham, waist, eval(waist, { sham, rogue, healer }), F.data, CTX).type, "TWO_SPECS")
   lu.assertEquals(run:RecordNeed(namesake, head, eval(head, { namesake, rogue }), F.data, CTX).type, "TWO_SPECS")
 end
+
+-- ===== Final review fix wave (C1-C3, I2, I4) =====
+
+-- C1 / R45: a declared or user-set loot spec with no known talent spec.
+-- The client can report spec ID 0 (forever-client-notes #4), so talentSpec
+-- may stay nil; rule 3's off-spec backing and rule 2's build reading would
+-- then judge the player without the spec his talents show. Rules 2 and 3
+-- fail closed: nothing is recorded, and rule 2 stores nothing.
+function TestReputation:test_c1_unknown_talent_spec_never_accused_by_rule3()
+  -- The owner's healer example (test_greed_healer_example_is_safe) with the
+  -- talent spec unknown: Resto is unbacked, so without the guard the
+  -- healing helm reads as greed for everyone.
+  local item = F.item({ slot = "HEAD", armorType = "LEATHER", stats = { HEALING = 100 }, name = "Helm" })
+  local hunter = F.player({ guid = "h", name = "Hunt", class = "HUNTER", lootSpec = "HUNTER_MARKSMANSHIP",
+    equipped = { HEAD = F.item({ slot = "HEAD", stats = { AGI = 100 } }) } })
+  local function sham(source)
+    return F.player({ guid = "s", name = "Sham", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT",
+      lootSpecSource = source, talentSpec = nil,
+      equipped = { HEAD = F.item({ slot = "HEAD", stats = { AGI = 100, HEALING = 50 } }) } })
+  end
+  for _, source in ipairs({ "declared", "user" }) do
+    local s = sham(source)
+    local o, v = greed(s, { s, hunter }, item)
+    lu.assertEquals(#v.bySpec + #v.byBuild + #v.unchecked, 0)
+    lu.assertNil(o)
+  end
+  -- controls: a loot spec that came from his talents is his talent spec;
+  -- a declared loot spec with Enhancement talents known is judged as usual
+  local t = sham("talents")
+  lu.assertNotNil((greed(t, { t, hunter }, item)))
+  local d = sham("declared")
+  d.talentSpec = "SHAMAN_ENHANCEMENT"
+  lu.assertNotNil((greed(d, { d, hunter }, item)))
+end
+
+-- A Protection-talented paladin who declared Retribution, in gear stacked
+-- with block value (no paladin spec scores it: build BLOCK_VALUE, share
+-- 6/7). Ring A (BLOCK_VALUE 30 + STA 5) is real only through a build
+-- reading; ring B (DEFENSE 8 + STA 10) only through Protection's spec
+-- reading. With his talent spec known, Protection's build reading explains
+-- both (R42); unknown, rule 2 would see {RET} then {PROT}.
+local function blockPaladin(source, talentSpec, overrides)
+  local function piece(slot, stats) return F.item({ slot = slot, armorType = "PLATE", stats = stats }) end
+  local p = F.player({ guid = "l", name = "Lumen", class = "PALADIN", lootSpec = "PALADIN_RETRIBUTION",
+    lootSpecSource = source, talentSpec = talentSpec, equipped = {
+      HEAD = piece("HEAD", { BLOCK_VALUE = 20, DEFENSE = 4 }), SHOULDER = piece("SHOULDER", { BLOCK_VALUE = 15 }),
+      CHEST = piece("CHEST", { BLOCK_VALUE = 18, STA = 10 }), LEGS = piece("LEGS", { BLOCK_VALUE = 16, DEFENSE = 5 }),
+      HANDS = piece("HANDS", { BLOCK_VALUE = 12 }),
+      FINGER1 = F.item({ slot = "FINGER", stats = { STA = 6, DEFENSE = 2 } }),
+      FINGER2 = F.item({ slot = "FINGER", stats = { STA = 5, BLOCK_VALUE = 5 } }) } })
+  for k, v in pairs(overrides or {}) do p[k] = v end
+  return p
+end
+
+local function blockRings()
+  local a = F.item({ slot = "FINGER", stats = { BLOCK_VALUE = 30, STA = 5 }, name = "Band of Blocking", link = "[A]" })
+  local b = F.item({ slot = "FINGER", stats = { DEFENSE = 8, STA = 10 }, name = "Ring of Defense", link = "[B]" })
+  -- others: a Prot warrior (ring B is his real upgrade) and a Ret paladin
+  -- with the same block gear (ring A is his build-reading upgrade)
+  local war = F.player({ guid = "w", name = "Thrak", class = "WARRIOR", lootSpec = "WARRIOR_PROTECTION", equipped = {
+    FINGER1 = F.item({ slot = "FINGER", stats = { STA = 4 } }), FINGER2 = F.item({ slot = "FINGER", stats = { STA = 5 } }) } })
+  local lux = blockPaladin("talents", "PALADIN_RETRIBUTION", { guid = "x", name = "Lux" })
+  lux.equipped.FINGER1 = F.item({ slot = "FINGER", stats = { STA = 2 } })
+  lux.equipped.FINGER2 = F.item({ slot = "FINGER", stats = { STA = 2 } })
+  return a, b, war, lux
+end
+
+function TestReputation:test_c1_unknown_talent_spec_never_accused_by_rule2()
+  local a, b, war, lux = blockRings()
+  local function needBoth(p)
+    local players = { p, war, lux }
+    local va, vb = eval(a, players), eval(b, players)
+    lu.assertFalse(R().IsExempt(p.guid, va))
+    lu.assertFalse(R().IsExempt(p.guid, vb))
+    local run = R().NewRun()
+    return run:RecordNeed(p, a, va, F.data, CTX), run:RecordNeed(p, b, vb, F.data, CTX)
+  end
+  -- talents known (Protection): one spec explains both rings -> nothing
+  local known = blockPaladin("declared", "PALADIN_PROTECTION")
+  lu.assertEquals(R().FitSpecs(known, a, F.data), specSet("PALADIN_PROTECTION", "PALADIN_RETRIBUTION"))
+  lu.assertEquals(R().FitSpecs(known, b, F.data), specSet("PALADIN_PROTECTION"))
+  local o1, o2 = needBoth(known)
+  lu.assertNil(o1)
+  lu.assertNil(o2)
+  -- talents unknown, Retribution declared or set by the user -> nothing
+  for _, source in ipairs({ "declared", "user" }) do
+    local p = blockPaladin(source, nil)
+    lu.assertEquals(R().FitSpecs(p, a, F.data), specSet("PALADIN_RETRIBUTION"))
+    lu.assertEquals(R().FitSpecs(p, b, F.data), specSet("PALADIN_PROTECTION"))
+    o1, o2 = needBoth(p)
+    lu.assertNil(o1)
+    lu.assertNil(o2)
+  end
+  -- controls: Retribution from his talents, or declared with Retribution
+  -- talents known, is a known talent spec -> TWO_SPECS
+  for _, p in ipairs({ blockPaladin("talents", nil), blockPaladin("declared", "PALADIN_RETRIBUTION") }) do
+    o1, o2 = needBoth(p)
+    lu.assertNil(o1)
+    lu.assertEquals(o2 and o2.type, "TWO_SPECS")
+  end
+end
+
+function TestReputation:test_c1_ignored_roll_is_not_stored()
+  -- The guarded roll stores nothing: the head roll ({ENH}) made while his
+  -- talent spec was unknown is forgotten, so the belt roll ({RESTO}) after
+  -- his talents arrive is his first counted Need.
+  local sham, rogue, head, waist, healer = twoSpecWorld()
+  local unknown = F.clone(sham); unknown.lootSpecSource = "declared"; unknown.talentSpec = nil
+  local run = R().NewRun()
+  lu.assertNil(run:RecordNeed(unknown, head, eval(head, { unknown, rogue }), F.data, CTX))
+  local known = F.clone(unknown); known.talentSpec = "SHAMAN_ENHANCEMENT"
+  lu.assertNil(run:RecordNeed(known, waist, eval(waist, { known, rogue, healer }), F.data, CTX))
+  -- control: counted, the head roll would have made the belt roll TWO_SPECS
+  local run2 = R().NewRun()
+  lu.assertNil(run2:RecordNeed(known, head, eval(head, { known, rogue }), F.data, CTX))
+  lu.assertEquals(run2:RecordNeed(known, waist, eval(waist, { known, rogue, healer }), F.data, CTX).type, "TWO_SPECS")
+end

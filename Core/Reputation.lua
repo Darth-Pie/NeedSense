@@ -162,6 +162,14 @@ local function scanSpecs(player, item, data, isRoller)
   return false, bestGain, comparable
 end
 
+-- R45: rules 2 and 3 judge a player through the spec his talents show
+-- (off-spec backing, the talent spec's build reading). When it is unknown
+-- (the client can report spec ID 0) and the loot spec did not come from his
+-- talents, that judgement is incomplete: fail closed.
+local function talentSpecUnknown(player)
+  return player.talentSpec == nil and player.lootSpecSource ~= "talents"
+end
+
 -- Design 5.8 rule 3: Need on an item that was no upgrade for anyone under any
 -- spec of their class (for the roller: any backed spec, Task 19). Any doubt
 -- -> nil; so is a roller with no backed comparable spec (unmeasurable).
@@ -171,6 +179,7 @@ function Reputation.EvaluateNeedOnGreed(roller, won, players, verdict, data, ctx
   if verdict.unscored then return nil end
   if #verdict.unchecked > 0 then return nil end
   if not roller.inspected or roller.roleUnclear then return nil end
+  if talentSpecUnknown(roller) then return nil end -- R45
   if not ns.Eligibility.CanUse(roller, item, data) then return nil end
   -- R25a: both lists hold only real upgrades; anyone having one means the item
   -- was not greed for everyone (and keeps rules 1-3 mutually exclusive).
@@ -248,6 +257,7 @@ function Run:RecordNeed(player, item, verdict, data, ctx)
   if verdict.unscored then return nil end -- R18
   if #verdict.unchecked > 0 then return nil end
   if not player.inspected or player.roleUnclear then return nil end
+  if talentSpecUnknown(player) then return nil end -- R45: ignored, nothing stored
   if Reputation.IsExempt(player.guid, verdict) then return nil end
 
   local set = Reputation.FitSpecs(player, item, data)
