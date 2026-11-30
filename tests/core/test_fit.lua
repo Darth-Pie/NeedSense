@@ -178,7 +178,8 @@ function TestFit:test_stamina_counts_only_where_valued()
   -- not valued: neutral, never against (Frost: none; Affliction 0.2 < 0.25)
   near(fitOf({ STA = 12, ARMOR_BONUS = 100 }, "MAGE_FROST"), 0)
   near(fitOf({ STA = 10, SPELL_DAMAGE = 10 }, "WARLOCK_AFFLICTION"), 1)
-  -- a build boost makes stamina valued in the build profile
+  -- a profile boosted for stamina values it (StatFit takes any profile;
+  -- Build.Detect itself never calls stamina a build, R47)
   near(fitOf({ STA = 10, SPI = 10 }, "MAGE_FROST"), 0)
   near(fitOf({ STA = 10, SPI = 10 }, "MAGE_FROST", { stat = "STA", share = 0.5 }), 0.5)
 end

@@ -147,3 +147,56 @@ function TestBuild:test_profile_uses_spec_scores_through_profile_from()
   prof = NS.Build.Profile("HUNTER_MARKSMANSHIP", { stat = "AGI", share = 0.9 }, F.data)
   lu.assertEquals(prof.weights.AGI, 0.9)
 end
+
+-- C3 / R47: stamina is on nearly every item, and armor and weapon DPS come
+-- with the item type (R34, R39). None of them is ever a build, however many
+-- qualifying items carry it.
+local function geared(class, spec, pieces)
+  local equipped = {}
+  for slot, stats in pairs(pieces) do equipped[slot] = F.item({ slot = slot, stats = stats }) end
+  return F.player({ class = class, lootSpec = spec, equipped = equipped })
+end
+
+function TestBuild:test_stamina_armor_and_weapon_dps_are_never_builds()
+  -- A blue-geared Fury warrior: stamina on all six pieces, which Fury does
+  -- not score.
+  local fury = geared("WARRIOR", "WARRIOR_FURY", {
+    HEAD = { STR = 18, STA = 14, CRIT = 1 }, SHOULDER = { STR = 14, STA = 10 },
+    CHEST = { STR = 20, STA = 16, AGI = 6 }, LEGS = { STR = 18, STA = 15 },
+    HANDS = { STR = 12, STA = 9 }, FEET = { STR = 10, STA = 10, AGI = 4 } })
+  lu.assertNil(NS.Build.Detect(fury, "WARRIOR_FURY", F.data))
+  -- A Frost mage: INT / STA / spell damage on five pieces.
+  local frost = geared("MAGE", "MAGE_FROST", {
+    HEAD = { INT = 18, STA = 12, SPELL_DAMAGE = 14 }, SHOULDER = { INT = 12, STA = 10, SPELL_DAMAGE = 9 },
+    CHEST = { INT = 20, STA = 14, SPELL_DAMAGE = 18 }, LEGS = { INT = 18, STA = 13, SPELL_DAMAGE = 15 },
+    HANDS = { INT = 10, STA = 8, SPELL_DAMAGE = 9 } })
+  lu.assertNil(NS.Build.Detect(frost, "MAGE_FROST", F.data))
+  -- A rogue: base armor on every leather piece.
+  local rogue = geared("ROGUE", "ROGUE_COMBAT", {
+    HEAD = { AGI = 18, STA = 10, ARMOR = 140 }, SHOULDER = { AGI = 14, ARMOR = 130 },
+    CHEST = { AGI = 20, STA = 8, ARMOR = 170 }, LEGS = { AGI = 18, HIT = 1, ARMOR = 150 },
+    HANDS = { AGI = 12, ARMOR = 100 } })
+  lu.assertNil(NS.Build.Detect(rogue, "ROGUE_COMBAT", F.data))
+  -- Weapon DPS on four pieces (MM scores none of these stats).
+  local hunter = geared("HUNTER", "HUNTER_MARKSMANSHIP", {
+    MAINHAND = { AGI = 5, WEAPON_DPS = 40 }, OFFHAND = { AGI = 5, WEAPON_DPS = 30 },
+    RANGED = { AGI = 5, WEAPON_DPS = 45 }, HEAD = { AGI = 5, WEAPON_DPS = 1 } })
+  lu.assertNil(NS.Build.Detect(hunter, "HUNTER_MARKSMANSHIP", F.data))
+end
+
+function TestBuild:test_a_real_build_stat_still_wins_beside_stamina()
+  -- Stamina on all six pieces, spell damage on four: the build is spell
+  -- damage, its share counted over all six qualifying pieces.
+  local war = geared("WARRIOR", "WARRIOR_FURY", {
+    HEAD = { STR = 18, STA = 14, SPELL_DAMAGE = 5 }, SHOULDER = { STR = 14, STA = 10, SPELL_DAMAGE = 5 },
+    CHEST = { STR = 20, STA = 16, SPELL_DAMAGE = 5 }, LEGS = { STR = 18, STA = 15, SPELL_DAMAGE = 5 },
+    HANDS = { STR = 12, STA = 9 }, FEET = { STR = 10, STA = 10 } })
+  local b = NS.Build.Detect(war, "WARRIOR_FURY", F.data)
+  lu.assertEquals(b.stat, "SPELL_DAMAGE")
+  lu.assertAlmostEquals(b.share, 4 / 6, 1e-9)
+  -- Bonus armor (bought from the budget) can still be a build.
+  local tank = geared("ROGUE", "ROGUE_COMBAT", {
+    HEAD = { AGI = 18, ARMOR = 140, ARMOR_BONUS = 50 }, SHOULDER = { AGI = 14, ARMOR = 130, ARMOR_BONUS = 50 },
+    CHEST = { AGI = 20, ARMOR = 170, ARMOR_BONUS = 50 }, LEGS = { AGI = 18, ARMOR = 150, ARMOR_BONUS = 50 } })
+  lu.assertEquals(NS.Build.Detect(tank, "ROGUE_COMBAT", F.data).stat, "ARMOR_BONUS")
+end

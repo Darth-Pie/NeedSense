@@ -122,32 +122,33 @@ function TestReputation:test_role_unclear_roller_never_offends()
 end
 
 function TestReputation:test_build_reading_protects_roller()
-  -- Item: SPELL_DAMAGE 100 + STA 100. Frost scores no STA (weight 0).
-  -- Roller old chest: SD = 100/1.02, STA = s. Three more worn items carry STA,
-  -- so 4 qualifying items stack STA (buildMinItems 4) -> build stat STA, share 1
-  -- -> build weight STA = max(0,1)*budget 1 = 1.
+  -- Item: SPELL_DAMAGE 100 + SPI 50. Frost scores no SPI (weight 0).
+  -- Roller old chest: SD = 100/1.02, SPI = s. Three more worn items carry SPI,
+  -- so 4 qualifying items stack SPI (buildMinItems 4) -> build stat SPI, share 1
+  -- -> build weight SPI = max(0,1)*budget 1 = 1. (C3 / R47: stamina, which
+  -- this test used before, is never a build.)
   -- Spec reading: new 100, old 100/1.02 -> +2%.
-  -- Build reading: new 200, old 100/1.02 + s = 200/1.18 -> +18%  (s below).
-  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, STA = 100 },
+  -- Build reading: new 150, old 100/1.02 + s = 150/1.18 -> +18%  (s below).
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, SPI = 50 },
     name = "Robe", link = "[Robe]" })
-  local s = 200 / 1.18 - 100 / 1.02
+  local s = 150 / 1.18 - 100 / 1.02
   local function roller(withBuild)
     local p = F.player({ guid = "m", name = "Roller", equipped = {
-      CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 100 / 1.02, STA = withBuild and s or 0 } }) } })
+      CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 100 / 1.02, SPI = withBuild and s or 0 } }) } })
     if withBuild then
       for _, slot in ipairs({ "HEAD", "NECK", "BACK" }) do
-        p.equipped[slot] = F.item({ slot = slot, stats = { STA = 10 } })
+        p.equipped[slot] = F.item({ slot = slot, stats = { SPI = 10 } })
       end
     end
     return p
   end
-  -- Warlock: SD value only for him (STA score 0.2 weights STA 0.2: new = 120)
-  -- old 120/1.22 via SD*? -> use +22 on his own profile.
+  -- Warlock: the SD is all he values (Affliction scores no SPI): new = 100,
+  -- +22 on his own profile.
   local function warlock()
     return F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
-      equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, 120, 22) } })
+      equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, 100, 22) } })
   end
-  -- Control: without the STA-stacked gear both readings say +2 -> offense.
+  -- Control: without the SPI-stacked gear both readings say +2 -> offense.
   local r0 = roller(false)
   local o = R().EvaluateBiggerUpgrade(r0, true, eval(item, { r0, warlock() }), F.data, CTX)
   lu.assertNotNil(o)
@@ -486,16 +487,16 @@ function TestReputation:test_role_unclear_other_never_anchors()
 end
 
 function TestReputation:test_build_reading_best_other_weakened_by_build()
-  -- Warlock best other: spec +22 but his STA-stacked gear makes it +10 by
+  -- Warlock best other: spec +22 but his SPI-stacked gear makes it +10 by
   -- build (< 15). Roller mage +2 either way. Build reading must block.
-  -- Warlock STA score 0.2 (spec weight .2), build weight 1:
-  -- old chest SD x + STA y: x + .2y = 100/1.22 ; x + y = 100/1.10.
+  -- Affliction scores no SPI (spec weight 0), build weight 1:
+  -- old chest SD x + SPI y: x = 100/1.22 ; x + y = 100/1.10.
   local item, roller = chest(), mage(2)
-  local y = (100 / 1.10 - 100 / 1.22) / 0.8
-  local x = 100 / 1.22 - 0.2 * y
+  local x = 100 / 1.22
+  local y = 100 / 1.10 - x
   local w = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
-    equipped = { CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = x, STA = y } }) } })
-  for _, slot in ipairs({ "HEAD", "NECK", "BACK" }) do w.equipped[slot] = F.item({ slot = slot, stats = { STA = 10 } }) end
+    equipped = { CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = x, SPI = y } }) } })
+  for _, slot in ipairs({ "HEAD", "NECK", "BACK" }) do w.equipped[slot] = F.item({ slot = slot, stats = { SPI = 10 } }) end
   local v = eval(item, { roller, w })
   lu.assertAlmostEquals(v.bySpec[1].gainPct, 22, 1e-6)
   lu.assertAlmostEquals(v.byBuild[1].gainPct, 10, 1e-6)
@@ -736,16 +737,17 @@ function TestReputation:test_greed_incomparable_other_blocks()
 end
 
 -- R25: the by-build reading protects everyone.
+-- The test_build_reading_protects_roller numbers: an SPI build (R47).
 local function buildFixture()
-  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, STA = 100 },
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, SPI = 50 },
     name = "Robe", link = "[Robe]" })
-  local s = 200 / 1.18 - 100 / 1.02
+  local s = 150 / 1.18 - 100 / 1.02
   local function mageB(guid, withBuild)
     local p = F.player({ guid = guid, name = guid, equipped = {
-      CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 100 / 1.02, STA = withBuild and s or 0 } }) } })
+      CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 100 / 1.02, SPI = withBuild and s or 0 } }) } })
     if withBuild then
       for _, slot in ipairs({ "HEAD", "NECK", "BACK" }) do
-        p.equipped[slot] = F.item({ slot = slot, stats = { STA = 10 } })
+        p.equipped[slot] = F.item({ slot = slot, stats = { SPI = 10 } })
       end
     end
     return p
@@ -1145,23 +1147,23 @@ end
 
 function TestReputation:test_greed_source_build_reading_blocks()
   -- Frost sources: the consensus, and one rating SD at 0.5. Drop: chest
-  -- SD 100 + STA 10. The other mage wears an SD 102 chest, 4 STA pieces and 3
-  -- SPI pieces -> STA build, share 4/8. Spec reading: -1.96% under every
-  -- source. Build reading (STA weight 0.5): consensus 105/102 -> +2.94%, the
-  -- half-SD guide 55/51 -> +7.84% (real).
+  -- SD 100 + SPI 10. The other mage wears an SD 102 chest, 4 SPI pieces and 3
+  -- STA pieces -> SPI build (stamina is never one, R47), share 4/8. Spec
+  -- reading: -1.96% under every source. Build reading (SPI weight 0.5):
+  -- consensus 105/102 -> +2.94%, the half-SD guide 55/51 -> +7.84% (real).
   local function data(halfSD)
     local s = F.data.Specs.MAGE_FROST.scores
     local other = F.clone(s)
     if halfSD then other.SPELL_DAMAGE = 0.5 end
     return F.setSources(F.clone(F.data), "MAGE_FROST", { s, other })
   end
-  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, STA = 10 },
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, SPI = 10 },
     name = "Robe", link = "[Robe]" })
   local roller = mage(2)
   local n = F.player({ guid = "n", name = "Other", equipped = {
     CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 102 } }) } })
-  for _, slot in ipairs({ "HEAD", "NECK", "BACK", "WRIST" }) do n.equipped[slot] = F.item({ slot = slot, stats = { STA = 10 } }) end
-  for _, slot in ipairs({ "HANDS", "WAIST", "FEET" }) do n.equipped[slot] = F.item({ slot = slot, stats = { SPI = 1 } }) end
+  for _, slot in ipairs({ "HEAD", "NECK", "BACK", "WRIST" }) do n.equipped[slot] = F.item({ slot = slot, stats = { SPI = 10 } }) end
+  for _, slot in ipairs({ "HANDS", "WAIST", "FEET" }) do n.equipped[slot] = F.item({ slot = slot, stats = { STA = 1 } }) end
   local o, v = greed(roller, { roller, n }, item, data(true))
   lu.assertEquals(#v.bySpec + #v.byBuild, 0)
   lu.assertNil(o)

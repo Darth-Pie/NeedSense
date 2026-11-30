@@ -792,14 +792,15 @@ function TestRank:test_role_unclear_best_spec_uses_fit()
 end
 
 function TestRank:test_poor_fit_per_reading()
-  -- Spec reading only: worn FINGER1 INT 1/0.3 + STA 20, four STA pieces (STA
-  -- build, share 5/6). A SPI + INT ring: by spec +50% raw, fit 5/17; by
-  -- build the STA-rich FINGER1 outvalues FINGER2, which is replaced: -87.5%.
+  -- Spec reading only: worn FINGER1 INT 1/0.3 + AGI 20, four AGI pieces (AGI
+  -- build, share 5/6; stamina, used here before, is never a build: R47). A
+  -- SPI + INT ring: by spec +50% raw, fit 5/17; by build the AGI-rich
+  -- FINGER1 outvalues FINGER2, which is replaced: -87.5%.
   local ring = F.item({ slot = "FINGER", stats = { SPI = 12, INT = 5 } })
   local a = F.player({ guid = "a", name = "SpecOnly", equipped = {
-    FINGER1 = F.item({ slot = "FINGER", stats = { INT = 1 / 0.3, STA = 20 } }),
+    FINGER1 = F.item({ slot = "FINGER", stats = { INT = 1 / 0.3, AGI = 20 } }),
     FINGER2 = F.item({ slot = "FINGER", stats = { INT = 40 } }) } })
-  for _, slot in ipairs({ "HEAD", "NECK", "BACK", "WRIST" }) do a.equipped[slot] = F.item({ slot = slot, stats = { STA = 10 } }) end
+  for _, slot in ipairs({ "HEAD", "NECK", "BACK", "WRIST" }) do a.equipped[slot] = F.item({ slot = slot, stats = { AGI = 10 } }) end
   local v = NS.Rank.Evaluate(ring, { a }, F.data)
   near(NS.Rank.GainRange(a, ring, "MAGE_FROST", nil, F.data).consensus.gainPct, 50)
   near(NS.Rank.GainRange(a, ring, "MAGE_FROST", NS.Build.Detect(a, "MAGE_FROST", F.data), F.data).consensus.gainPct, -87.5)
@@ -807,7 +808,7 @@ function TestRank:test_poor_fit_per_reading()
   -- Build reading only: ring SPI 2 + INT 1 + bonus armor 60, by spec +2% (no
   -- upgrade). Four SPI pieces among nine (SPI build, share 4/9) make it
   -- +304% by build; there SPI is valued, but bonus armor (6 of 9 budget
-  -- points) is not: fit 3/9.
+  -- points) is not: fit 3/9. The three STA pieces only dilute the share.
   local sring = F.item({ slot = "FINGER", stats = { SPI = 2, INT = 1, ARMOR_BONUS = 60 } })
   local b = F.player({ guid = "b", name = "BuildOnly", equipped = {
     FINGER1 = old("FINGER1", "INT", 0.3, 0.3, 2), FINGER2 = F.item({ slot = "FINGER", stats = { INT = 40 } }) } })

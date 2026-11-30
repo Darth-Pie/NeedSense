@@ -19,6 +19,11 @@ function Build.Qualifies(player, item)
     and (item.reqLevel or 0) >= (player.level or 0) - D.buildLevelWindow
 end
 
+-- R47: never a build, however many items carry it. Stamina is on nearly
+-- every item (R39); base armor and weapon DPS come with the item type, not
+-- from its stat budget (R34).
+local NEVER_BUILD = { STA = true, ARMOR = true, WEAPON_DPS = true }
+
 -- Detects a stat the player's gear stacks although the spec scores it
 -- (nearly) not at all. Returns { stat = STAT, share = number } or nil.
 function Build.Detect(player, specId, data)
@@ -34,7 +39,7 @@ function Build.Detect(player, specId, data)
       qualifying = qualifying + 1
       for stat, amount in pairs(item.stats or {}) do
         local score = scores[stat]
-        if score == nil or score < D.buildLowScore then
+        if not NEVER_BUILD[stat] and (score == nil or score < D.buildLowScore) then
           counts[stat] = (counts[stat] or 0) + 1
           totals[stat] = (totals[stat] or 0) + amount
         end
