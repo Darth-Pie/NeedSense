@@ -1,6 +1,6 @@
 -- Test runner. Usage: lua5.1 tests/run.lua   (run from the repo root)
--- Later tasks may add an optional first argument (e.g. `probe`) to select a
--- different test directory; not implemented yet.
+-- Probe mode: `lua5.1 tests/run.lua probe` loads tests/wowstub.lua, skips
+-- CORE_FILES, and runs tests/probe/test_*.lua instead of tests/core/.
 
 package.path = "tests/lib/?.lua;tests/?.lua;" .. package.path
 
@@ -15,12 +15,17 @@ local lu = require("luaunit")
 local CORE_FILES = {
 }
 
-local TEST_DIR = "tests/core"
+local PROBE_MODE = arg and arg[1] == "probe"
+local TEST_DIR = PROBE_MODE and "tests/probe" or "tests/core"
 
 NS = {}
 
-for _, path in ipairs(CORE_FILES) do
-  assert(loadfile(path))("NeedSense", NS)
+if PROBE_MODE then
+  assert(loadfile("tests/wowstub.lua"))()
+else
+  for _, path in ipairs(CORE_FILES) do
+    assert(loadfile(path))("NeedSense", NS)
+  end
 end
 
 -- Command used to list a directory, chosen by OS (Windows path is untested
@@ -56,5 +61,8 @@ end
 for _, name in ipairs(testFiles) do
   assert(loadfile(TEST_DIR .. "/" .. name))("NeedSense", NS)
 end
+
+-- LuaUnit would treat `probe` as a test name
+if PROBE_MODE then arg[1] = nil end
 
 os.exit(lu.LuaUnit.run())

@@ -1,0 +1,8 @@
+## Interface: 120100
+## Title: NeedSense Probe
+## Notes: Disposable Phase 0 diagnostic. Dumps client behaviour into SavedVariables.
+## Author: NeedSense
+## Version: 0.0.1
+## SavedVariables: NeedSenseProbeDB
+# Placeholder interface number above: replace it with the 4th value of /dump GetBuildInfo() in the Forever client.
+Probe.lua

@@ -1,0 +1,222 @@
+-- NeedSense Probe: disposable Phase 0 diagnostic. Lua 5.1, one file, no abstractions.
+-- Everything it sees goes into NeedSenseProbeDB.log = { {t=, kind=, data=}, ... }.
+-- Kinds: event, api_result, register_failed, probe_error, info, post, note.
+
+local ADDON = ...
+
+-- SavedVariables load after this file runs, so the table is created lazily and
+-- topped up again on our ADDON_LOADED.
+local function db()
+  if type(NeedSenseProbeDB) ~= "table" then NeedSenseProbeDB = {} end
+  if type(NeedSenseProbeDB.log) ~= "table" then NeedSenseProbeDB.log = {} end
+  if NeedSenseProbeDB.autoPost == nil then NeedSenseProbeDB.autoPost = false end
+  return NeedSenseProbeDB
+end
+
+local function log(kind, data)
+  local d = db()
+  d.log[#d.log + 1] = { t = time(), kind = kind, data = data or {} }
+end
+
+local function say(msg) print("|cff33ccffNSProbe|r " .. tostring(msg)) end
+
+-- Pack all return values (keeps trailing nils via n); non-primitives become strings.
+local function pack(...)
+  local out = { n = select("#", ...) }
+  for i = 1, out.n do
+    local v = select(i, ...)
+    local tv = type(v)
+    if tv == "number" or tv == "string" or tv == "boolean" or tv == "nil" then
+      out[i] = v
+    else
+      out[i] = tostring(v)
+    end
+  end
+  return out
+end
+
+-- Safe call: pcall, log {ok, n, result, err}, return ok and the raw results.
+local function try(label, fn, ...)
+  if type(fn) ~= "function" then
+    log("api_result", { api = label, ok = false, err = "not a function: " .. type(fn) })
+    return false
+  end
+  return (function(ok, ...)
+    if ok then
+      log("api_result", { api = label, ok = true, result = pack(...) })
+    else
+      log("api_result", { api = label, ok = false, err = tostring((...)) })
+    end
+    return ok, ...
+  end)(pcall(fn, ...))
+end
+
+-- Resolve "C_Item.GetItemInfo" style names without erroring on missing tables.
+local function resolve(path)
+  local cur = _G
+  for part in path:gmatch("[^%.]+") do
+    if type(cur) ~= "table" then return nil end
+    cur = cur[part]
+  end
+  return cur
+end
+
+local function tryPath(path, ...)
+  local fn = resolve(path)
+  if fn == nil then
+    log("api_result", { api = path, ok = false, err = "missing" })
+    return false
+  end
+  return try(path, fn, ...)
+end
+
+local EVENTS = {
+  "START_LOOT_ROLL", "CANCEL_LOOT_ROLL", "CONFIRM_LOOT_ROLL", "LOOT_ROLLS_COMPLETE",
+  "LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNTER", "LOOT_HISTORY_ROLL_CHANGED",
+  "LOOT_HISTORY_ROLL_COMPLETE", "LOOT_HISTORY_FULL_UPDATE",
+  "CHAT_MSG_LOOT", "CHAT_MSG_SYSTEM", "CHAT_MSG_ADDON",
+  "INSPECT_READY", "GROUP_ROSTER_UPDATE", "PARTY_LOOT_METHOD_CHANGED",
+  "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN", "ACTIVE_TALENT_GROUP_CHANGED",
+}
+
+local API_NAMES = {
+  "GetLootRollItemInfo", "GetLootRollItemLink", "C_Item.GetItemStats", "GetItemStats",
+  "C_Item.GetDetailedItemLevelInfo", "C_Item.GetItemInfo", "C_TooltipInfo.GetHyperlink",
+  "C_ChatInfo.SendChatMessage", "SendChatMessage", "C_ChatInfo.SendAddonMessage",
+  "GetInventoryItemLink", "GetNumTalentTabs", "GetTalentTabInfo", "GetActiveTalentGroup",
+  "GetNumTalentGroups", "GetInspectSpecialization", "UnitGroupRolesAssigned",
+  "C_PartyInfo.GetLootMethod", "GetLootMethod", "CanInspect", "CheckInteractDistance",
+  "UnitFullName", "NotifyInspect", "UnitGUID", "UnitStat", "UnitAttackPower",
+  "UnitRangedAttackPower", "GetCritChance", "GetRangedCritChance", "GetSpellCritChance",
+  "UnitPowerMax",
+}
+
+local function itemDump(link)
+  log("note", { what = "item dump", link = link })
+  tryPath("C_Item.GetItemStats", link)
+  tryPath("GetItemStats", link)
+  tryPath("C_Item.GetDetailedItemLevelInfo", link)
+  tryPath("C_Item.GetItemInfo", link)
+  local ok, info = tryPath("C_TooltipInfo.GetHyperlink", link)
+  -- the generic result above is only a table address; log the lines explicitly
+  if ok and type(info) == "table" and type(info.lines) == "table" then
+    local lines = {}
+    for i, l in ipairs(info.lines) do
+      lines[i] = { left = tostring(l.leftText), right = tostring(l.rightText) }
+    end
+    log("api_result", { api = "C_TooltipInfo.GetHyperlink lines", ok = true, lines = lines })
+  end
+end
+
+local function post(why)
+  local msg = "NeedSense probe test post"
+  log("post", { why = why, msg = msg })
+  tryPath("C_ChatInfo.SendChatMessage", msg, "PARTY")
+  tryPath("SendChatMessage", msg, "PARTY")
+  tryPath("C_ChatInfo.SendAddonMessage", "NSPROBE", "ping", "PARTY")
+end
+
+local function inspectDump(unit)
+  for slot = 1, 19 do
+    tryPath("GetInventoryItemLink", unit, slot)
+  end
+  local ok, tabs = tryPath("GetNumTalentTabs", true)
+  local nTabs = (ok and type(tabs) == "number") and tabs or 3
+  for i = 1, nTabs do
+    tryPath("GetTalentTabInfo", i, true)
+    tryPath("GetTalentTabInfo", i, true, false, 2)
+  end
+  tryPath("GetActiveTalentGroup", true)
+  tryPath("GetNumTalentGroups", true)
+  tryPath("GetInspectSpecialization", unit)
+end
+
+local handlers = {}
+
+handlers.ADDON_LOADED = function(name)
+  if name == ADDON then db() end
+end
+
+handlers.START_LOOT_ROLL = function(rollID)
+  tryPath("GetLootRollItemInfo", rollID)
+  local ok, link = tryPath("GetLootRollItemLink", rollID)
+  if ok and type(link) == "string" then itemDump(link) end
+  if db().autoPost then post("autopost on START_LOOT_ROLL") end
+end
+
+handlers.INSPECT_READY = function() inspectDump("target") end
+
+local frame = CreateFrame("Frame")
+frame:SetScript("OnEvent", function(_, event, ...)
+  log("event", { event = event, args = pack(...) })
+  local h = handlers[event]
+  if h then
+    local ok, err = pcall(h, ...)
+    if not ok then log("probe_error", { event = event, err = tostring(err) }) end
+  end
+end)
+
+local function register(event)
+  local ok, err = pcall(frame.RegisterEvent, frame, event)
+  if not ok then log("register_failed", { event = event, err = tostring(err) }) end
+end
+
+register("ADDON_LOADED")
+for _, e in ipairs(EVENTS) do register(e) end
+
+local commands = {}
+
+function commands.api()
+  for _, n in ipairs(API_NAMES) do
+    local v = resolve(n)
+    log("info", { api = n, exists = v ~= nil, type = type(v) })
+  end
+  try("GetBuildInfo", GetBuildInfo)
+  log("info", { WOW_PROJECT_ID = WOW_PROJECT_ID })
+end
+
+function commands.inspect()
+  tryPath("CanInspect", "target")
+  tryPath("CheckInteractDistance", "target", 1)
+  tryPath("NotifyInspect", "target")
+end
+
+function commands.item(rest) itemDump(rest) end
+
+function commands.post() post("manual /nsprobe post") end
+
+function commands.autopost(rest)
+  db().autoPost = (rest == "on")
+  say("autoPost = " .. tostring(db().autoPost))
+end
+
+function commands.guid()
+  tryPath("UnitGUID", "target")
+  tryPath("UnitName", "target")
+  tryPath("UnitFullName", "target")
+end
+
+function commands.stats()
+  for i = 1, 5 do tryPath("UnitStat", "player", i) end
+  tryPath("UnitAttackPower", "player")
+  tryPath("UnitRangedAttackPower", "player")
+  tryPath("GetCritChance")
+  tryPath("GetRangedCritChance")
+  for school = 2, 7 do tryPath("GetSpellCritChance", school) end
+  tryPath("UnitPowerMax", "player", 0)
+end
+
+function commands.clear() db().log = {} end
+
+SlashCmdList["NEEDSENSEPROBE"] = function(msg)
+  local cmd, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
+  local fn = commands[cmd]
+  if not fn then
+    say("commands: api inspect item <link> post autopost on|off guid stats clear")
+    return
+  end
+  local ok, err = pcall(fn, rest)
+  if not ok then log("probe_error", { cmd = cmd, err = tostring(err) }) end
+  say(cmd .. " done, log entries: " .. #db().log)
+end
+SLASH_NEEDSENSEPROBE1 = "/nsprobe"
