@@ -1,25 +1,36 @@
 # NeedSense
 
-NeedSense is a World of Warcraft: Forever addon (Lua 5.1) that helps you judge
-gear against what your character actually needs, backed by a Python generator
-that builds the addon's stat data. The repository root is the shipped addon
-folder.
+NeedSense is a World of Warcraft: Forever addon (Lua 5.1). When a
+Bind-on-Pickup item comes up for a group roll, it works out who the item is
+the biggest upgrade for, by loot spec and by gear build, and posts a short,
+neutral recommendation in party or raid chat ("close call" when the guides
+disagree). It also remembers players who rolled Need on items that were far
+better for someone else, and warns you privately when you group with them
+again. Its stat values are an average of published Forever stat guides,
+built into `Data/` by a Python generator. The repository root is the
+shipped addon folder.
 
-Design doc: [docs/superpowers/specs/2026-11-30-needsense-design.md](docs/superpowers/specs/2026-11-30-needsense-design.md)
+- Design: [docs/superpowers/specs/2026-11-30-needsense-design.md](docs/superpowers/specs/2026-11-30-needsense-design.md)
+- Adding Icy Veins and Wowhead sources by hand: [docs/adding-sources.md](docs/adding-sources.md)
+- What the Forever client really does (probe findings): [docs/forever-client-notes.md](docs/forever-client-notes.md)
 
 ## Development
 
-Lua tests (Lua 5.1 or LuaJIT; on Debian/Ubuntu `apt-get install lua5.1`):
+Lua tests (Lua 5.1 or LuaJIT; on Debian/Ubuntu `apt-get install lua5.1`), in
+three modes:
 
-    lua5.1 tests/run.lua
+    lua5.1 tests/run.lua            # the Core engine on hand-written fixtures (tests/core)
+    lua5.1 tests/run.lua probe      # the probe addon on a WoW API stub (tests/probe)
+    lua5.1 tests/run.lua realdata   # the Core engine on the generated Data/ (tests/realdata)
 
 Python tests (Python 3.11+, stdlib only plus pytest):
 
     pip install -r tools/requirements-dev.txt
     cd tools && python -m pytest -q
 
-Data generator (available once the generator lands):
+Data generator (rebuilds `Data/` from `statdata/`; `--check` only compares):
 
+    cd tools && python -m needsense_data build --root ..
     cd tools && python -m needsense_data build --root .. --check
 
 Source change detector (fetches every transcribed guide page and compares

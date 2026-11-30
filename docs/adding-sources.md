@@ -84,8 +84,14 @@ Stat names must come from `statdata/stats.toml` (for example `STR`, `AGI`, `STA`
 5. **Armor (R35).** When a guide says "Armor", write both `"ARMOR"` and `"ARMOR_BONUS"` in the same inner list, at that position: `["ARMOR", "ARMOR_BONUS"]`.
 6. **Healer spell power (R36).** For Paladin Holy, Priest Holy and Discipline, Shaman Restoration and Druid Restoration, "Spell Power", "Healing Power", "Healing" or "+Healing" becomes `"SPELL_DAMAGE"` and `"HEALING"` in the same inner list at that position. If the guide already lists both separately, leave them as published.
 7. **Caster hit and crit (R37).** For all Mage and Warlock specs, Priest Shadow, Holy and Discipline, Shaman Elemental and Restoration, Druid Balance and Restoration and Paladin Holy, "Hit" is `SPELL_HIT` and "Crit" is `SPELL_CRIT`. Hit caps go on `SPELL_HIT` too. Melee and ranged specs keep `HIT` and `CRIT`. Enhancement, Retribution and Feral are melee. If the page says "spell hit" or "spell crit" outright, that is already the right stat.
-8. **Unknown stats are left out and noted.** If a guide names something Forever doesn't have (Expertise is one) or something not in `stats.toml`, leave it out of `order` and `caps`, and say so in `note`.
-9. **Note anything ambiguous.** If you made a judgement call, write what the page said and what you chose. Mention the rule you applied, for example "R37: Hit -> SPELL_HIT".
+8. **Wordings the transcribers have met so far** (keep them the same, and say so in `note`):
+   - Hunter guides' "Attack Power" is ranged attack power: `RAP`.
+   - "Spell Piercing", "Spell Pierce" or "Spell Penetration": `SPELL_PENETRATION`.
+   - "Weapon Damage": `WEAPON_DPS`.
+   - "Avoidance" (tank guides; the pages don't define it): `DODGE` and `PARRY` in the same inner list, and say in `note` that the page does not define it. Don't add `BLOCK`.
+   - Caster DPS guides' (Mage, Warlock, Shadow, Elemental, Balance) "Spell Power": `SPELL_DAMAGE`. Healers follow rule 6 instead.
+9. **Unknown stats are left out and noted.** If a guide names something Forever doesn't have (Expertise is one) or something not in `stats.toml`, leave it out of `order` and `caps`, and say so in `note`.
+10. **Note anything ambiguous.** If you made a judgement call, write what the page said and what you chose. Mention the rule you applied, for example "R37: Hit -> SPELL_HIT".
 
 Two more small things: a stat can appear only once per source, so if a page repeats a stat, keep its first position and note it. And don't invent numbers; leave `caps` empty if the page gives none.
 
@@ -100,12 +106,17 @@ python -m needsense_data check-sources --root .. --update
 cd ..
 lua5.1 tests/run.lua
 lua5.1 tests/run.lua probe
+lua5.1 tests/run.lua realdata
 cd tools && python -m pytest -q
 ```
 
 - `build` checks your TOML and regenerates `Data/Stats.lua`, `Data/Classes.lua` and `Data/Specs.lua`. It prints a table of how well each spec's sources agree. It fails with a clear message if a stat name or tier is wrong.
+- `lua5.1 tests/run.lua realdata` judges the owner's examples with the new numbers. If one of them changes outcome, stop and look: the new source may be right, but a changed verdict on a named example needs the owner's eye, not an edited test.
 - `check-sources --update` fetches the pages it is allowed to read and records their fingerprints in `statdata/source-hashes.json`. Icy Veins and Wowhead pages will report errors or not change; that's expected and fine.
-- Run `python -m needsense_data build --root .. --check` last. It must exit 0, because it's what CI runs. If it complains, you forgot to commit the regenerated `Data/` files.
+- Run `python -m needsense_data build --root .. --check` last. It must exit 0, because it's what CI runs. It compares the `Data/` files in your folder with what `statdata/` produces now, and does not look at commits:
+  - "Data/ is stale; run build" (exit 1): `Data/` doesn't match `statdata/`. You changed a TOML file after the last `build`, or `Data/` was edited by hand (never do that). Run `build` again.
+  - "error: ..." (exit 2): a TOML file is wrong. The message names the file and the field.
+  - On Windows, a checkout from before `.gitattributes` (LF line endings for every file) can hold `Data/` files with CRLF line endings, which `--check` also calls stale. Delete `Data/*.lua` and run `git checkout -- Data` to get them back with LF.
 
 Commit the source file(s), the `Data/` files and `statdata/source-hashes.json` together.
 

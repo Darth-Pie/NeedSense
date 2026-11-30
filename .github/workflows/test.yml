@@ -5,19 +5,31 @@ on:
   pull_request:
 
 jobs:
-  test:
+  lua:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Install Lua 5.1
-        run: sudo apt-get install -y lua5.1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.1
       - name: Lua tests
         run: lua5.1 tests/run.lua
+      - name: Probe tests
+        run: lua5.1 tests/run.lua probe
       - name: Lua tests on the generated data
         run: lua5.1 tests/run.lua realdata
+
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
       - name: Install Python dev dependencies
         run: pip install -r tools/requirements-dev.txt
       - name: Python tests
