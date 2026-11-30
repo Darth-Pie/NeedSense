@@ -13,6 +13,9 @@ local lu = require("luaunit")
 --   Core/Eligibility.lua, Core/LootSpec.lua, Core/Build.lua, Core/Evidence.lua,
 --   Core/Rank.lua, Core/Format.lua, Core/Reputation.lua
 local CORE_FILES = {
+  "Data/Stats.lua",
+  "Data/Classes.lua",
+  "Data/Specs.lua",
   "Core/Defaults.lua",
   "Core/Value.lua",
   "Core/Fit.lua",
