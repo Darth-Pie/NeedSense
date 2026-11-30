@@ -7,3 +7,10 @@ order = [["AGI"], ["HIT"], ["CRIT"], ["RAP"]]
 caps = { HIT = 9 }
 standin = false
 note = ""
+
+[[source]]
+name = "Example Rank Two"
+url = "https://example.test/guide/mm2"
+read_on = "2026-11-12"
+kind = "rank"
+order = [["RAP"], ["CRIT"], ["HIT"]]
