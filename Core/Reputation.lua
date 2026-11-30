@@ -185,69 +185,66 @@ function Reputation.EvaluateNeedOnGreed(roller, won, players, verdict, data, ctx
   }
 end
 
--- Rule 2: the spec a Need roll is for (spec readings, fit-adjusted values).
--- R17/R32: an off-spec only when BOTH hold, else the loot spec:
--- * the loot spec gains nothing: its consensus value is <= tolerance and,
---   with enough sources (design 5.5), so is its highest source value
---   (unmeasurable counts as nothing). R38: CLASS fit (a poor fit would help
---   move the roll to another spec);
--- * the off-spec is a real upgrade by its consensus (ns.Fit.IsReal) and,
---   with enough sources, by every source (allReal). SPEC fit (a good fit
---   would help).
--- Among qualifying off-specs the highest consensus value wins (an empty slot
--- above any number); ties go to the first spec id in sorted order.
-function Reputation.AttributeSpec(player, item, data)
-  local D = ns.Defaults
-  local loot = player.lootSpec
-  if data.Specs[loot] then
-    local r = ns.Rank.GainRange(player, item, loot, nil, data, true)
-    if r.value ~= nil then
-      if r.value > D.tolerance then return loot end
-      if ns.Rank.UsesSources(loot, data) and r.high > D.tolerance then return loot end
-    end
-  end
+-- Rule 2 (R40): the specs of the player's class that can explain a Need on
+-- `item`, as a set { [specId] = true }. A spec is in it when the item is a
+-- real upgrade (ns.Fit.IsReal) under ANY reading of that spec: the consensus
+-- or any source, under the spec profile or the build profile. SPEC fit (the
+-- question is "whose stats are these?"); fit-adjusted ranges come from
+-- ns.Rank.GainRange (anyReal: some source is real).
+local function explains(player, item, specId, build, data)
+  local r = ns.Rank.GainRange(player, item, specId, build, data)
+  return ns.Fit.IsReal(r.consensus, r.fit) or r.anyReal
+end
 
-  local ids = {}
+function Reputation.FitSpecs(player, item, data)
+  local set = {}
   for id, spec in pairs(data.Specs) do
-    if spec.class == player.class then ids[#ids + 1] = id end
-  end
-  table.sort(ids)
-
-  local bestId, bestValue
-  for _, id in ipairs(ids) do
-    local r = ns.Rank.GainRange(player, item, id, nil, data)
-    if ns.Fit.IsReal(r.consensus, r.fit)
-        and (not ns.Rank.UsesSources(id, data) or r.allReal)
-        and (bestValue == nil or r.value > bestValue) then
-      bestId, bestValue = id, r.value
+    if spec.class == player.class
+        and (explains(player, item, id, nil, data)
+          or explains(player, item, id, ns.Build.Detect(player, id, data), data)) then
+      set[id] = true
     end
   end
-  return bestId or loot
+  return set
+end
+
+-- True when some spec is in every set of `sets`.
+local function hasCommonSpec(sets)
+  for id in pairs(sets[1]) do
+    local all = true
+    for i = 2, #sets do
+      if not sets[i][id] then all = false break end
+    end
+    if all then return true end
+  end
+  return false
 end
 
 local Run = {}
 Run.__index = Run
 
 function Reputation.NewRun()
-  return setmetatable({ specs = {}, counts = {}, fired = {} }, Run)
+  return setmetatable({ sets = {}, fired = {} }, Run)
 end
 
+-- Design 5.8 rule 2 (R40): every counted Need stores its FitSpecs set per
+-- GUID for this run; TWO_SPECS (once per GUID per run) when the player has
+-- two or more sets and no single spec explains every one of those Needs
+-- (their intersection is empty). A Need that no spec explains (empty set)
+-- is ignored. Loot spec changes do not matter: only what was Needed counts.
 function Run:RecordNeed(player, item, verdict, data, ctx)
   if verdict.unscored then return nil end -- R18
   if #verdict.unchecked > 0 then return nil end
   if not player.inspected or player.roleUnclear then return nil end
   if Reputation.IsExempt(player.guid, verdict) then return nil end
 
-  local specId = Reputation.AttributeSpec(player, item, data)
-  if not specId then return nil end
+  local set = Reputation.FitSpecs(player, item, data)
+  if next(set) == nil then return nil end
   local guid = player.guid
-  local set = self.specs[guid]
-  if not set then set = {}; self.specs[guid] = set; self.counts[guid] = 0 end
-  if not set[specId] then
-    set[specId] = true
-    self.counts[guid] = self.counts[guid] + 1
-  end
-  if self.counts[guid] >= 2 and not self.fired[guid] then
+  local sets = self.sets[guid]
+  if not sets then sets = {}; self.sets[guid] = sets end
+  sets[#sets + 1] = set
+  if #sets >= 2 and not self.fired[guid] and not hasCommonSpec(sets) then
     self.fired[guid] = true
     return {
       type = "TWO_SPECS",

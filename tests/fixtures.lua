@@ -131,6 +131,16 @@ spec("WARLOCK_AFFLICTION", "WARLOCK", "Affliction", "Affli", "DPS", 1, { "afflic
   { SPELL_DAMAGE = 1.0, SPELL_HIT = 0.8, SPELL_CRIT = 0.4, STA = 0.2 }, "SPELL_CRIT", 3)
 spec("PRIEST_HOLY", "PRIEST", "Holy", "Holy", "HEALER", 2, { "holy" },
   { HEALING = 1.0, SPELL_DAMAGE = 0.2, MP5 = 0.6, INT = 0.4 }, "MP5", 2)
+-- R40 (rule 2): the priest's other two trees (the generated data has all
+-- three). Each spec values stats the others do not, so an item's spec-fit
+-- set can be any one or two of them: Shadow alone values SPELL_DAMAGE and
+-- SPELL_HIT, Holy alone HEALING (Discipline scores it 0.2, below
+-- buildLowScore), Shadow and Discipline SPELL_CRIT, Holy and Discipline MP5,
+-- all three INT.
+spec("PRIEST_SHADOW", "PRIEST", "Shadow", "Shadow", "DPS", 3, { "shadow", "spriest" },
+  { SPELL_DAMAGE = 1.0, SPELL_HIT = 0.8, SPELL_CRIT = 0.5, INT = 0.3 }, "SPELL_CRIT", 2)
+spec("PRIEST_DISCIPLINE", "PRIEST", "Discipline", "Disc", "HEALER", 1, { "disc", "discipline" },
+  { INT = 0.7, MP5 = 0.8, SPELL_CRIT = 0.4, HEALING = 0.2 }, "MP5", 2)
 spec("HUNTER_MARKSMANSHIP", "HUNTER", "Marksmanship", "MM", "DPS", 2, { "mm", "marks", "marksmanship" },
   { AGI = 0.6, RAP = 0.6, CRIT = 0.5, HIT = 0.5 }, "HIT", 2)
 spec("SHAMAN_ENHANCEMENT", "SHAMAN", "Enhancement", "Enh", "DPS", 2, { "enh", "enhance", "enhancement" },

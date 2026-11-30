@@ -234,54 +234,67 @@ function TestReputation:test_unknown_or_unusable_roller_records_nothing()
   lu.assertNil(R().EvaluateBiggerUpgrade(lk, true, eval(mailItem, { lk, hunter }), F.data, CTX))
 end
 
-function TestReputation:test_attribute_spec()
+-- R40 (rule 2): FitSpecs returns, as a set, every spec of the player's class
+-- that can explain the roll: the item is a real upgrade (ns.Fit.IsReal, by
+-- SPEC fit) under some reading of it.
+local function specSet(...)
+  local s = {}
+  for _, id in ipairs({ ... }) do s[id] = true end
+  return s
+end
+
+function TestReputation:test_fit_specs()
   local sham = function(extra)
     return F.player({ guid = "s", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT", equipped = extra })
   end
+  local fs = function(p, item, data) return R().FitSpecs(p, item, data or F.data) end
   -- Leather belts that fit one spec each (design 5.4): AGI 100 + HEALING 10
-  -- (Enh fit 100/105), HEALING 100 + AGI 10 (Resto fit 50/60).
+  -- (Enh fit 100/105, Resto 5/105), HEALING 100 + AGI 10 (Resto fit 50/60).
   local item = F.item({ slot = "WAIST", armorType = "LEATHER", stats = { AGI = 100, HEALING = 10 } })
   local heal = F.item({ slot = "WAIST", armorType = "LEATHER", stats = { HEALING = 100, AGI = 10 } })
-  -- loot spec real upgrade: enh new 60 (AGI .6), old 60/1.2 -> +20 -> ENH
+  -- Enh +20 -> {ENH}. Resto reads the AGI-only belt as worthless (zeroCurrent,
+  -- an empty slot) but its fit is poor.
   local p = sham({ WAIST = old("WAIST", "AGI", 0.6, 60, 20) })
-  lu.assertEquals(R().AttributeSpec(p, item, F.data), "SHAMAN_ENHANCEMENT")
-  -- R17: a loot-spec gain that is positive but not real stays put although an
-  -- off-spec gains a lot. Warrior, plate helm STR 12 + STA 10 (good fit for
-  -- both specs): Fury +2, Protection 16 vs 5.88 -> +172% -> FURY
+  lu.assertEquals(fs(p, item), specSet("SHAMAN_ENHANCEMENT"))
+  -- Was R17 (loot spec kept on any positive gain): Fury +2% under every guide
+  -- is no real upgrade, Protection's +172% is -> {PROT}
   local helm = F.item({ slot = "HEAD", armorType = "PLATE", stats = { STR = 12, STA = 10 } })
   local war = F.player({ guid = "x", class = "WARRIOR", lootSpec = "WARRIOR_FURY",
     equipped = { HEAD = F.item({ slot = "HEAD", stats = { STR = 12 / 1.02 } }) } })
-  lu.assertEquals(R().AttributeSpec(war, helm, F.data), "WARRIOR_FURY")
-  -- enh -10 (a downgrade): off-spec resto new 50, old 50/1.3 -> +30 real -> RESTO
+  lu.assertEquals(fs(war, helm), specSet("WARRIOR_PROTECTION"))
+  -- enh -10 (a downgrade), resto +30 -> {RESTO}
   p = sham({ WAIST = F.item({ slot = "WAIST", stats = { AGI = 6 / 0.9 / 0.6, HEALING = 50 / 1.3 / 0.5 } }) })
-  lu.assertEquals(R().AttributeSpec(p, heal, F.data), "SHAMAN_RESTORATION")
-  -- enh +0; resto worthless current (zeroCurrent -> emptySlot) beats any number
+  lu.assertEquals(fs(p, heal), specSet("SHAMAN_RESTORATION"))
+  -- enh +0; resto worthless current (zeroCurrent -> emptySlot) -> {RESTO}
   p = sham({ WAIST = F.item({ slot = "WAIST", stats = { AGI = 10 } }) })
-  lu.assertEquals(R().AttributeSpec(p, heal, F.data), "SHAMAN_RESTORATION")
-  -- exactly +5 on loot spec counts as real (>= 5 - tol)
+  lu.assertEquals(fs(p, heal), specSet("SHAMAN_RESTORATION"))
+  -- exactly +5 counts as real (>= 5 - tol)
   p = sham({ WAIST = old("WAIST", "AGI", 0.6, 60, 5) })
-  lu.assertEquals(R().AttributeSpec(p, item, F.data), "SHAMAN_ENHANCEMENT")
-  -- nothing comparable: two-hander equipped, off-hand item -> loot spec
+  lu.assertEquals(fs(p, item), specSet("SHAMAN_ENHANCEMENT"))
+  -- Was "loot spec" below; now nothing explains the roll -> {}.
+  -- nothing comparable: two-hander equipped, off-hand item
   local oh = F.item({ slot = "WEAPON_OH", stats = { AGI = 10 } })
   p = sham({ MAINHAND = F.item({ slot = "WEAPON_2H", stats = { AGI = 5 } }) })
-  lu.assertEquals(R().AttributeSpec(p, oh, F.data), "SHAMAN_ENHANCEMENT")
-  -- all tied at 0 (nothing gains): alphabetically first spec id wins
+  lu.assertEquals(fs(p, oh), {})
+  -- nothing gains: enh 0%, resto -50%
   local flat = F.item({ slot = "WAIST", armorType = "LEATHER", stats = { AGI = 100, HEALING = 100 } })
   p = sham({ WAIST = F.item({ slot = "WAIST", stats = { AGI = 100, HEALING = 200 } }) })
-  -- enh: 60 vs 60 -> 0 ; resto: 50 vs 100 -> -50 ; enh highest and loot spec
-  lu.assertEquals(R().AttributeSpec(p, flat, F.data), "SHAMAN_ENHANCEMENT")
-  p.lootSpec = "SHAMAN_RESTORATION"
-  -- resto -50 (loot spec, not positive); enh 0 is not a real upgrade -> loot spec
-  lu.assertEquals(R().AttributeSpec(p, flat, F.data), "SHAMAN_RESTORATION")
-  -- R17: mail belt, enh +4 (positive, not real), healing sliver makes resto
-  -- zeroCurrent (emptySlot, real) -> still ENH
+  lu.assertEquals(fs(p, flat), {})
+  -- mail belt: enh +4 (positive, not real); the healing sliver makes resto
+  -- zeroCurrent, but its fit is 2/102
   local belt = F.item({ slot = "WAIST", armorType = "MAIL", stats = { AGI = 100, HEALING = 4 } })
   p = sham({ WAIST = old("WAIST", "AGI", 0.6, 60, 4) })
-  lu.assertEquals(R().AttributeSpec(p, belt, F.data), "SHAMAN_ENHANCEMENT")
-  -- every spec downgrades (enh -100, resto -50) -> loot spec
+  lu.assertEquals(fs(p, belt), {})
+  -- every spec downgrades (enh -100, resto -50)
   local down = F.item({ slot = "WAIST", armorType = "MAIL", stats = { HEALING = 50 } })
   p = sham({ WAIST = F.item({ slot = "WAIST", stats = { AGI = 50, HEALING = 100 } }) })
-  lu.assertEquals(R().AttributeSpec(p, down, F.data), "SHAMAN_ENHANCEMENT")
+  lu.assertEquals(fs(p, down), {})
+  -- only the player's own class: the mage's SD chest is real for Affliction
+  -- and Shadow too, but neither is his
+  local robe = chest()
+  local m = mage(20)
+  lu.assertEquals(fs(m, robe), specSet("MAGE_FROST"))
+  lu.assertTrue(fs(lock(20), robe).WARLOCK_AFFLICTION)
 end
 
 -- Two-spec scenario helpers.
@@ -290,11 +303,13 @@ local function twoSpecWorld()
     equipped = { HEAD = old("HEAD", "AGI", 0.6, 60, 20), WAIST = old("WAIST", "AGI", 0.6, 60, 0) } })
   local rogue = F.player({ guid = "r", name = "Rog", class = "ROGUE", lootSpec = "ROGUE_COMBAT",
     equipped = { HEAD = old("HEAD", "AGI", 0.6, 60, 20), WAIST = old("WAIST", "AGI", 0.6, 60, 20) } })
-  -- roll 1: leather head AGI 100 -> enh +20 (loot spec real) -> ENH; rogue +20
+  -- roll 1: leather head AGI 100 -> enh +20, Resto weighs no AGI -> {ENH};
+  -- rogue +20
   local head = F.item({ slot = "HEAD", armorType = "LEATHER", stats = { AGI = 100 }, name = "Helm", link = "[Helm]" })
   -- roll 2: leather waist HEALING 100 + AGI 10 (Resto fit 50/60); enh -90%,
-  -- resto zeroCurrent (emptySlot, good fit) -> RESTO. The belt is a poor fit
-  -- for the rogue; the healer's +20 keeps it non-exempt.
+  -- resto zeroCurrent (emptySlot, good fit) -> {RESTO}: no spec explains
+  -- both rolls. The belt is a poor fit for the rogue; the healer's +20 keeps
+  -- it non-exempt.
   local waist = F.item({ slot = "WAIST", armorType = "LEATHER", stats = { HEALING = 100, AGI = 10 },
     name = "Belt", link = "[Belt]" })
   local healer = F.player({ guid = "h", name = "Heals", class = "SHAMAN", lootSpec = "SHAMAN_RESTORATION",
@@ -321,6 +336,12 @@ function TestReputation:test_two_specs_once_per_run()
   -- third need: no second offense
   lu.assertNil(run:RecordNeed(sham, head, eval(head, { sham, rogue }), F.data, ctx))
   lu.assertNil(run:RecordNeed(sham, waist, eval(waist, { sham, rogue, healer }), F.data, ctx))
+  -- once per GUID, not per run: a second two-spec shaman in the same run
+  -- gets his own offense (once)
+  local twin = F.clone(sham); twin.guid, twin.name = "s2", "Twin"
+  lu.assertNil(run:RecordNeed(twin, head, eval(head, { twin, rogue }), F.data, ctx))
+  lu.assertEquals(run:RecordNeed(twin, waist, eval(waist, { twin, rogue, healer }), F.data, ctx).type, "TWO_SPECS")
+  lu.assertNil(run:RecordNeed(twin, waist, eval(waist, { twin, rogue, healer }), F.data, ctx))
   -- another run starts fresh
   local run2 = R().NewRun()
   lu.assertNil(run2:RecordNeed(sham, head, eval(head, { sham, rogue }), F.data, ctx))
@@ -336,8 +357,8 @@ function TestReputation:test_two_specs_survives_lootspec_change()
   local run = R().NewRun()
   local ctx = { time = 5000, instance = "SSC" }
   lu.assertNil(run:RecordNeed(sham, head, eval(head, { sham, rogue }), F.data, ctx))
-  -- player re-specs mid-run: loot spec becomes Restoration. Belt: resto
-  -- zeroCurrent -> loot spec real -> RESTO (enh already remembered).
+  -- player re-specs mid-run: loot spec becomes Restoration. The belt is
+  -- {RESTO} whatever the loot spec; the head's {ENH} is still remembered.
   sham.lootSpec = "SHAMAN_RESTORATION"
   local o = run:RecordNeed(sham, waist, eval(waist, { sham, rogue, healer }), F.data, ctx)
   lu.assertNotNil(o)
@@ -345,8 +366,8 @@ function TestReputation:test_two_specs_survives_lootspec_change()
 end
 
 function TestReputation:test_record_need_ignores_unreliable_rolls()
-  -- Each ignored roll uses the belt (would be attributed RESTO) in its own run,
-  -- then a head roll (ENH). If the belt had been remembered, the head roll
+  -- Each ignored roll uses the belt ({RESTO} if counted) in its own run,
+  -- then a head roll ({ENH}). If the belt had been remembered, the head roll
   -- would return TWO_SPECS; it must be nil.
   local sham, rogue, head, waist, healer = twoSpecWorld()
   local ctx = { time = 1, instance = "x" }
@@ -1415,102 +1436,6 @@ function TestReputation:test_greed_shaky_spec_raw_gain_blocks_despite_poor_fit()
   lu.assertNotNil((greed(roller, { roller, bare }, band(), d)))
 end
 
--- ===== R32: robust off-spec attribution (rule 2) =====
-
--- Plate helm STR 12 + STA 10: stamina is neutral, STR valued by both: fit 1.
-local function plate() return F.item({ slot = "HEAD", armorType = "PLATE", stats = { STR = 12, STA = 10 },
-  name = "Helm", link = "[Helm]" }) end
-
-local function warrior(loot, worn)
-  return F.player({ guid = "x", name = "War", class = "WARRIOR", lootSpec = loot,
-    equipped = { HEAD = F.item({ slot = "HEAD", stats = worn }) } })
-end
-
-function TestReputation:test_r32_loot_spec_gain_under_any_guide_keeps_loot_spec()
-  -- The reviewer's case. Fury guides rate STA 0.1 and 0.2 while the
-  -- consensus does not (like a game-math floor). Worn helm STR 12.2:
-  -- Fury consensus 12/12.2 = -1.6%, guides +6.6% and +14.8%. Protection:
-  -- +162% under every guide.
-  local d = F.setSources(F.clone(F.data), "WARRIOR_FURY", {
-    { STR = 1.0, AGI = 0.6, CRIT = 0.6, HIT = 0.6, AP = 0.5, STA = 0.1 },
-    { STR = 1.0, AGI = 0.6, CRIT = 0.6, HIT = 0.6, AP = 0.5, STA = 0.2 } })
-  local p = warrior("WARRIOR_FURY", { STR = 12.2 })
-  local r = NS.Rank.GainRange(p, plate(), "WARRIOR_FURY", nil, d)
-  lu.assertTrue(type(r.value) == "number" and r.value < 0)
-  near(r.low, 13 / 12.2 * 100 - 100)
-  lu.assertEquals(R().AttributeSpec(p, plate(), d), "WARRIOR_FURY")
-  -- control: guides agreeing with the consensus -> Fury gains nothing anywhere
-  lu.assertEquals(R().AttributeSpec(p, plate(), F.data), "WARRIOR_PROTECTION")
-end
-
-function TestReputation:test_r32_off_spec_must_be_real_under_every_guide()
-  -- Loot spec Fury, worn helm STR 20: -40% under every guide. Protection:
-  -- consensus 16/10 = +60%, but a guide rating STA 0.5 / STR 0.9 reads
-  -- 15.8/18 = -12% (fit 1, a good fit): not real under every guide.
-  local d = F.setSources(F.clone(F.data), "WARRIOR_PROTECTION", {
-    F.data.Specs.WARRIOR_PROTECTION.scores, { STA = 0.5, DEFENSE = 0.8, STR = 0.9, AGI = 0.4, ARMOR = 0.5 } })
-  local p = warrior("WARRIOR_FURY", { STR = 20 })
-  local r = NS.Rank.GainRange(p, plate(), "WARRIOR_PROTECTION", nil, d)
-  near(r.value, 60)
-  near(r.low, 15.8 / 18 * 100 - 100)
-  lu.assertEquals(R().AttributeSpec(p, plate(), d), "WARRIOR_FURY")
-  lu.assertEquals(R().AttributeSpec(p, plate(), F.data), "WARRIOR_PROTECTION")
-  -- inclusive: a guide reading exactly +5% is enough (STA 0.5 / STR 0.6:
-  -- the helm is worth 12.2, worn STR 12.2/1.05/0.6 -> +5%, which computes as
-  -- 4.9999999999999973)
-  local d5 = F.setSources(F.clone(F.data), "WARRIOR_PROTECTION", {
-    F.data.Specs.WARRIOR_PROTECTION.scores, { STA = 0.5, DEFENSE = 0.8, STR = 0.6, AGI = 0.4, ARMOR = 0.5 } })
-  local p5 = warrior("WARRIOR_FURY", { STR = 12.2 / 1.05 / 0.6 })
-  local low5 = NS.Rank.GainRange(p5, plate(), "WARRIOR_PROTECTION", nil, d5).low
-  near(low5, 5)
-  lu.assertTrue(low5 < 5)
-  lu.assertEquals(R().AttributeSpec(p5, plate(), d5), "WARRIOR_PROTECTION")
-end
-
-function TestReputation:test_r32_ranges_apply_only_with_enough_sources()
-  -- The reviewer's case with Fury left to one (disagreeing) source: the
-  -- design 5.5 fallback judges the consensus only -> Protection.
-  local d = F.setSources(F.clone(F.data), "WARRIOR_FURY", {
-    { STR = 1.0, AGI = 0.6, CRIT = 0.6, HIT = 0.6, AP = 0.5, STA = 0.2 } })
-  lu.assertEquals(R().AttributeSpec(warrior("WARRIOR_FURY", { STR = 12.2 }), plate(), d), "WARRIOR_PROTECTION")
-  -- ... and an off-spec with one (disagreeing) source is judged by its
-  -- consensus: Protection +60% although that source reads -12%
-  d = F.setSources(F.clone(F.data), "WARRIOR_PROTECTION", {
-    { STA = 0.5, DEFENSE = 0.8, STR = 0.9, AGI = 0.4, ARMOR = 0.5 } })
-  lu.assertEquals(R().AttributeSpec(warrior("WARRIOR_FURY", { STR = 20 }), plate(), d), "WARRIOR_PROTECTION")
-end
-
-function TestReputation:test_r32_attribution_uses_fit()
-  -- R38: "the loot spec gains nothing" is judged by CLASS fit. Loot spec
-  -- Fury, helm DEFENSE 20 + STR 2: Fury's own fit is 2/22, but the warrior
-  -- class values DEFENSE (Protection): class fit 1, so Fury's +100% (worn
-  -- STR 1) is a gain -> stays FURY (Protection would be +3300%).
-  local item = F.item({ slot = "HEAD", armorType = "PLATE", stats = { DEFENSE = 20, STR = 2 } })
-  lu.assertEquals(R().AttributeSpec(warrior("WARRIOR_FURY", { STR = 1 }), item, F.data), "WARRIOR_FURY")
-  -- an off-spec raw upgrade with a poor fit is no reason to move: Enh loot
-  -- spec, mail head AGI 50 + HEALING 10. Enh -16.7%; Resto +400% raw, fit
-  -- 5/55 (poor) -> Enh.
-  local head = F.item({ slot = "HEAD", armorType = "MAIL", stats = { AGI = 50, HEALING = 10 } })
-  local sham = F.player({ guid = "s", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT",
-    equipped = { HEAD = F.item({ slot = "HEAD", stats = { AGI = 60, HEALING = 2 } }) } })
-  lu.assertEquals(R().AttributeSpec(sham, head, F.data), "SHAMAN_ENHANCEMENT")
-  -- ... also for an off-spec with a single source (judged by its consensus)
-  local d = F.singleSource(F.clone(F.data), "SHAMAN_RESTORATION")
-  lu.assertEquals(R().AttributeSpec(sham, head, d), "SHAMAN_ENHANCEMENT")
-end
-
-function TestReputation:test_r32_ties_keep_spec_order()
-  -- A third warrior spec (a copy of Fury) ties with Fury: both read the helm
-  -- as filling an empty slot (worn STA 30 is worthless to them). Protection,
-  -- the loot spec, loses (16 vs 30). The first spec id in sorted order wins.
-  local d = F.clone(F.data)
-  d.Specs.WARRIOR_ARMS = F.clone(d.Specs.WARRIOR_FURY)
-  d.Specs.WARRIOR_ARMS.name, d.Specs.WARRIOR_ARMS.short = "Arms", "Arms"
-  local p = warrior("WARRIOR_PROTECTION", { STA = 30 })
-  lu.assertEquals(NS.Rank.GainRange(p, plate(), "WARRIOR_FURY", nil, d).value, math.huge)
-  lu.assertEquals(R().AttributeSpec(p, plate(), d), "WARRIOR_ARMS")
-end
-
 -- ===== R38 / R39: fit never helps accuse (review fix round 1) =====
 
 -- The gap tank (fixture PALADIN_PROTECTION): no paladin guide weighs BLOCK,
@@ -1733,19 +1658,345 @@ function TestReputation:test_r38_real_flags_keep_one_real_test()
     local o, v = greed(roller, { roller, w }, item)
     lu.assertEquals(#v.bySpec + #v.byBuild, 0)
     lu.assertNotNil(o)
-    -- R32: Enh loot spec -90%; Resto fills an empty slot by its consensus
-    -- (good fit) but its second guide scores HEALING 0.2 (fit 0): not real
-    -- under every guide -> Enh
+    -- (Its R32 half, rule 2, is test_r40_real_means_fit_is_real.)
+  end)
+end
+
+-- ===== R40: rule 2 fires only when no single spec explains every Need =====
+-- (Replaces R17 / R32 single-spec attribution: AttributeSpec is gone.)
+
+-- Plate helm STR 12 + STA 10: STR valued by both warrior specs, stamina
+-- counted only where valued (Protection): fit 1 for both.
+local function plate() return F.item({ slot = "HEAD", armorType = "PLATE", stats = { STR = 12, STA = 10 },
+  name = "Helm", link = "[Helm]" }) end
+
+local function warrior(loot, worn)
+  return F.player({ guid = "x", name = "War", class = "WARRIOR", lootSpec = loot,
+    equipped = { HEAD = F.item({ slot = "HEAD", stats = worn }) } })
+end
+
+function TestReputation:test_r40_any_source_reading_counts()
+  -- Was R32's "loot spec gains under some guide". Fury guides rate STA 0.1
+  -- and 0.2 while the consensus does not (like a game-math floor); stamina
+  -- stays neutral for them (score < buildLowScore). Worn helm STR 12.2:
+  -- Fury consensus 12/12.2 = -1.6%, guides +6.6% and +14.8% (fit 1).
+  -- Protection: +162%. Both specs explain the roll.
+  local d = F.setSources(F.clone(F.data), "WARRIOR_FURY", {
+    { STR = 1.0, AGI = 0.6, CRIT = 0.6, HIT = 0.6, AP = 0.5, STA = 0.1 },
+    { STR = 1.0, AGI = 0.6, CRIT = 0.6, HIT = 0.6, AP = 0.5, STA = 0.2 } })
+  local p = warrior("WARRIOR_FURY", { STR = 12.2 })
+  local r = NS.Rank.GainRange(p, plate(), "WARRIOR_FURY", nil, d)
+  lu.assertTrue(type(r.value) == "number" and r.value < 0)
+  near(r.high, 14 / 12.2 * 100 - 100)
+  lu.assertEquals(R().FitSpecs(p, plate(), d), specSet("WARRIOR_FURY", "WARRIOR_PROTECTION"))
+  -- control: guides agreeing with the consensus -> Fury gains nothing anywhere
+  lu.assertEquals(R().FitSpecs(p, plate(), F.data), specSet("WARRIOR_PROTECTION"))
+  -- a spec's only source is a reading too (was: ranges only with minSources)
+  d = F.setSources(F.clone(F.data), "WARRIOR_FURY", {
+    { STR = 1.0, AGI = 0.6, CRIT = 0.6, HIT = 0.6, AP = 0.5, STA = 0.2 } })
+  lu.assertEquals(R().FitSpecs(p, plate(), d), specSet("WARRIOR_FURY", "WARRIOR_PROTECTION"))
+end
+
+function TestReputation:test_r40_consensus_reading_counts()
+  -- Was R32's "off-spec real under every guide". Loot spec Fury, worn helm
+  -- STR 20: -40% under every guide. Protection: consensus 16/10 = +60%, but
+  -- a guide rating STA 0.5 / STR 0.9 reads 15.8/18 = -12%. One reading is
+  -- enough -> {PROT}.
+  local d = F.setSources(F.clone(F.data), "WARRIOR_PROTECTION", {
+    F.data.Specs.WARRIOR_PROTECTION.scores, { STA = 0.5, DEFENSE = 0.8, STR = 0.9, AGI = 0.4, ARMOR = 0.5 } })
+  local p = warrior("WARRIOR_FURY", { STR = 20 })
+  near(NS.Rank.GainRange(p, plate(), "WARRIOR_PROTECTION", nil, d).low, 15.8 / 18 * 100 - 100)
+  lu.assertEquals(R().FitSpecs(p, plate(), d), specSet("WARRIOR_PROTECTION"))
+  -- The consensus alone: Retribution's consensus is not its guides' mean
+  -- (the R30 fixture). Plate helm STR 10 over AGI 20/1.1: consensus +10%,
+  -- guides -21.4% and -12.5% -> {RET} by its consensus reading only.
+  -- (Protection reads -17.5%.)
+  local ret = F.player({ guid = "r", name = "Ret", class = "PALADIN", lootSpec = "PALADIN_RETRIBUTION",
+    equipped = { HEAD = F.item({ slot = "HEAD", stats = { AGI = 20 / 1.1 } }) } })
+  local helm = F.item({ slot = "HEAD", armorType = "PLATE", stats = { STR = 10 } })
+  local r = NS.Rank.GainRange(ret, helm, "PALADIN_RETRIBUTION", nil, F.data)
+  near(r.value, 10)
+  near(r.high, -12.5)
+  lu.assertFalse(r.anyReal)
+  lu.assertEquals(R().FitSpecs(ret, helm, F.data), specSet("PALADIN_RETRIBUTION"))
+end
+
+function TestReputation:test_r40_spec_fit_decides()
+  -- Was R38's class fit on R32's loot side. Spec fit is the discriminator
+  -- ("whose stats are these?"). Loot spec Fury, helm DEFENSE 20 + STR 2:
+  -- by class fit (the warrior class values DEFENSE) Fury gains +100%, but
+  -- Fury's own fit is 2/22 -> only Protection (+3300%) explains the roll.
+  local item = F.item({ slot = "HEAD", armorType = "PLATE", stats = { DEFENSE = 20, STR = 2 } })
+  local p = warrior("WARRIOR_FURY", { STR = 1 })
+  near(NS.Rank.GainRange(p, item, "WARRIOR_FURY", nil, F.data, true).value, 100)
+  lu.assertEquals(R().FitSpecs(p, item, F.data), specSet("WARRIOR_PROTECTION"))
+  -- an off-spec raw upgrade with a poor fit explains nothing: Enh loot spec,
+  -- mail head AGI 50 + HEALING 10. Enh -16.7%; Resto +400% raw, fit 5/55
+  -- (1 by class fit) -> {}
+  local head = F.item({ slot = "HEAD", armorType = "MAIL", stats = { AGI = 50, HEALING = 10 } })
+  local sham = F.player({ guid = "s", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT",
+    equipped = { HEAD = F.item({ slot = "HEAD", stats = { AGI = 60, HEALING = 2 } }) } })
+  lu.assertEquals(R().FitSpecs(sham, head, F.data), {})
+  -- ... also for a spec with a single source
+  local d = F.singleSource(F.clone(F.data), "SHAMAN_RESTORATION")
+  lu.assertEquals(R().FitSpecs(sham, head, d), {})
+end
+
+function TestReputation:test_r40_every_explaining_spec_is_in_the_set()
+  -- Was R32's tie rule (first spec id wins). A third warrior spec (a copy of
+  -- Fury) and Fury both read the helm as filling an empty slot (worn STA 30
+  -- is worthless to them); Protection loses (16 vs 30). Both explain it.
+  local d = F.clone(F.data)
+  d.Specs.WARRIOR_ARMS = F.clone(d.Specs.WARRIOR_FURY)
+  d.Specs.WARRIOR_ARMS.name, d.Specs.WARRIOR_ARMS.short = "Arms", "Arms"
+  local p = warrior("WARRIOR_PROTECTION", { STA = 30 })
+  lu.assertEquals(NS.Rank.GainRange(p, plate(), "WARRIOR_FURY", nil, d).value, math.huge)
+  lu.assertEquals(R().FitSpecs(p, plate(), d), specSet("WARRIOR_ARMS", "WARRIOR_FURY"))
+end
+
+function TestReputation:test_r40_build_reading_counts()
+  -- A mage with a SPI build (four SPI pieces, share 4/6) Needs a SPI ring
+  -- (SPI 12 + SD 2). Spec reading: +100% raw, fit 2/14. Build reading: SPI
+  -- is valued, +900% -> {FROST}. Without the SPI pieces (no build) -> {}.
+  local ring = F.item({ slot = "FINGER", stats = { SPI = 12, SPELL_DAMAGE = 2 }, name = "Ring", link = "[Ring]" })
+  local m = F.player({ guid = "m", name = "Mage", equipped = {
+    FINGER1 = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 1 } }), FINGER2 = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 40 } }) } })
+  local plain = F.clone(m)
+  for _, slot in ipairs({ "HEAD", "NECK", "BACK", "WRIST" }) do m.equipped[slot] = F.item({ slot = slot, stats = { SPI = 10 } }) end
+  lu.assertEquals(NS.Build.Detect(m, "MAGE_FROST", F.data).stat, "SPI")
+  lu.assertEquals(R().FitSpecs(m, ring, F.data), specSet("MAGE_FROST"))
+  lu.assertEquals(R().FitSpecs(plain, ring, F.data), {})
+  -- ... and the spec reading still counts when the build reading is no
+  -- upgrade: SD chest over a worn SD 50 + SPI 100 chest. Spec +100%; build
+  -- (SPI on all five pieces, share 1) 100 vs 150 -> {FROST}
+  local robe = chest()
+  local b = F.player({ guid = "b", name = "Spirit", equipped = { CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 50, SPI = 100 } }) } })
+  for _, slot in ipairs({ "HEAD", "NECK", "BACK", "WRIST" }) do b.equipped[slot] = F.item({ slot = slot, stats = { SPI = 10 } }) end
+  local build = NS.Build.Detect(b, "MAGE_FROST", F.data)
+  lu.assertEquals(build.share, 1)
+  lu.assertTrue(NS.Rank.GainRange(b, robe, "MAGE_FROST", build, F.data).value < 0)
+  lu.assertEquals(R().FitSpecs(b, robe, F.data), specSet("MAGE_FROST"))
+end
+
+function TestReputation:test_r40_real_means_fit_is_real()
+  -- Minor 1 carried over: "a reading is real" is ns.Fit.IsReal, not
+  -- "bound >= threshold". At realUpgradePct 0, a Resto scoring HEALING 0.2
+  -- (consensus and guides; below buildLowScore) reads the healing head as
+  -- an empty slot with fit 0: fit-adjusted 0, still no real upgrade -> {}.
+  withDefaults({ realUpgradePct = 0 }, function()
     local head = F.item({ slot = "HEAD", armorType = "MAIL", stats = { HEALING = 100, AGI = 10 } })
     local sham = F.player({ guid = "s", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT",
       equipped = { HEAD = F.item({ slot = "HEAD", stats = { AGI = 100 } }) } })
-    local d = F.setSources(F.clone(F.data), "SHAMAN_RESTORATION", { F.data.Specs.SHAMAN_RESTORATION.scores,
-      { HEALING = 0.2, MP5 = 0.6, INT = 0.4, SPELL_CRIT = 0.3 } })
-    near(NS.Rank.GainRange(sham, head, "SHAMAN_RESTORATION", nil, d).low, 0)
-    lu.assertEquals(R().AttributeSpec(sham, head, d), "SHAMAN_ENHANCEMENT")
-    -- control: that guide scoring HEALING 0.3 (valued) -> Resto
-    d = F.setSources(F.clone(F.data), "SHAMAN_RESTORATION", { F.data.Specs.SHAMAN_RESTORATION.scores,
-      { HEALING = 0.3, MP5 = 0.6, INT = 0.4, SPELL_CRIT = 0.3 } })
-    lu.assertEquals(R().AttributeSpec(sham, head, d), "SHAMAN_RESTORATION")
+    local d = F.clone(F.data)
+    local resto = d.Specs.SHAMAN_RESTORATION
+    resto.scores.HEALING, resto.weights.HEALING = 0.2, 0.1
+    F.setSources(d, "SHAMAN_RESTORATION", { resto.scores, resto.scores })
+    local r = NS.Rank.GainRange(sham, head, "SHAMAN_RESTORATION", nil, d)
+    lu.assertTrue(r.consensus.emptySlot)
+    near(r.high, 0)
+    lu.assertEquals(R().FitSpecs(sham, head, d), {})
+    -- control: one guide scoring HEALING 0.3 (valued) -> {RESTO}
+    F.setSources(d, "SHAMAN_RESTORATION", { resto.scores, { HEALING = 0.3, MP5 = 0.6, INT = 0.4, SPELL_CRIT = 0.3 } })
+    lu.assertEquals(R().FitSpecs(sham, head, d), specSet("SHAMAN_RESTORATION"))
   end)
+end
+
+-- Priest scenarios (fixture PRIEST_SHADOW / HOLY / DISCIPLINE). A Shadow
+-- loot spec; worn: a caster chest (INT 10 + SD 8), a weak INT 3 ring, a
+-- strong INT 12 + SD 12 ring and an INT 2 neck.
+local function priest()
+  return F.player({ guid = "v", name = "Vel", class = "PRIEST", lootSpec = "PRIEST_SHADOW", equipped = {
+    CHEST = F.item({ slot = "CHEST", stats = { INT = 10, SPELL_DAMAGE = 8 } }),
+    FINGER1 = F.item({ slot = "FINGER", stats = { INT = 3 } }),
+    FINGER2 = F.item({ slot = "FINGER", stats = { INT = 12, SPELL_DAMAGE = 12 } }),
+    NECK = F.item({ slot = "NECK", stats = { INT = 2 } }) } })
+end
+
+-- Others who keep the rolls non-exempt, in INT 1 pieces: a Resto shaman
+-- (healing items are real upgrades for him) and a mage (caster items).
+local function weakly(p)
+  for _, slot in ipairs({ "CHEST", "FINGER1", "FINGER2", "NECK" }) do
+    p.equipped[slot] = F.item({ slot = slot:gsub("%d", ""), stats = { INT = 1 } })
+  end
+  return p
+end
+local function leaf() return weakly(F.player({ guid = "l", name = "Leaf", class = "SHAMAN", lootSpec = "SHAMAN_RESTORATION" })) end
+local function mag() return weakly(F.player({ guid = "g", name = "Mag" })) end
+local function others(p) return { p, leaf(), mag() } end
+
+local function healRing() return F.item({ slot = "FINGER", stats = { HEALING = 22, INT = 12, MP5 = 6 },
+  name = "Loop", link = "[Loop]" }) end
+
+function TestReputation:test_r40_priest_two_healing_items_is_one_spec()
+  -- The reviewer's twospecs_modest on fixture data. A Shadow-talented priest
+  -- who heals Needs a healing robe, then a ring of the same stats over his
+  -- weak INT 3 ring. Shadow reads that ring at +300% raw, but its spec fit
+  -- is 12/38 (Shadow values only the INT): Holy and Discipline explain both
+  -- rolls -> no TWO_SPECS. (R32 + R38 put the ring on SHADOW by class fit.)
+  local robe = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { HEALING = 22, INT = 12, MP5 = 6 },
+    name = "Robe", link = "[Robe]" })
+  local ring = healRing()
+  local p = priest()
+  local shadow = NS.Rank.GainRange(p, ring, "PRIEST_SHADOW", nil, F.data)
+  near(shadow.consensus.gainPct, 300)
+  near(shadow.fit, 12 / 38)
+  lu.assertEquals(R().FitSpecs(p, robe, F.data), specSet("PRIEST_DISCIPLINE", "PRIEST_HOLY"))
+  lu.assertEquals(R().FitSpecs(p, ring, F.data), specSet("PRIEST_DISCIPLINE", "PRIEST_HOLY"))
+  local run = R().NewRun()
+  for _, item in ipairs({ robe, ring, robe }) do
+    local v = eval(item, others(p))
+    lu.assertFalse(R().IsExempt(p.guid, v))
+    lu.assertNil(run:RecordNeed(p, item, v, F.data, CTX))
+  end
+end
+
+function TestReputation:test_r40_enh_shaman_two_healing_items_is_one_spec()
+  -- The reviewer's twospecs_fixture. An Enh-loot shaman Needs a healing neck
+  -- (Enh -100%; Resto fills a worthless slot), then a cloak of HEALING 20 +
+  -- AGI 2 over his AGI 1 cloak: Enh +100% raw, spec fit 2/12. Resto explains
+  -- both -> no TWO_SPECS. (R32 + R38 put the cloak on ENH by class fit.)
+  local s = F.player({ guid = "s", name = "Sham", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT", equipped = {
+    BACK = F.item({ slot = "BACK", stats = { AGI = 1 } }), NECK = F.item({ slot = "NECK", stats = { AGI = 20 } }) } })
+  local pri = F.player({ guid = "p", name = "Pri", class = "PRIEST", lootSpec = "PRIEST_HOLY", equipped = {
+    BACK = F.item({ slot = "BACK", stats = { HEALING = 5 } }), NECK = F.item({ slot = "NECK", stats = { HEALING = 5 } }) } })
+  local neck = F.item({ slot = "NECK", stats = { HEALING = 20, MP5 = 4 }, name = "Pendant", link = "[Pendant]" })
+  local cloak = F.item({ slot = "BACK", stats = { HEALING = 20, AGI = 2 }, name = "Cape", link = "[Cape]" })
+  local enh = NS.Rank.GainRange(s, cloak, "SHAMAN_ENHANCEMENT", nil, F.data)
+  near(enh.consensus.gainPct, 100)
+  near(enh.fit, 2 / 12)
+  lu.assertEquals(R().FitSpecs(s, neck, F.data), specSet("SHAMAN_RESTORATION"))
+  lu.assertEquals(R().FitSpecs(s, cloak, F.data), specSet("SHAMAN_RESTORATION"))
+  local run = R().NewRun()
+  for _, item in ipairs({ neck, cloak }) do
+    local v = eval(item, { s, pri })
+    lu.assertFalse(R().IsExempt(s.guid, v))
+    lu.assertNil(run:RecordNeed(s, item, v, F.data, CTX))
+  end
+end
+
+function TestReputation:test_r40_genuine_two_spec_roller_is_caught()
+  -- An Enh shaman Needs an AGI helm ({ENH}), then a healing ring with an AGI
+  -- sliver over his STR 1 ring: Enh +140% raw, but spec fit 2/40; only Resto
+  -- explains it -> TWO_SPECS. (R32 + R38 put both rolls on ENH.) His rings
+  -- carry STR, not AGI: four AGI pieces would give Resto an AGI build.
+  local sham, rogue, head = twoSpecWorld()
+  sham.equipped.FINGER1 = F.item({ slot = "FINGER", stats = { STR = 1 } })
+  sham.equipped.FINGER2 = F.item({ slot = "FINGER", stats = { STR = 20 } })
+  local ring = F.item({ slot = "FINGER", stats = { HEALING = 22, INT = 12, MP5 = 6, AGI = 2 }, name = "Loop", link = "[Loop]" })
+  near(NS.Rank.GainRange(sham, ring, "SHAMAN_ENHANCEMENT", nil, F.data).consensus.gainPct, 140)
+  lu.assertEquals(R().FitSpecs(sham, head, F.data), specSet("SHAMAN_ENHANCEMENT"))
+  lu.assertEquals(R().FitSpecs(sham, ring, F.data), specSet("SHAMAN_RESTORATION"))
+  local run = R().NewRun()
+  lu.assertNil(run:RecordNeed(sham, head, eval(head, { sham, rogue }), F.data, CTX))
+  local o = run:RecordNeed(sham, ring, eval(ring, { sham, leaf() }), F.data, CTX)
+  lu.assertNotNil(o)
+  lu.assertEquals(o.type, "TWO_SPECS")
+  lu.assertEquals(o.itemName, "Loop")
+end
+
+function TestReputation:test_r40_shadow_item_then_healing_item_is_two_specs()
+  -- The reviewer's twospecs_mirror on fixture data: the priest Needs a
+  -- Shadow robe (SD 30 + INT 12: Holy and Discipline value only its INT,
+  -- 12/42), then the healing ring (Shadow 12/38) -> TWO_SPECS: the owner's
+  -- rule. (R32 + R38 put both rolls on SHADOW.)
+  local robe = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 30, INT = 12 },
+    name = "Shroud", link = "[Shroud]" })
+  local ring = healRing()
+  local p = priest()
+  lu.assertEquals(R().FitSpecs(p, robe, F.data), specSet("PRIEST_SHADOW"))
+  local run = R().NewRun()
+  lu.assertNil(run:RecordNeed(p, robe, eval(robe, others(p)), F.data, CTX))
+  local o = run:RecordNeed(p, ring, eval(ring, others(p)), F.data, CTX)
+  lu.assertNotNil(o)
+  lu.assertEquals(o.type, "TWO_SPECS")
+  lu.assertEquals(o.itemName, "Loop")
+end
+
+function TestReputation:test_r40_unexplained_roll_is_ignored()
+  -- The gap tank (no paladin guide weighs BLOCK_VALUE or ARMOR_BONUS) Needs
+  -- a shield of BLOCK_VALUE 20 + ARMOR_BONUS 100 + STA 8: +100% raw for
+  -- Protection, but spec fit 8/28 (Protection) and 0/20 (Retribution): no
+  -- spec explains it -> ignored. Stored (as an empty set), it would make
+  -- his next Need a TWO_SPECS.
+  local pal = palTank({ OFFHAND = F.item({ slot = "SHIELD", stats = { STA = 4 } }),
+    HANDS = F.item({ slot = "HANDS", stats = { STR = 2 } }), HEAD = F.item({ slot = "HEAD", stats = { STR = 2 } }) })
+  local shield = F.item({ slot = "SHIELD", stats = { BLOCK_VALUE = 20, ARMOR_BONUS = 100, STA = 8 }, name = "Wall", link = "[Wall]" })
+  local gloves = F.item({ slot = "HANDS", armorType = "PLATE", stats = { STR = 10, CRIT = 2 }, name = "Grips", link = "[Grips]" })
+  local helm = F.item({ slot = "HEAD", armorType = "PLATE", stats = { DEFENSE = 15, STA = 10 }, name = "Visor", link = "[Visor]" })
+  local war = F.player({ guid = "w", name = "War", class = "WARRIOR", lootSpec = "WARRIOR_PROTECTION", equipped = {
+    OFFHAND = F.item({ slot = "SHIELD", stats = { STA = 4 } }), HEAD = F.item({ slot = "HEAD", stats = { STA = 4 } }) } })
+  local fury = F.player({ guid = "f", name = "Fury", class = "WARRIOR", lootSpec = "WARRIOR_FURY", equipped = {
+    HANDS = F.item({ slot = "HANDS", stats = { STR = 2 } }) } })
+  local prot = NS.Rank.GainRange(pal, shield, "PALADIN_PROTECTION", nil, F.data)
+  near(prot.consensus.gainPct, 100)
+  near(prot.fit, 8 / 28)
+  lu.assertEquals(R().FitSpecs(pal, shield, F.data), {})
+  lu.assertEquals(R().FitSpecs(pal, gloves, F.data), specSet("PALADIN_RETRIBUTION"))
+  lu.assertEquals(R().FitSpecs(pal, helm, F.data), specSet("PALADIN_PROTECTION"))
+  local run = R().NewRun()
+  local v = eval(shield, { pal, war })
+  lu.assertFalse(R().IsExempt(pal.guid, v)) -- the warrior's real upgrade
+  lu.assertNil(run:RecordNeed(pal, shield, v, F.data, CTX))
+  lu.assertNil(run:RecordNeed(pal, gloves, eval(gloves, { pal, fury }), F.data, CTX))
+  -- control: the run is live; a Protection Need after the Retribution one
+  local o = run:RecordNeed(pal, helm, eval(helm, { pal, war }), F.data, CTX)
+  lu.assertNotNil(o)
+  lu.assertEquals(o.itemName, "Visor")
+end
+
+function TestReputation:test_r40_fires_when_no_spec_explains_every_need()
+  -- {SHADOW, DISC}, then {DISC, HOLY}: Discipline explains both. A third
+  -- Need for {HOLY} leaves no spec that explains all three -> TWO_SPECS on
+  -- the third roll.
+  local band = F.item({ slot = "FINGER", stats = { SPELL_CRIT = 2, SPELL_DAMAGE = 10 }, name = "Band", link = "[Band]" })
+  local ring = healRing()
+  local pendant = F.item({ slot = "NECK", stats = { HEALING = 30 }, name = "Pendant", link = "[Pendant]" })
+  local p = priest()
+  lu.assertEquals(R().FitSpecs(p, band, F.data), specSet("PRIEST_DISCIPLINE", "PRIEST_SHADOW"))
+  lu.assertEquals(R().FitSpecs(p, ring, F.data), specSet("PRIEST_DISCIPLINE", "PRIEST_HOLY"))
+  lu.assertEquals(R().FitSpecs(p, pendant, F.data), specSet("PRIEST_HOLY"))
+  local run = R().NewRun()
+  lu.assertNil(run:RecordNeed(p, band, eval(band, others(p)), F.data, CTX))
+  lu.assertNil(run:RecordNeed(p, ring, eval(ring, others(p)), F.data, CTX))
+  local o = run:RecordNeed(p, pendant, eval(pendant, others(p)), F.data, CTX)
+  lu.assertNotNil(o)
+  lu.assertEquals(o.itemName, "Pendant")
+  -- Every two Needs sharing a spec is not enough: {SHADOW, DISC}, {DISC,
+  -- HOLY}, then a seal valued by Shadow and Holy only (SPELL_HIT 1 +
+  -- HEALING 24 + INT 4: fits 18/30 and 16/30; Discipline 4/30)
+  local seal = F.item({ slot = "NECK", stats = { SPELL_HIT = 1, HEALING = 24, INT = 4 }, name = "Seal", link = "[Seal]" })
+  lu.assertEquals(R().FitSpecs(p, seal, F.data), specSet("PRIEST_HOLY", "PRIEST_SHADOW"))
+  run = R().NewRun()
+  lu.assertNil(run:RecordNeed(p, band, eval(band, others(p)), F.data, CTX))
+  lu.assertNil(run:RecordNeed(p, ring, eval(ring, others(p)), F.data, CTX))
+  o = run:RecordNeed(p, seal, eval(seal, others(p)), F.data, CTX)
+  lu.assertNotNil(o)
+  lu.assertEquals(o.itemName, "Seal")
+end
+
+function TestReputation:test_rule1_roller_range_takes_class_fit()
+  -- X14 (round-1 re-review): the roller's RANGE, like his consensus, takes
+  -- class fit. Fury loot spec; one Fury guide scores DEFENSE 0.2 (below
+  -- buildLowScore: Fury's spec fit does not value it; the warrior class
+  -- does). Helm DEFENSE 20 + STR 2 over STR 2/1.02: Fury consensus +2%,
+  -- that guide +206% (class fit 1: a gain; spec fit 2/22: none). The
+  -- Protection warrior's +110%..+117% is big under every guide; the
+  -- roller's range still protects him -> no BIGGER_UPGRADE.
+  local d = F.setSources(F.clone(F.data), "WARRIOR_FURY", {
+    F.data.Specs.WARRIOR_FURY.scores, { STR = 1.0, AGI = 0.6, CRIT = 0.6, HIT = 0.6, AP = 0.5, DEFENSE = 0.2 } })
+  local helm = F.item({ slot = "HEAD", armorType = "PLATE", stats = { DEFENSE = 20, STR = 2 }, name = "Helm", link = "[Helm]" })
+  local fury = F.player({ guid = "f", name = "Fury", class = "WARRIOR", lootSpec = "WARRIOR_FURY",
+    equipped = { HEAD = F.item({ slot = "HEAD", stats = { STR = 2 / 1.02 } }) } })
+  local prot = F.player({ guid = "p", name = "Prot", class = "WARRIOR", lootSpec = "WARRIOR_PROTECTION",
+    equipped = { HEAD = F.item({ slot = "HEAD", stats = { DEFENSE = 10 } }) } })
+  local byClass = NS.Rank.GainRange(fury, helm, "WARRIOR_FURY", nil, d, true)
+  near(byClass.value, 2)
+  near(byClass.high, 6 / (2 / 1.02) * 100 - 100)
+  near(NS.Rank.GainRange(fury, helm, "WARRIOR_FURY", nil, d).high, 0) -- by spec fit: no gain
+  local o1, _, v = judge(fury, { fury, prot }, helm, d)
+  lu.assertEquals(v.bySpec[1].player.name, "Prot")
+  near(v.bySpec[1].gainLow, 110)
+  lu.assertNil(o1)
+  -- control: Fury's guides as in F.data (no DEFENSE) -> +2% everywhere -> recorded
+  lu.assertNotNil((judge(fury, { fury, prot }, helm)))
 end
