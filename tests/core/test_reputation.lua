@@ -857,7 +857,9 @@ function TestReputation:test_greed_uninspected_other_records_nothing()
   local roller = mage(2)
   for _, flag in ipairs({ false, "nil" }) do
     local ghost = lock(1)
-    ghost.inspected = flag ~= "nil" and flag or nil
+    -- (I4: `flag ~= "nil" and flag or nil` turned false into nil, so the
+    -- false case was never tested)
+    if flag == "nil" then ghost.inspected = nil else ghost.inspected = flag end
     -- hide from verdict.unchecked so only the explicit guard is tested
     lu.assertNil((greed(roller, { roller, ghost }, chest(), nil, true, function(v) v.unchecked = {} end)))
   end
@@ -2461,4 +2463,107 @@ function TestReputation:test_i2_owner_mage_ring_still_recorded()
   local empty = F.player({ guid = "k", name = "Kaelith", talentSpec = "MAGE_FROST", equipped = {
     FINGER2 = F.item({ slot = "FINGER", stats = { INT = 8, SPELL_DAMAGE = 7 } }) } })
   lu.assertNotNil((greed(empty, { empty }, bare)))
+end
+
+-- ===== I4: pin the accusation guards =====
+
+-- M1 / R25b: in rule 3's scan, a reading's own consensus real upgrade
+-- blocks under the BUILD reading too. A single-source spec with good
+-- agreement isolates that clause (no source range, no agreement clause);
+-- the verdict lists are hidden so only the scan decides.
+function TestReputation:test_i4_scan_build_reading_consensus_real_blocks()
+  local d = F.singleSource(F.clone(F.data), "MAGE_FROST")
+  local item, mageB = buildFixture()
+  -- another mage's build reading is +18% (his spec reading +2%)
+  local roller, other = mageB("m", false), mageB("n", true)
+  lu.assertNil((greed(roller, { roller, other }, item, d, true, emptyLists)))
+  -- ... and the roller's own
+  local r = mageB("m", true)
+  lu.assertNil((greed(r, { r }, item, d, true, emptyLists)))
+  -- control: no build -> +2% under both readings -> recorded
+  lu.assertNotNil((greed(roller, { roller, mageB("n", false) }, item, d, true, emptyLists)))
+end
+
+-- R25b, build-only zeroCurrent: the other mage's worn chest (STR 10) is worth
+-- nothing to Frost; the drop (SPI 20) is worth nothing by spec (0 -> 0, no
+-- upgrade) but fills an empty slot by his SPI build (fit 1).
+function TestReputation:test_i4_scan_build_only_zero_current_blocks()
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPI = 20 }, name = "Robe", link = "[Robe]" })
+  local function other(withBuild)
+    local p = F.player({ guid = "n", name = "Other", equipped = { CHEST = F.item({ slot = "CHEST", stats = { STR = 10 } }) } })
+    if withBuild then
+      for _, slot in ipairs({ "HEAD", "NECK", "BACK", "WRIST" }) do p.equipped[slot] = F.item({ slot = slot, stats = { SPI = 10 } }) end
+    end
+    return p
+  end
+  local roller = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    equipped = { CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 50 } }) } })
+  local o2 = other(true)
+  local spec = NS.Rank.GainRange(o2, item, "MAGE_FROST", nil, F.data, true).consensus
+  lu.assertEquals(spec.gainPct, 0)
+  local build = NS.Rank.GainRange(o2, item, "MAGE_FROST", NS.Build.Detect(o2, "MAGE_FROST", F.data), F.data, true).consensus
+  lu.assertTrue(build.zeroCurrent)
+  for _, d in ipairs({ F.data, F.singleSource(F.clone(F.data), "MAGE_FROST") }) do
+    lu.assertNil((greed(roller, { roller, o2 }, item, d, true, emptyLists)))
+    -- control: no SPI build -> nothing for anyone -> recorded
+    lu.assertNotNil((greed(roller, { roller, other(false) }, item, d, true, emptyLists)))
+  end
+end
+
+-- M3 / R25b, build-only low agreement: under a spec with fewer than 2
+-- sources and low agreement, ANY raw gain blocks, by build too. Robe SD 100
+-- + SPI 50; the other mage's chest SD 100 + SPI s and three SPI pieces:
+-- by spec 0%, by build +3% (not real).
+function TestReputation:test_i4_scan_build_only_low_agreement_gain_blocks()
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, SPI = 50 },
+    name = "Robe", link = "[Robe]" })
+  local s = 150 / 1.03 - 100
+  local other = F.player({ guid = "n", name = "Other", equipped = {
+    CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 100, SPI = s } }) } })
+  for _, slot in ipairs({ "HEAD", "NECK", "BACK" }) do other.equipped[slot] = F.item({ slot = slot, stats = { SPI = 10 } }) end
+  local roller = mage(-3)
+  local d = F.singleSource(F.clone(F.data), "MAGE_FROST")
+  d.Specs.MAGE_FROST.agreement = "low"
+  near(NS.Rank.GainRange(other, item, "MAGE_FROST", nil, d, true).consensus.gainPct, 0)
+  near(NS.Rank.GainRange(other, item, "MAGE_FROST", NS.Build.Detect(other, "MAGE_FROST", d), d, true).consensus.gainPct, 3)
+  lu.assertNil((greed(roller, { roller, other }, item, d, true, emptyLists)))
+  -- control: good agreement -> +3% is no upgrade -> recorded
+  d.Specs.MAGE_FROST.agreement = "high"
+  lu.assertNotNil((greed(roller, { roller, other }, item, d, true, emptyLists)))
+end
+
+-- M4 / R19: a role-unclear player never anchors the BUILD reading either.
+-- The warlock's spec reading is +22% but his SPI build makes it +10%; a
+-- role-unclear warlock leads both lists with +30%.
+function TestReputation:test_i4_role_unclear_never_anchors_the_build_reading()
+  local item, roller = chest(), mage(2)
+  local x = 100 / 1.22
+  local w = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    equipped = { CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = x, SPI = 100 / 1.10 - x } }) } })
+  for _, slot in ipairs({ "HEAD", "NECK", "BACK" }) do w.equipped[slot] = F.item({ slot = slot, stats = { SPI = 10 } }) end
+  local v = eval(item, { roller, unclearLock(30), w })
+  lu.assertEquals(v.bySpec[1].player.guid, "u")
+  lu.assertEquals(v.byBuild[1].player.guid, "u")
+  near(v.byBuild[2].gainPct, 10)
+  lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, v, F.data, CTX))
+  -- control: without the build, Lock's +22% anchors both readings
+  local plain = eval(item, { roller, unclearLock(30), lock(22) })
+  lu.assertNotNil(R().EvaluateBiggerUpgrade(roller, true, plain, F.data, CTX))
+end
+
+-- M5: IsExempt needs nobody else in EITHER list (R19: role-unclear others
+-- do not count).
+function TestReputation:test_i4_is_exempt_reads_both_lists()
+  local function e(guid, unclear) return { player = { guid = guid, roleUnclear = unclear or false } } end
+  lu.assertTrue(R().IsExempt("m", { bySpec = { e("m") }, byBuild = { e("m") } }))
+  lu.assertFalse(R().IsExempt("m", { bySpec = { e("m") }, byBuild = { e("m"), e("x") } }))
+  lu.assertFalse(R().IsExempt("m", { bySpec = { e("x") }, byBuild = {} }))
+  lu.assertTrue(R().IsExempt("m", { bySpec = { e("u", true) }, byBuild = { e("u", true) } }))
+  -- end to end: another mage gains only by build (the build fixture), so
+  -- the roller's Need is not exempt and counts for rule 2
+  local item, mageB = buildFixture()
+  local roller, other = mageB("m", false), mageB("n", true)
+  local v = eval(item, { roller, other })
+  lu.assertEquals(#v.bySpec, 0)
+  lu.assertFalse(R().IsExempt("m", v))
 end
