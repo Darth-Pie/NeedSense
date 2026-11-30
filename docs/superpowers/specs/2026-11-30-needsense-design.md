@@ -71,7 +71,8 @@ Everything in §8 ("Phase 0 verification") must be confirmed in the live client 
 ### 5.3 Loot spec
 
 - **What a "spec" is (Claude's call).** One per talent tree, split by role where a tree serves two roles (e.g. Feral → *Feral Tank* / *Feral DPS*). The final list is fixed in Phase 0, once Forever's rebalanced trees are confirmed. It drives the data files, the dropdown and the `!ns` aliases.
-- **Default.** The group role the game assigns, if the client exposes one, combined with the tree with the most talent points (or Forever's own spec selection, if there is one). Two cases are **"role unclear"**: a tree that serves two roles with nothing to tell them apart, and talents that point one way while the assigned role points another. For a role-unclear player:
+- **Default (updated by the Phase 0 probe, 2026-11-30).** The first source is Forever's **specialization ID**. Forever has retail-style spec IDs (e.g. 1484, 1491) via `GetInspectSpecialization`, and the classic talent-tree APIs are gone. A table maps each ID to NeedSense's spec. The tree-with-most-points rule below is a fallback only, for when no spec ID is available. The original rule was:
+  The group role the game assigns, if the client exposes one, combined with the tree with the most talent points (or Forever's own spec selection, if there is one). Two cases are **"role unclear"**: a tree that serves two roles with nothing to tell them apart, and talents that point one way while the assigned role points another. For a role-unclear player:
   - they are scored under both roles, and the better gain is shown;
   - no reputation offense is recorded for them until they declare a spec.
 
@@ -190,7 +191,8 @@ Transcription is copying, not judging. The rule: if a page is ambiguous, record 
 **What counts as an offense.** NeedSense must have had **complete data** for the roll: every relevant candidate inspected, and spec agreement not *low*. Otherwise nothing is recorded.
 1. **Needed over a much bigger upgrade.** The roller's gain was < 5% (or the item was tier 2 for them), *and* another member's gain was ≥ 15%, *and* the gap exceeds the close-call margin.
 2. **Rolling for two specs in one run.** In the same group, the player rolled Need on items that fit two different specs of theirs.
-   - **Which spec a roll is for (Claude's call).** A non-exempt Need roll is attributed to the player's **loot spec** if the item is a real upgrade for it. Otherwise it goes to whichever spec of their class gains the most from it. "Their specs" means any spec of their class, because the inactive dual spec may not be visible.
+   - **Which specs a roll could be for (R40/R42; replaces single-spec attribution).** Each non-exempt Need gets a *set*: every spec of the player's class for which the item is a real upgrade, judged by that spec's own stat fit, under the consensus or any single guide. Only the player's loot spec and current talent spec may also use their gear-build reading. A roll whose set is empty can't be explained, so it's ignored.
+   - **When rule 2 fires.** Rule 2 fires when no single spec explains every Need the player made this run, i.e. the sets have an empty intersection. A healer who only Needs healing gear is never charged, and someone who Needs an Agility helm and then a healing ring is.
    - **Changing loot spec mid-run doesn't reset it.** What counts is what they actually rolled Need on, not what they declared.
    - **At most one rule-2 offense per group.**
 
