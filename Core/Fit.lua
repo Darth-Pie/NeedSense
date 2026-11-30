@@ -7,26 +7,33 @@ ns.Fit = Fit
 
 local HUGE = math.huge
 
--- Intrinsic to the item type, not bought from its stat budget.
-local INTRINSIC = { WEAPON_DPS = true, ARMOR = true }
+-- Not judged (R34): WEAPON_DPS and ARMOR are intrinsic to the item type,
+-- not bought from its stat budget; STA is neutral (on nearly every item, it
+-- counts neither for nor against).
+local NEUTRAL = { WEAPON_DPS = true, ARMOR = true, STA = true }
 
--- Share of the item's stat budget spent on stats the profile values:
--- sum(weight x amount) / sum(budget x amount) over the stats that have a
--- budget in data.Stats, skipping WEAPON_DPS and ARMOR. Uncapped: caps are
--- ignored. nil when no positive budget is left to judge.
+-- R34: the share of the item's stat budget spent on stats the profile
+-- values. budget x amount of the VALUED stats / budget x amount of the
+-- COUNTED stats. Counted: stats with a data.Stats budget, except NEUTRAL
+-- ones. Valued: the profile's score (weight / budget, uncapped) reaches
+-- buildLowScore, the cutoff build detection uses; tolerance favours the
+-- item. nil when no positive counted budget is left (no fit check).
 function Fit.StatFit(stats, profile, data)
+  local D = ns.Defaults
   local weights = (profile and profile.weights) or {}
   local defs = (data and data.Stats) or {}
-  local valued, budget = 0, 0
+  local valued, counted = 0, 0
   for stat, amount in pairs(stats or {}) do
     local def = defs[stat]
-    if not INTRINSIC[stat] and def and def.budget then
-      valued = valued + (weights[stat] or 0) * amount
-      budget = budget + def.budget * amount
+    if not NEUTRAL[stat] and def and def.budget then
+      local spent = def.budget * amount
+      counted = counted + spent
+      local w = weights[stat]
+      if w and w / def.budget >= D.buildLowScore - D.tolerance then valued = valued + spent end
     end
   end
-  if budget <= 0 then return nil end
-  return valued / budget
+  if counted <= 0 then return nil end
+  return valued / counted
 end
 
 -- No fit (nothing to judge) passes; tolerance favours the item.

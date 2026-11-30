@@ -239,7 +239,7 @@ function TestReputation:test_attribute_spec()
     return F.player({ guid = "s", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT", equipped = extra })
   end
   -- Leather belts that fit one spec each (design 5.4): AGI 100 + HEALING 10
-  -- (Enh fit 60/105), HEALING 100 + AGI 10 (Resto fit 50/60).
+  -- (Enh fit 100/105), HEALING 100 + AGI 10 (Resto fit 50/60).
   local item = F.item({ slot = "WAIST", armorType = "LEATHER", stats = { AGI = 100, HEALING = 10 } })
   local heal = F.item({ slot = "WAIST", armorType = "LEATHER", stats = { HEALING = 100, AGI = 10 } })
   -- loot spec real upgrade: enh new 60 (AGI .6), old 60/1.2 -> +20 -> ENH
@@ -1156,8 +1156,8 @@ end
 function TestReputation:test_rule1_consensus_best_below_big_blocks_although_every_source_is_big()
   -- Case B. Plate helm AGI 22.7; the roller wears the same (0%). The other
   -- wears STR 10: consensus 11.35/10 = +13.5% (< 15), guides +58.9% / +42.7%.
-  -- Stat fit is switched off (minStatFit 0): guide B weighs AGI 0.44, so the
-  -- helm is a poor fit under it (checked at the end).
+  -- Stat fit is switched off (minStatFit 0) to pin the range mechanics
+  -- alone; with it on (checked at the end) nothing changes.
   local item = plateHelm({ AGI = 22.7 })
   local roller = paladin("r", "Roller", "HEAD", { AGI = 22.7 })
   local other = paladin("o", "Other", "HEAD", { STR = 10 })
@@ -1172,17 +1172,18 @@ function TestReputation:test_rule1_consensus_best_below_big_blocks_although_ever
     lu.assertNotNil(o)
     near(o.best.gainPct, 11.35 / 9 * 100 - 100)
   end)
-  -- R33: with the fit on, guide B reads the helm as no gain for him (gainLow
-  -- 0), so even the control records nothing.
-  local v = eval(item, { roller, other9 })
-  near(v.bySpec[1].gainLow, 0)
+  -- R34: every Retribution guide values AGI, so with the fit on the results
+  -- are the same.
+  local v = eval(item, { roller, other })
+  near(v.bySpec[1].gainLow, 0.44 * 22.7 / 7 * 100 - 100)
   lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, v, F.data, CTX))
+  lu.assertNotNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, other9 }), F.data, CTX))
 end
 
 function TestReputation:test_rule1_consensus_gap_is_required_too()
   -- Margin raised to 20. Plate helm AGI 23.2; roller 0%. The other wears
   -- STR 10: consensus +16% (gap 16 <= 20), guides +62.4% / +45.8% (gap > 20).
-  -- Stat fit off (minStatFit 0): the AGI helm is a poor fit under guide B.
+  -- Stat fit off (minStatFit 0) pins the range mechanics alone.
   local item = plateHelm({ AGI = 23.2 })
   local roller = paladin("r", "Roller", "HEAD", { AGI = 23.2 })
   local other = paladin("o", "Other", "HEAD", { STR = 10 })
@@ -1194,23 +1195,22 @@ function TestReputation:test_rule1_consensus_gap_is_required_too()
   withDefaults({ closeMarginPts = 15, minStatFit = 0 }, function()
     lu.assertNotNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, other }), F.data, CTX))
   end)
-  -- with the fit on, guide B's reading is 0: nothing recorded
+  -- with the fit on (R34: AGI valued by every guide) the same
   withDefaults({ closeMarginPts = 15 }, function()
-    lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, other }), F.data, CTX))
+    lu.assertNotNil(R().EvaluateBiggerUpgrade(roller, true, eval(item, { roller, other }), F.data, CTX))
   end)
 end
 
 function TestReputation:test_rule1_fallback_mixed_uses_best_consensus()
   -- The roller's spec has one source, the best other's has two: the fallback
   -- (today's rule) judges the best other by his consensus gain. Cloak AGI
-  -- 22.7: mage roller -100%; paladin consensus +13.5% (< 15) although guide A
-  -- says +58.9% (guide B, AGI 0.44, reads the cloak as a poor fit: 0).
+  -- 22.7: mage roller -100%; paladin consensus +13.5% (< 15) although his
+  -- guides say +42.7% and more.
   local d = F.singleSource(F.clone(F.data), "MAGE_FROST")
   local item = F.item({ slot = "BACK", stats = { AGI = 22.7 }, name = "Cloak", link = "[Cloak]" })
   local roller = F.player({ guid = "m", name = "Roller", equipped = { BACK = F.item({ slot = "BACK", stats = { SPELL_DAMAGE = 10 } }) } })
   local v = eval(item, { roller, paladin("o", "Other", "BACK", { STR = 10 }) }, d)
-  near(v.bySpec[1].gainHigh, 0.56 * 22.7 / 8 * 100 - 100)
-  near(v.bySpec[1].gainLow, 0)
+  near(v.bySpec[1].gainLow, 0.44 * 22.7 / 7 * 100 - 100)
   lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, v, d, CTX))
   -- control: consensus +26.1% -> the fallback records
   v = eval(item, { roller, paladin("o", "Other", "BACK", { STR = 9 }) }, d)
@@ -1252,9 +1252,9 @@ end
 
 -- ===== Task 18: stat fit (design 5.4, R33) =====
 
--- The owner's example ring (see test_rank): Frost value 1.5, fit 1.5 / 17
--- (poor); Protection value 15, fit 12 / 17.
-local function band() return F.item({ slot = "FINGER", stats = { STA = 12, INT = 5, ARMOR = 60 },
+-- The owner's example ring (see test_rank): Frost value 1.5, fit 5/11
+-- (poor); Protection value 15, fit 6/11.
+local function band() return F.item({ slot = "FINGER", stats = { STA = 12, INT = 5, ARMOR_BONUS = 60 },
   name = "Band", link = "[Band]" }) end
 
 local function ringMage(guid, name, gain)
@@ -1267,11 +1267,11 @@ local function tank(gain)
     FINGER1 = old("FINGER1", "STA", 1.0, 15, gain), FINGER2 = F.item({ slot = "FINGER", stats = { STA = 40 } }) } })
 end
 
--- Frost guides: the consensus, and one rating STA like a tank's (ring fit
--- 13.5 / 17 under it, a good fit).
-local function staGuide()
+-- Frost guides: the consensus, and one rating bonus armor like a tank's
+-- (ring fit 1 under it, and a value of 7.5).
+local function armorGuide()
   local s = F.clone(F.data.Specs.MAGE_FROST.scores)
-  s.STA = 1.0
+  s.ARMOR_BONUS = 1.0
   return F.setSources(F.clone(F.data), "MAGE_FROST", { F.data.Specs.MAGE_FROST.scores, s })
 end
 
@@ -1295,9 +1295,9 @@ function TestReputation:test_rule1_poor_fit_roller_over_good_fit_upgrade()
 end
 
 function TestReputation:test_rule1_one_good_fit_guide_protects_roller()
-  -- Under the STA guide the ring is a good fit and a huge gain for the mage:
-  -- not every guide agrees he gained nothing.
-  local d = staGuide()
+  -- Under the bonus-armor guide the ring is a good fit and a huge gain for
+  -- the mage: not every guide agrees he gained nothing.
+  local d = armorGuide()
   local roller = ringMage("m", "Mage", 50)
   local v = eval(band(), { roller, tank(20) }, d)
   lu.assertEquals(v.poorFit, { "Mage" }) -- the consensus still says poor fit
@@ -1307,7 +1307,7 @@ end
 function TestReputation:test_rule1_rechecks_best_others_fit()
   -- Rule 1 judges the best other by his own fit too, even when handed a
   -- verdict built under other settings (stat fit off): the mage's +50%
-  -- (fit 1.5/17) is no "much bigger upgrade". Roller: a warlock whose ring is
+  -- (fit 5/11) is no "much bigger upgrade". Roller: a warlock whose ring is
   -- better (-76%).
   local roller = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION", equipped = {
     FINGER1 = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 10 } }), FINGER2 = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 40 } }) } })
@@ -1321,10 +1321,12 @@ function TestReputation:test_rule1_rechecks_best_others_fit()
 end
 
 function TestReputation:test_rule1_best_other_poor_fit_guide_blocks()
-  -- The tank's guides: the consensus, and one weighing STA at 0.2 (ring fit
-  -- 2.4 / 17, poor). Under it the tank gains nothing (B fails on gainLow).
+  -- The tank's guides: the consensus, and one scoring bonus armor 0.2, under
+  -- the valued cutoff (ring fit 0, poor; +5.6% raw). Under it the tank gains
+  -- nothing (B fails on gainLow).
   local d = F.setSources(F.clone(F.data), "WARRIOR_PROTECTION", {
-    F.data.Specs.WARRIOR_PROTECTION.scores, { STA = 0.2, DEFENSE = 0.8, STR = 0.5, AGI = 0.4, ARMOR = 0.5 } })
+    F.data.Specs.WARRIOR_PROTECTION.scores,
+    { STA = 1.0, DEFENSE = 0.8, STR = 0.5, AGI = 0.4, ARMOR = 0.5, ARMOR_BONUS = 0.2 } })
   local roller = ringMage("m", "Mage", 50)
   local v = eval(band(), { roller, tank(20) }, d)
   near(v.bySpec[1].gainLow, 0)
@@ -1363,7 +1365,7 @@ function TestReputation:test_greed_poor_fit_gain_of_other_does_not_block()
     lu.assertNil((greed(roller, { roller, other }, band(), nil, true, emptyLists)))
   end)
   -- one guide giving the ring a good fit and a real gain still blocks
-  local d = staGuide()
+  local d = armorGuide()
   local o2, v2 = greed(roller, { roller, other }, band(), d)
   lu.assertEquals(#v2.bySpec + #v2.byBuild, 0)
   lu.assertNil(o2)
@@ -1413,7 +1415,7 @@ end
 
 -- ===== R32: robust off-spec attribution (rule 2) =====
 
--- Plate helm STR 12 + STA 10: Fury fit 12/22, Protection fit 16/22.
+-- Plate helm STR 12 + STA 10: stamina is neutral, STR valued by both: fit 1.
 local function plate() return F.item({ slot = "HEAD", armorType = "PLATE", stats = { STR = 12, STA = 10 },
   name = "Helm", link = "[Helm]" }) end
 
@@ -1442,7 +1444,7 @@ end
 function TestReputation:test_r32_off_spec_must_be_real_under_every_guide()
   -- Loot spec Fury, worn helm STR 20: -40% under every guide. Protection:
   -- consensus 16/10 = +60%, but a guide rating STA 0.5 / STR 0.9 reads
-  -- 15.8/18 = -12% (fit 15.8/22, a good fit): not real under every guide.
+  -- 15.8/18 = -12% (fit 1, a good fit): not real under every guide.
   local d = F.setSources(F.clone(F.data), "WARRIOR_PROTECTION", {
     F.data.Specs.WARRIOR_PROTECTION.scores, { STA = 0.5, DEFENSE = 0.8, STR = 0.9, AGI = 0.4, ARMOR = 0.5 } })
   local p = warrior("WARRIOR_FURY", { STR = 20 })
@@ -1477,10 +1479,10 @@ function TestReputation:test_r32_ranges_apply_only_with_enough_sources()
 end
 
 function TestReputation:test_r32_attribution_uses_fit()
-  -- Loot spec Fury, helm STA 20 + STR 2: Fury fit 2/22 (poor). Worn STR 1:
-  -- Fury +100% raw, fit-adjusted 0 -> gains nothing. Protection: +4100%,
-  -- fit 21/22 -> Protection.
-  local item = F.item({ slot = "HEAD", armorType = "PLATE", stats = { STA = 20, STR = 2 } })
+  -- Loot spec Fury, helm DEFENSE 20 + STR 2: Fury fit 2/22 (poor). Worn STR
+  -- 1: Fury +100% raw, fit-adjusted 0 -> gains nothing. Protection: 17 vs
+  -- 0.5, fit 1 -> Protection.
+  local item = F.item({ slot = "HEAD", armorType = "PLATE", stats = { DEFENSE = 20, STR = 2 } })
   lu.assertEquals(R().AttributeSpec(warrior("WARRIOR_FURY", { STR = 1 }), item, F.data), "WARRIOR_PROTECTION")
   -- an off-spec raw upgrade with a poor fit is no reason to move: Enh loot
   -- spec, mail head AGI 50 + HEALING 10. Enh -16.7%; Resto +400% raw, fit

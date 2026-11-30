@@ -206,7 +206,7 @@ end
 
 function TestFormat:test_end_to_end_poor_fit_ring()
   -- Rank -> Format for the owner's example (see test_rank).
-  local band = F.item({ slot = "FINGER", stats = { STA = 12, INT = 5, ARMOR = 60 }, name = "Band", link = "[Band]" })
+  local band = F.item({ slot = "FINGER", stats = { STA = 12, INT = 5, ARMOR_BONUS = 60 }, name = "Band", link = "[Band]" })
   local mage = F.player({ guid = "m", name = "Mage", equipped = {
     FINGER1 = F.item({ slot = "FINGER", stats = { INT = 1.0 / 0.3 }, name = "Twig Ring" }),
     FINGER2 = F.item({ slot = "FINGER", stats = { INT = 40 } }) } })

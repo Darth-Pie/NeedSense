@@ -24,35 +24,51 @@ local function withDefaults(overrides, fn)
   if not ok then error(err, 0) end
 end
 
+-- R34: statFit = budget of the VALUED stats / budget of the COUNTED stats.
+-- Counted: stats with a data.Stats budget, except WEAPON_DPS and ARMOR
+-- (intrinsic to the item type) and STA (neutral). Valued: score = weight /
+-- budget >= buildLowScore (0.25) under the profile.
+
 function TestFit:test_armor_stamina_ring_is_poor_for_a_mage()
-  -- Ring STA 12 + INT 5 + ARMOR 60. Frost weighs INT 0.3 and nothing else
-  -- here; ARMOR is skipped: 1.5 / 17.
-  local ring = { STA = 12, INT = 5, ARMOR = 60 }
-  local fit = fitOf(ring, "MAGE_FROST")
-  near(fit, 1.5 / 17)
+  -- STA 12 + bonus armor 100: stamina is neutral, bonus armor (budget 10)
+  -- is counted and Frost does not value it: 0.
+  local fit = fitOf({ STA = 12, ARMOR_BONUS = 100 }, "MAGE_FROST")
+  near(fit, 0)
   lu.assertTrue(fit < NS.Defaults.minStatFit)
-  -- the same ring suits a tank: STA 1.0 -> 12 / 17 (armor still skipped)
-  near(fitOf(ring, "WARRIOR_PROTECTION"), 12 / 17)
+  -- a tank values bonus armor: 1
+  near(fitOf({ STA = 12, ARMOR_BONUS = 100 }, "WARRIOR_PROTECTION"), 1)
+  -- the owner's band: a sliver of INT (valued) beside the bonus armor: 5 / 11
+  near(fitOf({ STA = 12, INT = 5, ARMOR_BONUS = 60 }, "MAGE_FROST"), 5 / 11)
+  near(fitOf({ STA = 12, INT = 5, ARMOR_BONUS = 60 }, "WARRIOR_PROTECTION"), 6 / 11)
 end
 
-function TestFit:test_caster_ring_is_a_good_fit()
-  -- INT 8 + SPELL_DAMAGE 12: (0.3 x 8 + 12) / 20 = 0.72
-  local fit = fitOf({ INT = 8, SPELL_DAMAGE = 12 }, "MAGE_FROST")
-  near(fit, 0.72)
-  lu.assertTrue(fit > NS.Defaults.minStatFit)
+function TestFit:test_good_fits()
+  -- caster ring: INT and SD both valued; a SPI sliver (unvalued) dilutes it
+  near(fitOf({ INT = 8, SPELL_DAMAGE = 12 }, "MAGE_FROST"), 1)
+  near(fitOf({ INT = 8, SPELL_DAMAGE = 12, SPI = 5 }, "MAGE_FROST"), 0.8)
+  -- Enhancement AGI/STR/STA helm: stamina neutral, AGI and STR valued
+  near(fitOf({ AGI = 15, STR = 15, STA = 18 }, "SHAMAN_ENHANCEMENT"), 1)
+  -- healing ring for Restoration (and Holy): INT 10 + HEALING 22 (budget 11)
+  near(fitOf({ INT = 10, STA = 8, HEALING = 22 }, "SHAMAN_RESTORATION"), 1)
+  near(fitOf({ INT = 10, STA = 8, HEALING = 22 }, "PRIEST_HOLY"), 1)
+  -- ... and a poor one for a melee spec
+  near(fitOf({ INT = 10, STA = 8, HEALING = 22 }, "SHAMAN_ENHANCEMENT"), 0)
 end
 
-function TestFit:test_weapon_dps_is_skipped()
-  -- Caster staff: SD 30 + INT 10 + WEAPON_DPS 40 (budget 1 in the fixture).
-  -- Judged on its stats: 33 / 40. Counting the DPS would give 33 / 80, a
-  -- poor fit.
-  near(fitOf({ SPELL_DAMAGE = 30, INT = 10, WEAPON_DPS = 40 }, "MAGE_FROST"), 33 / 40)
-  -- ... also where the spec weighs weapon DPS (Combat 0.8): AGI only, 6 / 10
-  near(fitOf({ AGI = 10, WEAPON_DPS = 40 }, "ROGUE_COMBAT"), 0.6)
+function TestFit:test_intrinsic_stats_are_skipped()
+  -- Caster staff: SD 30 + INT 10 + SPI 10 + WEAPON_DPS 40 (budget 1 in the
+  -- fixture): 40 / 50. Counting the DPS would give 40 / 90, a poor fit.
+  near(fitOf({ SPELL_DAMAGE = 30, INT = 10, SPI = 10, WEAPON_DPS = 40 }, "MAGE_FROST"), 0.8)
+  -- ... also where the spec weighs weapon DPS (Combat 0.8): AGI of AGI + INT
+  near(fitOf({ AGI = 10, INT = 10, WEAPON_DPS = 40 }, "ROGUE_COMBAT"), 0.5)
+  -- base armor is skipped even where the spec weighs it (Protection 0.5)
+  near(fitOf({ DEFENSE = 10, INT = 10, ARMOR = 500 }, "WARRIOR_PROTECTION"), 0.5)
 end
 
-function TestFit:test_no_budgeted_stats_is_nil()
+function TestFit:test_nothing_counted_is_nil()
   lu.assertNil(fitOf({}, "MAGE_FROST"))
+  lu.assertNil(fitOf({ STA = 30 }, "MAGE_FROST")) -- all stamina
+  lu.assertNil(fitOf({ STA = 12, ARMOR = 100 }, "MAGE_FROST")) -- stamina + base armor
   lu.assertNil(fitOf({ ARMOR = 500 }, "WARRIOR_PROTECTION"))
   lu.assertNil(fitOf({ WEAPON_DPS = 40 }, "ROGUE_COMBAT"))
   lu.assertNil(fitOf({ MYSTERY = 10 }, "MAGE_FROST")) -- unknown stat
@@ -66,25 +82,45 @@ function TestFit:test_no_budgeted_stats_is_nil()
 end
 
 function TestFit:test_no_positive_budget_is_nil()
-  -- A negative stat can cancel the budget out (or leave it below zero):
-  -- there is no stat budget to judge.
-  lu.assertNil(fitOf({ STA = 10, INT = -10 }, "MAGE_FROST"))
-  lu.assertNil(fitOf({ STA = 5, INT = -10 }, "MAGE_FROST"))
+  -- A negative stat can cancel the counted budget out (or leave it below
+  -- zero): there is no stat budget to judge.
+  lu.assertNil(fitOf({ INT = 10, SPI = -10 }, "MAGE_FROST"))
+  lu.assertNil(fitOf({ INT = 5, SPI = -10 }, "MAGE_FROST"))
 end
 
 function TestFit:test_budget_weighted_and_uncapped()
-  -- SPELL_HIT 3 (budget 14, weight 11.2) + SD 10: (33.6 + 10) / 52. A cap of
-  -- 1 hit is ignored (credited, it would give 21.2 / 52, a poor fit).
+  -- 1% spell hit costs 14 budget points: SPELL_HIT 1 + SPI 14 is half valued.
+  near(fitOf({ SPELL_HIT = 1, SPI = 14 }, "MAGE_FROST"), 0.5)
+  -- A cap of 1 hit is ignored: SPELL_HIT 3 + SPI 14 -> 42 / 56 (credited
+  -- up to the cap it would be 14 / 28).
   local profile = NS.Build.Profile("MAGE_FROST", nil, F.data)
   profile.caps = { SPELL_HIT = 1 }
-  near(NS.Fit.StatFit({ SPELL_HIT = 3, SPELL_DAMAGE = 10 }, profile, F.data), 43.6 / 52)
+  near(NS.Fit.StatFit({ SPELL_HIT = 3, SPI = 14 }, profile, F.data), 0.75)
+end
+
+function TestFit:test_valued_means_score_at_least_build_low_score()
+  -- Scores are per budget point: SPELL_CRIT weight 2.8 is score 0.2 (not
+  -- valued) although the weight itself exceeds 0.25; 3.5 is score 0.25
+  -- (valued, inclusive).
+  local item = { SPELL_CRIT = 1, SPI = 14 }
+  near(NS.Fit.StatFit(item, { weights = { SPELL_CRIT = 2.8 } }, F.data), 0)
+  near(NS.Fit.StatFit(item, { weights = { SPELL_CRIT = 3.5 } }, F.data), 0.5)
+  -- a stat missing from the profile is not valued
+  near(NS.Fit.StatFit({ SPELL_DAMAGE = 10, SPI = 10 }, { weights = { SPELL_DAMAGE = 1 } }, F.data), 0.5)
+  -- the cutoff is buildLowScore, read at call time; tolerance favours the
+  -- item (0.49 x 14 / 14 computes as 0.48999999999999994)
+  withDefaults({ buildLowScore = 0.49 }, function()
+    near(NS.Fit.StatFit(item, { weights = { SPELL_CRIT = 0.49 * 14 } }, F.data), 0.5)
+    near(NS.Fit.StatFit(item, { weights = { SPELL_CRIT = 0.48 * 14 } }, F.data), 0)
+  end)
 end
 
 function TestFit:test_fit_follows_the_profile()
-  -- A build profile's boosted weight counts: STA share 1 -> STA weight 1.
-  near(fitOf({ STA = 12, INT = 5 }, "MAGE_FROST", { stat = "STA", share = 1 }), 13.5 / 17)
-  -- a stat missing from the profile weighs 0
-  near(NS.Fit.StatFit({ STA = 10, SPELL_DAMAGE = 10 }, { weights = { SPELL_DAMAGE = 1 } }, F.data), 0.5)
+  -- A build profile's boosted weight counts: SPI share 0.5 -> score 0.5,
+  -- valued. A share below the cutoff leaves SPI unvalued.
+  near(fitOf({ SPI = 10, SPELL_DAMAGE = 10 }, "MAGE_FROST"), 0.5)
+  near(fitOf({ SPI = 10, SPELL_DAMAGE = 10 }, "MAGE_FROST", { stat = "SPI", share = 0.5 }), 1)
+  near(fitOf({ SPI = 10, SPELL_DAMAGE = 10 }, "MAGE_FROST", { stat = "SPI", share = 0.2 }), 0.5)
 end
 
 function TestFit:test_is_real_gain_and_fit()

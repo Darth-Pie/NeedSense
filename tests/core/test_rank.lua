@@ -212,7 +212,7 @@ function TestRank:test_uninspected_and_missing_spec_unchecked()
 end
 
 function TestRank:test_role_unclear_uses_best_candidate()
-  -- Leather HEAD AGI 100: Cat 60 (fit 0.6), Bear 50 (fit 0.5); both good
+  -- Leather HEAD AGI 100: Cat 60, Bear 50; both value AGI (fit 1), so both good
   -- fits. Worn AGI a + STA s: Cat 0.6a = 60/1.2 -> +20; Bear 0.5a + 0.6s =
   -- 50/1.08 -> +8. Best candidate (Cat) is tried first, middle and last;
   -- missing spec skipped.
@@ -495,8 +495,8 @@ end
 
 function TestRank:test_role_unclear_range_comes_from_consensus_choice()
   -- Leather head AGI 100 + DEFENSE 10. Bear disputes DEFENSE (0.7 / 0.3,
-  -- consensus 0.5): the drop is worth 55 by consensus (fit 0.5), 57 by guide A
-  -- (fit 57/110). Cat (no DEFENSE, fit 60/110) is +20 under every source.
+  -- consensus 0.5): the drop is worth 55 by consensus, 57 by guide A (Bear
+  -- fit 1 everywhere). Cat (no DEFENSE, fit 100/110) is +20 under every source.
   -- Worn AGI a + STA s: Bear consensus +17, guide A +21.3. The consensus
   -- picks Cat; its range is reported.
   local item = F.item({ slot = "HEAD", armorType = "LEATHER", stats = { AGI = 100, DEFENSE = 10 } })
@@ -576,8 +576,8 @@ function TestRank:test_consensus_outside_range_still_needs_consensus_gap()
   -- the guides say 12.712/8 = +58.9% and 9.988/7 = +42.7%. Second: worn AGI
   -- 22.7/1.10 -> +10% under every guide. The ranges are 32.7 points apart,
   -- yet the consensus gap shown in chat is 3.5 points: a close call.
-  -- Stat fit is switched off (minStatFit 0): guide B weighs AGI 0.44, so an
-  -- AGI-only helm is a poor fit under it (checked at the end).
+  -- Stat fit is switched off (minStatFit 0) to pin the range mechanics
+  -- alone; with it on (checked at the end) nothing changes.
   local item = F.item({ slot = "HEAD", armorType = "PLATE", stats = { AGI = 22.7 } })
   local top = paladin("t", "Top", { STR = 10 })
   local second = paladin("s", "Second", { AGI = 22.7 / 1.10 })
@@ -594,12 +594,13 @@ function TestRank:test_consensus_outside_range_still_needs_consensus_gap()
     -- control: a second at +5 leaves an 8.5-point consensus gap -> clear
     lu.assertEquals(NS.Rank.Evaluate(item, { top, far }, F.data).outcome, "clear")
   end)
-  -- R33: with the fit on, guide B's poor fit makes its reading 0 for both:
-  -- the low bound drops to 0 and even the +5 second is a close call.
-  local v = NS.Rank.Evaluate(item, { top, far }, F.data)
-  near(v.bySpec[1].gainLow, 0)
-  near(v.bySpec[1].gainHigh, 0.56 * 22.7 / 8 * 100 - 100)
+  -- R34: every Retribution guide values AGI (score >= 0.25), so the helm is
+  -- a good fit under each and the fit changes nothing.
+  local v = NS.Rank.Evaluate(item, { top, second }, F.data)
+  near(v.bySpec[1].statFit, 1)
+  near(v.bySpec[1].gainLow, 0.44 * 22.7 / 7 * 100 - 100)
   lu.assertEquals(v.outcome, "close")
+  lu.assertEquals(NS.Rank.Evaluate(item, { top, far }, F.data).outcome, "clear")
 end
 
 function TestRank:test_range_dominance_covers_every_entry()
@@ -624,10 +625,12 @@ end
 
 -- ===== Task 18: stat fit (design 5.4, R33) =====
 
--- The owner's example: a ring of stamina and armor with a sliver of INT.
--- Frost values it at 1.5 (INT 0.3) and its fit is 1.5 / 17: poor. A
--- Protection warrior values it at 15 (STA 12 + ARMOR 60 x 0.05), fit 12 / 17.
-local function band() return F.item({ slot = "FINGER", stats = { STA = 12, INT = 5, ARMOR = 60 },
+-- The owner's example: a ring of stamina and bonus armor with a sliver of
+-- INT. Frost values it at 1.5 (INT 0.3); R34 fit: stamina is neutral, so INT
+-- 5 of the 11 counted budget points (bonus armor 60 x 0.1): 5/11, poor. A
+-- Protection warrior values it at 15 (STA 12 + ARMOR_BONUS 60 x 0.05), fit
+-- 6/11 (bonus armor valued, INT not).
+local function band() return F.item({ slot = "FINGER", stats = { STA = 12, INT = 5, ARMOR_BONUS = 60 },
   name = "Band", link = "[Band]" }) end
 
 -- A mage whose weaker ring is worth 1.5 / (1 + gain/100) to Frost.
@@ -646,8 +649,8 @@ function TestRank:test_poor_fit_upgrade_is_not_listed()
   lu.assertEquals(names(v.bySpec), { "Tank" })
   lu.assertEquals(names(v.byBuild), { "Tank" })
   near(v.bySpec[1].gainPct, 20)
-  near(v.bySpec[1].statFit, 12 / 17)
-  near(v.byBuild[1].statFit, 12 / 17)
+  near(v.bySpec[1].statFit, 6 / 11)
+  near(v.byBuild[1].statFit, 6 / 11)
   lu.assertEquals(v.poorFit, { "Mage" })
   lu.assertEquals(v.outcome, "clear")
   -- alone, the mage's +50% is no upgrade at all
@@ -678,16 +681,17 @@ function TestRank:test_poor_fit_order_dedupe_and_listed_players()
   local zed, amy = ringMage("z", "Zed", 50), ringMage("a", "Amy", 30)
   local v = NS.Rank.Evaluate(band(), { zed, amy, zed }, F.data)
   lu.assertEquals(v.poorFit, { "Zed", "Amy" })
-  -- a player listed by build is left out. Stacker: 4 STA pieces (STA build,
-  -- share 4/6) -> build fit (8 + 1.5) / 17, a good fit, and a big gain.
+  -- a player listed by build is left out. Stacker: 4 bonus-armor pieces
+  -- (ARMOR_BONUS build, share 4/6, score 2/3 -> valued) -> build fit 1 and a
+  -- big gain.
   local stacker = ringMage("s", "Stacker", 50)
   for _, slot in ipairs({ "HEAD", "NECK", "BACK", "WRIST" }) do
-    stacker.equipped[slot] = F.item({ slot = slot, stats = { STA = 10 } })
+    stacker.equipped[slot] = F.item({ slot = slot, stats = { ARMOR_BONUS = 10 } })
   end
   v = NS.Rank.Evaluate(band(), { stacker, zed }, F.data)
   lu.assertEquals(names(v.bySpec), {})
   lu.assertEquals(names(v.byBuild), { "Stacker" })
-  near(v.byBuild[1].statFit, (12 * 4 / 6 + 1.5) / 17)
+  near(v.byBuild[1].statFit, 1)
   lu.assertEquals(v.poorFit, { "Zed" })
   -- players without a GUID are handled too
   stacker.guid, zed.guid = nil, nil
@@ -695,7 +699,7 @@ function TestRank:test_poor_fit_order_dedupe_and_listed_players()
 end
 
 function TestRank:test_poor_fit_respects_the_tier_rule()
-  -- Cloth head SD 100 + AGI 10: Frost fit 100/110; MM fit 6/110 (poor). The
+  -- Cloth head SD 100 + AGI 10: Frost fit 100/110; MM fit 10/110 (poor). The
   -- hunter (tier 2 for cloth) gains +900% raw. With a tier-1 real upgrade he
   -- would be dropped anyway, so he is not "dropped only because of fit".
   local item = F.item({ slot = "HEAD", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, AGI = 10 } })
@@ -716,7 +720,7 @@ end
 function TestRank:test_poor_fit_tier1_upgrade_does_not_hide_tier2()
   -- R33: a tier-1 "upgrade" with a poor fit is no real upgrade, so it does
   -- not push a tier-2 real upgrade off the list. Cloth head AGI 100 + SD 5:
-  -- MM fit 60/105; Frost fit 5/105 (the mage's +100% is raw only).
+  -- MM fit 100/105; Frost fit 5/105 (the mage's +100% is raw only).
   local item = F.item({ slot = "HEAD", armorType = "CLOTH", stats = { AGI = 100, SPELL_DAMAGE = 5 } })
   local hunter = F.player({ guid = "h", name = "Hunt", class = "HUNTER", lootSpec = "HUNTER_MARKSMANSHIP",
     equipped = { HEAD = old("HEAD", "AGI", 0.6, 60, 30) } })
@@ -729,11 +733,12 @@ end
 
 function TestRank:test_source_fit_bounds_the_range()
   -- R33: each source's reading is fit-adjusted under that source's profile.
-  -- Ring SD 10 + INT 10. Frost sources: SD 1.0 / INT 0.3 (fit 0.65) and
-  -- SD 0.2 / INT 0.3 (fit 0.25, poor). Mage's weaker ring SD 13/1.2:
-  -- consensus +20%; the poor-fit source reads +140% raw, adjusted to 0.
+  -- Ring SD 10 + INT 10. Frost sources: SD 1.0 / INT 0.3 (both valued, fit
+  -- 1) and SD 0.2 / INT 0.2 (neither valued, fit 0). Mage's weaker ring
+  -- SD 13/1.2: consensus +20%; the poor-fit source reads +85% raw, adjusted
+  -- to 0.
   local d = F.setSources(F.clone(F.data), "MAGE_FROST", {
-    { SPELL_DAMAGE = 1.0, INT = 0.3 }, { SPELL_DAMAGE = 0.2, INT = 0.3 } })
+    { SPELL_DAMAGE = 1.0, INT = 0.3 }, { SPELL_DAMAGE = 0.2, INT = 0.2 } })
   local ring = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 10, INT = 10 } })
   local mage = F.player({ guid = "m", name = "Mage", equipped = {
     FINGER1 = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 13 / 1.2 } }),
@@ -742,7 +747,7 @@ function TestRank:test_source_fit_bounds_the_range()
     FINGER1 = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 10 / 1.1 } }),
     FINGER2 = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 100 } }) } })
   local r = NS.Rank.GainRange(mage, ring, "MAGE_FROST", nil, d)
-  near(r.fit, 0.65)
+  near(r.fit, 1)
   near(r.value, 20)
   near(r.low, 0)
   near(r.high, 20)
@@ -759,7 +764,7 @@ end
 function TestRank:test_source_poor_fit_empty_slot_is_zero()
   -- A source that reads the worn ring as worthless fills an "empty slot", but
   -- with a poor fit under that source it counts 0, not math.huge. Frost
-  -- sources: the consensus, and SD 0.2 only (ring fit 2/20). Worn ring INT 10.
+  -- sources: the consensus, and SD 0.2 only (ring fit 0). Worn ring INT 10.
   local d = F.setSources(F.clone(F.data), "MAGE_FROST", { F.data.Specs.MAGE_FROST.scores, { SPELL_DAMAGE = 0.2 } })
   local ring = F.item({ slot = "FINGER", stats = { SPELL_DAMAGE = 10, INT = 10 } })
   local mage = F.player({ guid = "m", name = "Mage", equipped = {
@@ -771,7 +776,7 @@ function TestRank:test_source_poor_fit_empty_slot_is_zero()
 end
 
 function TestRank:test_role_unclear_best_spec_uses_fit()
-  -- Mail head HEALING 100 + AGI 10. Enh: worn AGI 1 -> +900% raw, fit 6/60
+  -- Mail head HEALING 100 + AGI 10. Enh: worn AGI 1 -> +900% raw, fit 10/60
   -- (poor). Resto: +25%, fit 50/60. The fit-adjusted values pick Resto.
   local item = F.item({ slot = "HEAD", armorType = "MAIL", stats = { HEALING = 100, AGI = 10 } })
   local shaman = F.player({ guid = "s", name = "Shamy", class = "SHAMAN", roleUnclear = true,
@@ -788,7 +793,7 @@ end
 
 function TestRank:test_poor_fit_per_reading()
   -- Spec reading only: worn FINGER1 INT 1/0.3 + STA 20, four STA pieces (STA
-  -- build, share 5/6). A SPI + INT ring: by spec +50% raw, fit 1.5/17; by
+  -- build, share 5/6). A SPI + INT ring: by spec +50% raw, fit 5/17; by
   -- build the STA-rich FINGER1 outvalues FINGER2, which is replaced: -87.5%.
   local ring = F.item({ slot = "FINGER", stats = { SPI = 12, INT = 5 } })
   local a = F.player({ guid = "a", name = "SpecOnly", equipped = {
@@ -800,14 +805,15 @@ function TestRank:test_poor_fit_per_reading()
   near(NS.Rank.GainRange(a, ring, "MAGE_FROST", NS.Build.Detect(a, "MAGE_FROST", F.data), F.data).consensus.gainPct, -87.5)
   lu.assertEquals(v.poorFit, { "SpecOnly" })
   -- Build reading only: the band by spec +2% (no upgrade); four STA pieces
-  -- among nine (share 4/9) make it +364% by build, fit (12 x 4/9 + 1.5)/17.
+  -- among nine (share 4/9) make it +364% by build. Stamina is neutral, so the
+  -- build fit stays 5/11.
   local b = ringMage("b", "BuildOnly", 2)
   for _, slot in ipairs({ "HEAD", "NECK", "BACK", "WRIST" }) do b.equipped[slot] = F.item({ slot = slot, stats = { STA = 10 } }) end
   for _, slot in ipairs({ "HANDS", "WAIST", "FEET" }) do b.equipped[slot] = F.item({ slot = slot, stats = { SPI = 1 } }) end
   v = NS.Rank.Evaluate(band(), { b }, F.data)
   local r = NS.Rank.GainRange(b, band(), "MAGE_FROST", NS.Build.Detect(b, "MAGE_FROST", F.data), F.data)
   lu.assertTrue(r.consensus.gainPct > 300)
-  near(r.fit, (12 * 4 / 9 + 1.5) / 17)
+  near(r.fit, 5 / 11)
   lu.assertEquals(#v.bySpec + #v.byBuild, 0)
   lu.assertEquals(v.poorFit, { "BuildOnly" })
 end

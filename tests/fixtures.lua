@@ -45,6 +45,7 @@ local Stats = {
   -- Base armor has a budget in the generated data too; stat fit must skip it
   -- (design 5.4: intrinsic to the item type, not bought from the budget).
   ARMOR = { name = "Armor", budget = 0.1 },
+  ARMOR_BONUS = { name = "Bonus Armor", budget = 0.1 },
 }
 
 local function set(list)
@@ -142,7 +143,7 @@ spec("ROGUE_COMBAT", "ROGUE", "Combat", "Combat", "DPS", 2, { "combat" },
   { AGI = 0.6, STR = 0.4, AP = 0.5, CRIT = 0.5, HIT = 0.5, WEAPON_DPS = 0.8 }, "HIT", 3)
 -- Task 18: a class that values stamina and armor (the stat-fit examples).
 spec("WARRIOR_PROTECTION", "WARRIOR", "Protection", "Prot", "TANK", 3, { "prot", "protection" },
-  { STA = 1.0, DEFENSE = 0.8, STR = 0.5, AGI = 0.4, ARMOR = 0.5 }, "DEFENSE", 2)
+  { STA = 1.0, DEFENSE = 0.8, STR = 0.5, AGI = 0.4, ARMOR = 0.5, ARMOR_BONUS = 0.5 }, "DEFENSE", 2)
 spec("WARRIOR_FURY", "WARRIOR", "Fury", "Fury", "DPS", 2, { "fury" },
   { STR = 1.0, AGI = 0.6, CRIT = 0.6, HIT = 0.6, AP = 0.5 }, "CRIT", 2)
 
