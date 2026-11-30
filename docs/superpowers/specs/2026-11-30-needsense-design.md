@@ -103,6 +103,19 @@ Everything in §8 ("Phase 0 verification") must be confirmed in the live client 
 
 **Caps.** Where a source marks a stat "to cap" (e.g. hit), its weight drops to the post-cap value once the player's gear reaches the cap. The cap values come from the data file.
 
+**Stat fit (owner's decision, 2026-11-30).** A percent gain over a weak current item can look large even when the new item is made of the wrong stats. The example is a mage replacing a weak ring with an armor and stamina ring.
+- **Definition.** `statFit = Σ weight × amount / Σ budget × amount`, taken over the item's *budgeted* stats under the reading's profile, using uncapped weights. In words, it's the share of the item's stat budget spent on stats this spec values: 1.0 means perfectly built for them, and near 0 means the wrong stats.
+- **Excluded stats.** Weapon DPS and base armor are intrinsic to the item type, not bought from the stat budget, so they're left out. An item with no budgeted stats has no fit and isn't checked.
+- **Real upgrade.** A gain counts as a **real upgrade** only if it meets the threshold (or fills an empty slot) *and* `statFit ≥ ns.Defaults.minStatFit` (0.5). This one definition applies everywhere: Rank's lists, the close-call decision, and all three reputation rules.
+- **Chat.** When a player is dropped from the lists only because of poor fit, the last line may say so, e.g. `(poor stat fit: Kaelith)`. This note is the first thing dropped if a line is too long.
+
+**Off-spec evidence (owner's decision, 2026-11-30).** An off-spec can only excuse a roller's Need when something backs it up:
+- it's the spec their talents show now (`player.talentSpec`);
+- it's their loot spec, defaulted or declared with `!ns`;
+- **or** their gear is invested in it: at least `buildMinItems` (4) qualifying items (blue or better, within `buildLevelWindow` levels) whose stat fit for that spec is ≥ `minStatFit`.
+
+Example: a Retribution paladin with no spell-damage gear and no declaration gets no cover from Holy. The owner's healing-shaman example is still safe, because their talents show Restoration.
+
 ### 5.5 Confidence
 
 Each spec's data carries an **agreement level** (high/medium/low), computed from how closely the sources' stat orders match (e.g. rank correlation). Agreement widens the close-call margin: high ×1, medium ×1.5, low ×2.
@@ -189,6 +202,7 @@ Transcription is copying, not judging. The rule: if a page is ambiguous, record 
 
 3. **Needed an item that was greed for everyone (owner decision, 2026-11-30).** The player rolled Need on an item that was no real upgrade for anyone in the group, themselves included, under **any spec of their class** (main or off-spec). These are the drops NeedSense announces as "no clear upgrade for anyone, greed away".
    - Checking every spec, not just loot specs, keeps the owner's earlier healer example safe. The Enhancement shaman's healing item is a real upgrade for their Restoration spec, so it isn't greed for everyone.
+   - **Off-spec evidence (§5.4).** For the **roller**, only the specs with evidence count. For **other players**, every spec of their class still counts. That's the cautious side: someone else's possible off-spec use can only block an accusation, never cause one.
    - The same complete-data rules apply:
      - every player who can use the item has been inspected;
      - the roller isn't role-unclear;

@@ -1072,6 +1072,77 @@ Implements the Lua half of design §5.5.
 
 ---
 
+### Task 18: Stat fit (added 2026-11-30, owner decision B)
+
+This task implements design §5.4 "Stat fit". It runs after Task 17.
+
+**Files:**
+- Create: `Core/Fit.lua`, `tests/core/test_fit.lua`
+- Modify: `Core/Defaults.lua` (`minStatFit = 0.5`), `Core/Rank.lua`, `Core/Reputation.lua`, `Core/Format.lua`, the matching tests, and `tests/run.lua` (`Core/Fit.lua` goes after `Core/Value.lua` in `CORE_FILES`)
+
+**Interfaces:**
+- Produces `ns.Fit.StatFit(stats, profile, data) -> number|nil`. It computes `Σ profile.weights[k]×amount / Σ data.Stats[k].budget×amount` over the stats that have a budget.
+  - It skips `WEAPON_DPS` and `ARMOR`, along with unknown stats.
+  - It returns nil when no budgeted stats remain.
+  - Caps are ignored.
+- Produces `ns.Fit.IsReal(gainResult, fit) -> bool`. This is the single "real upgrade" test, returning true when both conditions hold:
+  - `emptySlot`, or `gainPct >= realUpgradePct - tolerance`;
+  - and `fit == nil or fit >= minStatFit - tolerance`.
+
+  Rank and Reputation must both call this, which replaces their local `isReal`/`isRealGain` copies.
+- Adds `Entry.statFit` (the fit under that entry's reading).
+- Adds `Verdict.poorFit = { name... }`. These are players dropped from a list solely because of fit.
+- Format adds the suffix `" (poor stat fit: A, B)"`. When a line is too long, this suffix is dropped before any other R14 step.
+
+- [ ] **Step 1: Write the failing tests**
+  - Fit values:
+    - the mage's armor/stamina ring → under 0.5;
+    - a caster ring with INT/SPELL_DAMAGE → over 0.5;
+    - a caster staff with weapon DPS → judged on its stats only;
+    - an item with no budgeted stats → nil.
+  - Rank: the mage's "+50% over a weak ring" with poor fit is not in the lists, and its name is in `poorFit`.
+  - Reputation:
+    - **Rule 1:** a mage Needs that ring over a warrior tank's +20% with good fit → offense.
+    - **Rule 3:** someone's poor-fit "gain" doesn't block.
+  - Format: the suffix appears and is dropped first.
+  - Mutation-check each new guard in a scratch copy.
+- [ ] **Step 2: Run them to verify they fail**
+- [ ] **Step 3: Implement**
+- [ ] **Step 4: Run all suites**
+- [ ] **Step 5: Commit:** `feat(core): stat fit — wrong-stat items are never real upgrades`
+
+---
+
+### Task 19: Off-spec evidence (added 2026-11-30, owner decision A)
+
+This task implements design §5.4 "Off-spec evidence" and the rule 3 change in §5.8. It runs after Task 18, because it uses `Fit.StatFit`.
+
+**Files:**
+- Create: `Core/Evidence.lua`, `tests/core/test_evidence.lua`
+- Modify: `Core/Reputation.lua`, `tests/fixtures.lua` (Player gains `talentSpec`), `tests/core/test_reputation.lua`, and `tests/run.lua` (`Core/Evidence.lua` goes after `Core/Build.lua`)
+
+**Interfaces:**
+- Player gains `talentSpec = SPEC_ID|nil`, the spec their current talents show.
+- Produces `ns.Evidence.Supports(player, specId, data) -> bool`. It returns true in any of these cases:
+  - `specId == player.lootSpec`;
+  - `specId == player.talentSpec`;
+  - at least `buildMinItems` equipped items with `quality >= buildMinQuality` and `reqLevel >= level - buildLevelWindow` have `Fit.StatFit(item.stats, specProfile, data) >= minStatFit`.
+- Changes rule 3's scan: the **roller's** specs are filtered by `Evidence.Supports`. Other players still scan all class specs.
+
+- [ ] **Step 1: Write the failing tests**
+  - A Ret paladin whose talents and loot spec are Ret, with no spell-damage gear, Needs a spell-damage item nobody else wants → `NEED_ON_GREED`.
+  - The same paladin with 4 or more good-fit Holy items → nil.
+  - The same paladin who declared Holy with `!ns` (lootSpec Holy) → nil.
+  - The owner's healer example: talents Resto, loot spec Enh, Needs a healing item with no other healer → nil.
+  - Another player's unsupported off-spec still blocks.
+  - Mutation-check in a scratch copy.
+- [ ] **Step 2: Run them to verify they fail**
+- [ ] **Step 3: Implement**
+- [ ] **Step 4: Run all suites**
+- [ ] **Step 5: Commit:** `feat(core): off-spec needs evidence before it excuses a roll`
+
+---
+
 ## After this plan
 
 When Tasks 1–14 are done:
