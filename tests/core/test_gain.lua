@@ -141,3 +141,12 @@ function TestGain:test_unknown_class_not_dual_wield()
   local p = F.player({ class = "NOPE", equipped = { MAINHAND = it("WEAPON_1H", 40), OFFHAND = it("WEAPON_1H", 25) } })
   lu.assertAlmostEquals(compute(p, it("WEAPON_1H", 50)).gainPct, 25, 1e-9)
 end
+
+function TestGain:test_unknown_slot_incomparable()
+  local p = F.player({ equipped = { CHEST = it("CHEST", 50) } })
+  local r = compute(p, it("TABARD", 10))
+  lu.assertNil(r.gainPct)
+  lu.assertEquals(r.emptySlot, false)
+  lu.assertNil(r.replacedName)
+  lu.assertEquals(r.incomparable, "UNKNOWN_SLOT")
+end

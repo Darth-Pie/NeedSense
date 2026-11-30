@@ -80,7 +80,7 @@ function Gain.Compute(player, item, profile, data)
   elseif slot == "WEAPON_2H" then
     options = { { "MAINHAND", "OFFHAND" } }
   else
-    return { gainPct = nil, emptySlot = true, replacedName = nil }
+    return { gainPct = nil, emptySlot = false, replacedName = nil, incomparable = "UNKNOWN_SLOT" }
   end
 
   local evals = {}
