@@ -59,3 +59,21 @@ function TestEligibility:test_weapon_type_and_unknown_class()
   lu.assertFalse(E().CanUse(P("MAGE"), axe, F.data))
   lu.assertFalse(E().CanUse(P("NOPE"), F.item({}), F.data))
 end
+
+-- C2 / R46: an off-hand-only weapon (INVTYPE_WEAPONOFFHAND) needs dual
+-- wield, whatever the weapon type; one-handers and held items do not.
+function TestEligibility:test_offhand_weapon_needs_dual_wield()
+  local ohSword = F.item({ slot = "WEAPON_OH", weaponType = "SWORD_1H" })
+  local ohDagger = F.item({ slot = "WEAPON_OH", weaponType = "DAGGER" })
+  lu.assertFalse(E().CanUse(P("PALADIN"), ohSword, F.data))
+  lu.assertTrue(E().CanUse(P("WARRIOR"), ohSword, F.data))
+  lu.assertFalse(E().CanUse(P("MAGE"), ohDagger, F.data))
+  lu.assertTrue(E().CanUse(P("ROGUE"), ohDagger, F.data))
+  -- with no weapon type too
+  lu.assertFalse(E().CanUse(P("MAGE"), F.item({ slot = "WEAPON_OH" }), F.data))
+  lu.assertTrue(E().CanUse(P("ROGUE"), F.item({ slot = "WEAPON_OH" }), F.data))
+  -- the same weapons as one-handers, and a held-in-off-hand item, are fine
+  lu.assertTrue(E().CanUse(P("PALADIN"), F.item({ slot = "WEAPON_1H", weaponType = "SWORD_1H" }), F.data))
+  lu.assertTrue(E().CanUse(P("MAGE"), F.item({ slot = "WEAPON_1H", weaponType = "DAGGER" }), F.data))
+  lu.assertTrue(E().CanUse(P("MAGE"), F.item({ slot = "HOLDABLE" }), F.data))
+end

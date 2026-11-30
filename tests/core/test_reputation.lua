@@ -418,9 +418,11 @@ function TestReputation:test_should_warn_threshold()
 end
 
 function TestReputation:test_incomparable_roller_gain_never_offends()
-  -- Off-hand item. Mage (other) has an off-hand worth 100/1.2 -> +20 (>= 15).
-  -- Shaman roller wields a two-hander: Gain.Compute says incomparable (R15).
-  local item = F.item({ slot = "WEAPON_OH", stats = { SPELL_DAMAGE = 100 }, name = "Orb", link = "[Orb]" })
+  -- Held-in-off-hand item (a caster orb: HOLDABLE, which every class can
+  -- hold; an off-hand weapon would need dual wield, R46). Mage (other) has
+  -- an off-hand worth 100/1.2 -> +20 (>= 15). Shaman roller wields a
+  -- two-hander: Gain.Compute says incomparable (R15).
+  local item = F.item({ slot = "HOLDABLE", stats = { SPELL_DAMAGE = 100 }, name = "Orb", link = "[Orb]" })
   local m = F.player({ guid = "m", name = "Mage", equipped = { OFFHAND = old("OFFHAND", "SPELL_DAMAGE", 1, 100, 20) } })
   local function shaman(mainhand, offhand)
     return F.player({ guid = "s", name = "Sham", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT",
@@ -2324,4 +2326,47 @@ function TestReputation:test_c1_ignored_roll_is_not_stored()
   local run2 = R().NewRun()
   lu.assertNil(run2:RecordNeed(known, head, eval(head, { known, rogue }), F.data, CTX))
   lu.assertEquals(run2:RecordNeed(known, waist, eval(waist, { known, rogue, healer }), F.data, CTX).type, "TWO_SPECS")
+end
+
+-- C2 / R46: a class that cannot dual wield cannot use an off-hand weapon.
+-- Before R46 its empty off-hand slot made it the best other, and the
+-- player who can wield it was accused of Needing over it.
+function TestReputation:test_c2_offhand_sword_never_lists_a_paladin()
+  -- Off-hand sword STR 12 + AGI 6 (+ weapon DPS). The Ret paladin's off
+  -- hand is empty (no dual wield); the Fury warrior's worn off-hand reads
+  -- 15.6 / 16.6 = -6%.
+  local oh = F.item({ slot = "WEAPON_OH", weaponType = "SWORD_1H", stats = { STR = 12, AGI = 6, WEAPON_DPS = 42 },
+    name = "Fang", link = "[Fang]" })
+  local pal = F.player({ guid = "p", name = "Lumen", class = "PALADIN", lootSpec = "PALADIN_RETRIBUTION",
+    equipped = { MAINHAND = F.item({ slot = "WEAPON_1H", weaponType = "SWORD_1H", stats = { STR = 10, STA = 6, WEAPON_DPS = 40 } }) } })
+  local war = F.player({ guid = "w", name = "Thrak", class = "WARRIOR", lootSpec = "WARRIOR_FURY", equipped = {
+    MAINHAND = F.item({ slot = "WEAPON_1H", weaponType = "SWORD_1H", stats = { STR = 9, CRIT = 1, WEAPON_DPS = 45 } }),
+    OFFHAND = F.item({ slot = "WEAPON_1H", weaponType = "SWORD_1H", stats = { STR = 13, AGI = 6, WEAPON_DPS = 41 } }) } })
+  local v = eval(oh, { pal, war })
+  lu.assertNil(R().EvaluateBiggerUpgrade(war, true, v, F.data, CTX))
+  lu.assertNil(R().NewRun():RecordNeed(war, oh, v, F.data, CTX))
+  lu.assertEquals(#v.bySpec + #v.byBuild + #v.unchecked, 0)
+  lu.assertTrue(R().IsExempt("w", v))
+  -- control: a Fury warrior with an empty off hand is the best other
+  local war2 = F.player({ guid = "x", name = "Brog", class = "WARRIOR", lootSpec = "WARRIOR_FURY", equipped = {
+    MAINHAND = F.item({ slot = "WEAPON_1H", weaponType = "SWORD_1H", stats = { STR = 9 } }) } })
+  local v2 = eval(oh, { pal, war, war2 })
+  lu.assertEquals(#v2.bySpec, 1)
+  lu.assertEquals(v2.bySpec[1].player.name, "Brog")
+  lu.assertNotNil(R().EvaluateBiggerUpgrade(war, true, v2, F.data, CTX))
+end
+
+function TestReputation:test_c2_offhand_dagger_never_lists_a_mage()
+  -- An off-hand dagger with weapon DPS only (no budgeted stat: no fit). The
+  -- mage's off hand is empty; the rogue's worn off-hand reads 32.8 / 35.6.
+  local dirk = F.item({ slot = "WEAPON_OH", weaponType = "DAGGER", stats = { WEAPON_DPS = 41 }, name = "Dirk", link = "[Dirk]" })
+  local mage = F.player({ guid = "m", name = "Kaelith", equipped = {
+    MAINHAND = F.item({ slot = "WEAPON_1H", weaponType = "DAGGER", stats = { INT = 8, SPELL_DAMAGE = 12, WEAPON_DPS = 20 } }) } })
+  local rog = F.player({ guid = "r", name = "Shiv", class = "ROGUE", lootSpec = "ROGUE_COMBAT", equipped = {
+    MAINHAND = F.item({ slot = "WEAPON_1H", weaponType = "SWORD_1H", stats = { AGI = 8, WEAPON_DPS = 45 } }),
+    OFFHAND = F.item({ slot = "WEAPON_1H", weaponType = "DAGGER", stats = { AGI = 6, STA = 4, WEAPON_DPS = 40 } }) } })
+  local v = eval(dirk, { mage, rog })
+  lu.assertNil(R().EvaluateBiggerUpgrade(rog, true, v, F.data, CTX))
+  lu.assertNil(R().NewRun():RecordNeed(rog, dirk, v, F.data, CTX))
+  lu.assertEquals(#v.bySpec + #v.byBuild + #v.unchecked, 0)
 end

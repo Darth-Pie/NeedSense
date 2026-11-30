@@ -25,6 +25,8 @@ function Eligibility.CanUse(player, item, data)
     local minLevel = c.armor[item.armorType]
     if not minLevel or player.level < minLevel then return false end
   end
+  -- R46: an off-hand-only weapon needs dual wield, whatever its type.
+  if item.slot == "WEAPON_OH" and not c.dualWield then return false end
   if item.slot == "SHIELD" then
     if not c.shield then return false end
   elseif item.weaponType then
