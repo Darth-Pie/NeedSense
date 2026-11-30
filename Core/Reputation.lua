@@ -38,8 +38,10 @@ end
 -- { gain = consensus gain result, best = entry } or nil.
 -- Design 5.5: when the roller's and the best other's specs both have enough
 -- sources, the checks use the gain ranges (the roller's highest gain, the best
--- other's lowest) and the base margin. Otherwise today's rule: consensus gains,
--- the agreement margin of the top two, and no offense on low agreement.
+-- other's lowest) and the base margin. The best other's empty slot only counts
+-- through gainLow (R29): it must hold under every source. Otherwise today's
+-- rule: consensus gains (an empty slot beats any number), the agreement margin
+-- of the top two, and no offense on low agreement.
 local function reading(roller, item, verdict, data, build, list, tier2)
   local D = ns.Defaults
   local r = ns.Rank.GainRange(roller, item, roller.lootSpec, build, data)
@@ -68,7 +70,7 @@ local function reading(roller, item, verdict, data, build, list, tier2)
     bestGain, margin = best.gainPct, ns.Rank.ConsensusMargin(verdict.bySpec, data)
   end
   if not (rollerGain < D.rollerMaxPct - D.tolerance) then return nil end
-  if not best.emptySlot then
+  if ranged or not best.emptySlot then
     if not (bestGain ~= nil and bestGain >= D.bigUpgradePct - D.tolerance) then return nil end
     if not (bestGain - rollerGain > margin + D.tolerance) then return nil end
   end

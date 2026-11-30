@@ -54,14 +54,22 @@ function Rank.UsesSources(specId, data)
   return type(list) == "table" and #list >= ns.Defaults.minSources
 end
 
+-- A gain result as one number: math.huge for an empty slot (zeroCurrent
+-- too), nil when incomparable.
+local function gainValue(g)
+  if g.emptySlot then return HUGE end
+  return g.gainPct
+end
+
 -- Design 5.5 gain range. The consensus result of one reading (spec reading
 -- when build is nil, else the build reading) plus low/high: the min and max
 -- gain over the spec's sources, each under its own weights, the consensus caps
 -- and the same build boost (from that source's own scores).
--- * A source result that fills an empty slot (zeroCurrent too) counts as
---   math.huge; an incomparable source result (no gain) is skipped.
--- * An empty-slot consensus result sets both bounds to math.huge.
--- * With no comparable source, both bounds are the consensus gain (nil when
+-- * R29: each source contributes its OWN result: math.huge if it fills an
+--   empty slot under that source, else its gainPct. An empty-slot consensus
+--   does not force the bounds: one guide rating the drop at 0 makes low 0.
+-- * An incomparable source result (no gain) is skipped.
+-- * With no comparable source, both bounds are the consensus value (nil when
 --   the consensus is incomparable).
 -- Returns { consensus = gainResult, low = n|nil, high = n|nil, profile = p }.
 function Rank.GainRange(player, item, specId, build, data)
@@ -71,17 +79,15 @@ function Rank.GainRange(player, item, specId, build, data)
   local low, high
   for _, source in ipairs(spec.sourceWeights or {}) do
     local p = ns.Build.ProfileFrom(source.weights, spec.caps, perBudget(source.weights, data), build, data)
-    local s = ns.Gain.Compute(player, item, p, data)
-    local v = s.emptySlot and HUGE or s.gainPct
+    local v = gainValue(ns.Gain.Compute(player, item, p, data))
     if v ~= nil then
       if low == nil or v < low then low = v end
       if high == nil or v > high then high = v end
     end
   end
-  if g.emptySlot then
-    low, high = HUGE, HUGE
-  elseif low == nil then
-    low, high = g.gainPct, g.gainPct
+  if low == nil then
+    low = gainValue(g)
+    high = low
   end
   return { consensus = g, low = low, high = high, profile = profile }
 end
@@ -137,10 +143,13 @@ end
 local function isClose(a, b, usesRanges, margin)
   local D = ns.Defaults
   if usesRanges then
+    -- Two empty slots (by consensus) stay a close call.
+    if a.emptySlot and b.emptySlot then return true end
     -- Clear only if the winner still wins by the base margin under every
-    -- combination of sources. Bounds are math.huge for an empty slot: huge
-    -- minus a number beats any margin, while huge minus huge is NaN, which
-    -- never compares greater, so two empty-slot readings are close.
+    -- combination of sources. A source reading an empty slot is math.huge:
+    -- huge minus a number beats any margin (every guide sees the top fill an
+    -- empty slot), while huge minus huge is NaN, which never compares
+    -- greater, so an empty slot under some guide for the second is close.
     return not (a.gainLow - b.gainHigh > D.closeMarginPts + D.tolerance)
   end
   return (a.emptySlot and b.emptySlot)

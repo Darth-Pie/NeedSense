@@ -924,6 +924,25 @@ function TestReputation:test_rule1_gap_uses_range_bounds_and_base_margin()
   end)
 end
 
+function TestReputation:test_rule1_empty_slot_best_other_must_hold_under_every_source()
+  -- R29: the warlock's worn chest is worthless to the consensus (zeroCurrent,
+  -- an empty slot), but one Affliction guide rates the SD drop at nothing.
+  -- Under that guide he gains 0, so "much bigger upgrade" does not hold.
+  local roller = mage(2)
+  local zero = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    equipped = { CHEST = F.item({ slot = "CHEST", stats = { AGI = 50 } }) } })
+  local d = F.setSources(F.clone(F.data), "WARLOCK_AFFLICTION", {
+    F.data.Specs.WARLOCK_AFFLICTION.scores, { STA = 0.2 } })
+  local v = eval(chest(), { roller, zero }, d)
+  lu.assertTrue(v.bySpec[1].emptySlot)
+  lu.assertNil(R().EvaluateBiggerUpgrade(roller, true, v, d, CTX))
+  near(v.bySpec[1].gainLow, 0)
+  -- control: every Affliction guide sees the empty slot -> offense
+  local o = R().EvaluateBiggerUpgrade(roller, true, eval(chest(), { roller, zero }), F.data, CTX)
+  lu.assertNotNil(o)
+  lu.assertTrue(o.best.emptySlot)
+end
+
 function TestReputation:test_rule1_gap_boundary_favours_roller()
   -- Margin raised to 20.5: roller +0, warlock +20.5 (computes as
   -- 20.500000000000014). A gap equal to the margin is not "beyond" it.

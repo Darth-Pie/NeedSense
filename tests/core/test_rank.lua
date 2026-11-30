@@ -391,16 +391,62 @@ function TestRank:test_entries_carry_gain_range()
   near(v.byBuild[1].gainLow, 20)
   lu.assertEquals(v.byBuild[1].gainHigh, HUGE)
 
-  -- A zeroCurrent entry (empty slot by consensus) keeps both bounds at
-  -- math.huge even when one source rates the drop at nothing.
+  -- R29: a zeroCurrent entry (empty slot by consensus) takes its bounds from
+  -- each source's own result: a source rating the drop at nothing gives 0.
   d = F.setSources(F.clone(F.data), "WARLOCK_AFFLICTION", {
     F.data.Specs.WARLOCK_AFFLICTION.scores, { STA = 0.2 } })
   local lock = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
     equipped = { CHEST = F.item({ slot = "CHEST", stats = { AGI = 50 } }) } })
   v = NS.Rank.Evaluate(sdChest(), { lock }, d)
   lu.assertTrue(v.bySpec[1].emptySlot)
+  near(v.bySpec[1].gainLow, 0)
+  lu.assertEquals(v.bySpec[1].gainHigh, HUGE)
+
+  -- A spec without sources: the consensus value, math.huge for an empty slot.
+  d = F.clone(F.data)
+  d.Specs.WARLOCK_AFFLICTION.sourceWeights = nil
+  v = NS.Rank.Evaluate(sdChest(), { F.player({ guid = "w", name = "Bare", class = "WARLOCK",
+    lootSpec = "WARLOCK_AFFLICTION" }) }, d)
   lu.assertEquals(v.bySpec[1].gainLow, HUGE)
   lu.assertEquals(v.bySpec[1].gainHigh, HUGE)
+end
+
+function TestRank:test_one_guide_rating_empty_slot_top_low_is_close()
+  -- R29: the warlock's worn chest is worthless to the consensus (zeroCurrent:
+  -- an empty slot, sorted first), but one Affliction guide rates the SD drop
+  -- at nothing (gain 0). The mage's +40 therefore beats him under that guide:
+  -- not a clear win.
+  local zero = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    equipped = { CHEST = F.item({ slot = "CHEST", stats = { AGI = 50 } }) } })
+  local d = F.setSources(F.clone(F.data), "WARLOCK_AFFLICTION", {
+    F.data.Specs.WARLOCK_AFFLICTION.scores, { STA = 0.2 } })
+  local v = NS.Rank.Evaluate(sdChest(), { zero, mageAt(40) }, d)
+  lu.assertEquals(names(v.bySpec), { "Lock", "Mage" })
+  lu.assertTrue(v.bySpec[1].emptySlot)
+  lu.assertEquals(v.outcome, "close")
+  near(v.bySpec[1].gainLow, 0)
+  -- control: every guide sees the empty slot -> clear
+  v = NS.Rank.Evaluate(sdChest(), { zero, mageAt(40) }, F.data)
+  lu.assertEquals(v.bySpec[1].gainLow, HUGE)
+  lu.assertEquals(v.outcome, "clear")
+end
+
+function TestRank:test_two_consensus_empty_slots_stay_close()
+  -- The mage's slot is empty. The warlock's worn chest (INT only) is worthless
+  -- to the consensus (zeroCurrent), but both his sources weigh INT, so their
+  -- own gains are finite. Two empty slots by consensus stay a close call.
+  local d = F.clone(F.data)
+  local s = F.clone(d.Specs.WARLOCK_AFFLICTION.scores)
+  s.INT = 0.3
+  F.setSources(d, "WARLOCK_AFFLICTION", { s, s })
+  local bare = F.player({ guid = "m", name = "Amy" })
+  local lock = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    equipped = { CHEST = F.item({ slot = "CHEST", stats = { INT = 10 } }) } })
+  local v = NS.Rank.Evaluate(sdChest(), { bare, lock }, d)
+  lu.assertTrue(v.bySpec[1].emptySlot)
+  lu.assertTrue(v.bySpec[2].emptySlot)
+  near(v.bySpec[2].gainHigh, 100 / 3 * 100 - 100)
+  lu.assertEquals(v.outcome, "close")
 end
 
 function TestRank:test_empty_slots_under_ranges()
