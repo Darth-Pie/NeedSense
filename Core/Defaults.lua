@@ -4,6 +4,7 @@ ns.Defaults = {
   realUpgradePct = 5, bigUpgradePct = 15, rollerMaxPct = 5, closeMarginPts = 5,
   agreementMultiplier = { high = 1, medium = 1.5, low = 2 },
   minSources = 2, -- design 5.5: fewer sources -> the agreement fallback
+  minStatFit = 0.5, -- design 5.4: below this share of the stat budget, never a real upgrade
   winWeight = 1.0, lossWeight = 0.5, fadeDays = 90, warnPoints = 2.0,
   buildMinItems = 4, buildLevelWindow = 10, buildMinQuality = 3, buildLowScore = 0.25,
   tolerance = 1e-6,

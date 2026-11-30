@@ -40,8 +40,14 @@ local function uncheckedSuffix(unchecked, collapsed)
   return " (couldn't check: " .. table.concat(unchecked, ", ") .. ")"
 end
 
+-- Design 5.4: players dropped from the lists only because of stat fit.
+local function poorFitSuffix(names)
+  if not names or #names == 0 then return "" end
+  return " (poor stat fit: " .. table.concat(names, ", ") .. ")"
+end
+
 -- Build the lines for one set of choices.
--- o = { link, nClose, nSplit, collapsed }
+-- o = { link, nClose, nSplit, collapsed, poorFit }
 local function build(v, data, o)
   local lines = {}
   local link = o.link
@@ -83,6 +89,7 @@ local function build(v, data, o)
   local last = #lines
   lines[last] = lines[last] .. uncheckedSuffix(v.unchecked, o.collapsed)
   if v.unscored then lines[last] = lines[last] .. " (has an effect not scored)" end
+  if o.poorFit then lines[last] = lines[last] .. poorFitSuffix(v.poorFit) end
   return lines
 end
 
@@ -99,12 +106,16 @@ function Format.Verdict(v, data)
   local maxBytes = D.maxLineBytes
   local o = {
     link = v.item.link or ("[" .. v.item.name .. "]"),
-    nClose = math.min(3, D.maxLines), nSplit = 2, collapsed = false,
+    nClose = math.min(3, D.maxLines), nSplit = 2, collapsed = false, poorFit = true,
   }
   local lines = build(v, data, o)
   if not lines then return {} end
   if fits(lines, maxBytes) then return lines end
 
+  -- 0. drop the poor stat fit note (design 5.4: the first thing to go)
+  o.poorFit = false
+  lines = build(v, data, o)
+  if fits(lines, maxBytes) then return lines end
   -- 1. drop trailing entries
   while o.nClose > 1 or o.nSplit > 1 do
     if v.outcome == "close" and o.nClose > 1 then

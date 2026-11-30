@@ -42,6 +42,9 @@ local Stats = {
   MP5 = { name = "MP5", budget = 2.5 },
   DEFENSE = { name = "Defense", budget = 1 },
   WEAPON_DPS = { name = "Weapon DPS", budget = 1 },
+  -- Base armor has a budget in the generated data too; stat fit must skip it
+  -- (design 5.4: intrinsic to the item type, not bought from the budget).
+  ARMOR = { name = "Armor", budget = 0.1 },
 }
 
 local function set(list)
@@ -71,6 +74,9 @@ local Classes = {
   ROGUE = { name = "Rogue", armor = { CLOTH = 1, LEATHER = 1 },
     weapons = set({ "DAGGER", "SWORD_1H", "MACE_1H", "BOW", "THROWN" }),
     dualWield = true, shield = false, conversions = {} },
+  WARRIOR = { name = "Warrior", armor = { CLOTH = 1, LEATHER = 1, MAIL = 1, PLATE = 40 },
+    weapons = set({ "SWORD_1H", "SWORD_2H", "AXE_1H", "AXE_2H", "MACE_1H", "MACE_2H", "POLEARM", "DAGGER" }),
+    dualWield = true, shield = true, conversions = {} },
 }
 
 -- Per-point weights from per-budget scores, as the generator makes them.
@@ -134,6 +140,11 @@ spec("DRUID_FERAL_DPS", "DRUID", "Feral (Cat)", "Cat", "DPS", 2, { "cat", "feral
   { AGI = 0.6, STR = 0.6, AP = 0.5, CRIT = 0.5, HIT = 0.5 }, "HIT", 2)
 spec("ROGUE_COMBAT", "ROGUE", "Combat", "Combat", "DPS", 2, { "combat" },
   { AGI = 0.6, STR = 0.4, AP = 0.5, CRIT = 0.5, HIT = 0.5, WEAPON_DPS = 0.8 }, "HIT", 3)
+-- Task 18: a class that values stamina and armor (the stat-fit examples).
+spec("WARRIOR_PROTECTION", "WARRIOR", "Protection", "Prot", "TANK", 3, { "prot", "protection" },
+  { STA = 1.0, DEFENSE = 0.8, STR = 0.5, AGI = 0.4, ARMOR = 0.5 }, "DEFENSE", 2)
+spec("WARRIOR_FURY", "WARRIOR", "Fury", "Fury", "DPS", 2, { "fury" },
+  { STR = 1.0, AGI = 0.6, CRIT = 0.6, HIT = 0.6, AP = 0.5 }, "CRIT", 2)
 
 -- R30: a consensus that is NOT the sources' mean, like the generator's
 -- game-math floor (applied after averaging). The sources' mean is STR 0.75,

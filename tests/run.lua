@@ -9,12 +9,13 @@ local lu = require("luaunit")
 -- Addon files loaded, in order, before the tests. Each later task appends its
 -- own file here. Final intended order:
 --   Data/Stats.lua, Data/Classes.lua, Data/Specs.lua,
---   Core/Defaults.lua, Core/Value.lua, Core/Gain.lua, Core/Eligibility.lua,
---   Core/LootSpec.lua, Core/Build.lua, Core/Rank.lua, Core/Format.lua,
---   Core/Reputation.lua
+--   Core/Defaults.lua, Core/Value.lua, Core/Fit.lua, Core/Gain.lua,
+--   Core/Eligibility.lua, Core/LootSpec.lua, Core/Build.lua, Core/Rank.lua,
+--   Core/Format.lua, Core/Reputation.lua
 local CORE_FILES = {
   "Core/Defaults.lua",
   "Core/Value.lua",
+  "Core/Fit.lua",
   "Core/Gain.lua",
   "Core/Eligibility.lua",
   "Core/LootSpec.lua",

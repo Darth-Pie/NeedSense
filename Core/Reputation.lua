@@ -5,15 +5,6 @@ ns.Reputation = Reputation
 
 local DAY_SECONDS = 86400
 
-local function isRealGain(g)
-  local D = ns.Defaults
-  return g.emptySlot or (g.gainPct ~= nil and g.gainPct >= D.realUpgradePct - D.tolerance)
-end
-
-local function specProfile(spec)
-  return { weights = spec.weights, caps = spec.caps }
-end
-
 -- R19: role-unclear players never anchor an accusation and never make a roll
 -- non-exempt.
 local function firstOther(list, guid)
@@ -34,52 +25,52 @@ local function agreementOk(data, specId)
   return a ~= nil and a ~= "low" and ns.Defaults.agreementMultiplier[a] ~= nil
 end
 
--- Rule 1's three conditions on one set of numbers: (A) the roller's gain is
--- below rollerMaxPct; (B) the best other's gain reaches bigUpgradePct, or he
--- fills an empty slot; (C) the gap exceeds `margin`. Tolerance favours the
--- roller on A and C.
-local function rule1Holds(rollerGain, bestGain, bestEmpty, margin)
+-- Rule 1's three conditions on one pair of fit-adjusted values (R33; an
+-- empty slot is math.huge): (A) the roller's value is below rollerMaxPct;
+-- (B) the best other's reaches bigUpgradePct; (C) the gap exceeds `margin`.
+-- Tolerance favours the roller on A and C.
+local function rule1Holds(rollerValue, bestValue, margin)
   local D = ns.Defaults
-  if not (rollerGain < D.rollerMaxPct - D.tolerance) then return false end
-  if bestEmpty then return true end
-  if not (bestGain ~= nil and bestGain >= D.bigUpgradePct - D.tolerance) then return false end
-  return bestGain - rollerGain > margin + D.tolerance
+  if not (rollerValue < D.rollerMaxPct - D.tolerance) then return false end
+  if not (bestValue ~= nil and bestValue >= D.bigUpgradePct - D.tolerance) then return false end
+  return bestValue - rollerValue > margin + D.tolerance
 end
 
 -- One reading (build nil: by spec; else by build). Returns
 -- { gain = consensus gain result, best = entry } or nil.
+-- Every value is fit-adjusted (R33, ns.Fit.Adjusted): a wrong-stat item is
+-- no gain for the roller, and the best other's must be real by its own fit.
 -- Design 5.5: when the roller's and the best other's specs both have enough
--- sources, rule 1 must hold on the consensus gains (R30: the consensus can
--- fall outside the range) AND on the ranges (the roller's highest gain, the
+-- sources, rule 1 must hold on the consensus values (R30: the consensus can
+-- fall outside the range) AND on the ranges (the roller's highest value, the
 -- best other's lowest; his empty slot counts only through gainLow, R29), both
--- with the base margin. Otherwise today's rule: consensus gains, the agreement
--- margin of the top two, and no offense on low agreement.
+-- with the base margin. Otherwise today's rule: consensus values, the
+-- agreement margin of the top two, and no offense on low agreement.
 local function reading(roller, item, verdict, data, build, list, tier2)
   local D = ns.Defaults
   local r = ns.Rank.GainRange(roller, item, roller.lootSpec, build, data)
-  local g = r.consensus
   -- R15: an unmeasurable roller gain means unsure -> no offense.
-  if g.incomparable then return nil end
+  if r.value == nil then return nil end
   local best = firstOther(list, roller.guid)
   if not best then return nil end
-  -- R16: a tier-2 roller counts as 0 only against a tier-1 best other.
-  local rollerGain, rollerHigh
+  -- R16: a tier-2 roller counts as 0 only against a tier-1 best other. An
+  -- empty slot with an acceptable fit is math.huge and fails (A).
+  local rollerValue, rollerHigh
   if tier2 and best.tier == 1 then
-    rollerGain, rollerHigh = 0, 0
-  elseif g.emptySlot or g.gainPct == nil then
-    return nil
+    rollerValue, rollerHigh = 0, 0
   else
-    rollerGain, rollerHigh = g.gainPct, r.high
+    rollerValue, rollerHigh = r.value, r.high
   end
+  local bestValue = ns.Fit.Adjusted(best, best.statFit)
   if ns.Rank.UsesSources(roller.lootSpec, data) and ns.Rank.UsesSources(best.specId, data) then
-    if not rule1Holds(rollerGain, best.gainPct, best.emptySlot, D.closeMarginPts) then return nil end
-    if not rule1Holds(rollerHigh, best.gainLow, false, D.closeMarginPts) then return nil end
+    if not rule1Holds(rollerValue, bestValue, D.closeMarginPts) then return nil end
+    if not rule1Holds(rollerHigh, best.gainLow, D.closeMarginPts) then return nil end
   else
     if not (agreementOk(data, roller.lootSpec) and agreementOk(data, best.specId)) then return nil end
     local margin = ns.Rank.ConsensusMargin(verdict.bySpec, data)
-    if not rule1Holds(rollerGain, best.gainPct, best.emptySlot, margin) then return nil end
+    if not rule1Holds(rollerValue, bestValue, margin) then return nil end
   end
-  return { gain = g, best = best }
+  return { gain = r.consensus, best = best }
 end
 
 function Reputation.EvaluateBiggerUpgrade(roller, won, verdict, data, ctx)
@@ -98,6 +89,7 @@ function Reputation.EvaluateBiggerUpgrade(roller, won, verdict, data, ctx)
   local build = ns.Build.Detect(roller, roller.lootSpec, data)
   if not reading(roller, item, verdict, data, build, verdict.byBuild, tier2) then return nil end
 
+  -- Evidence keeps the RAW consensus gains: what the players see.
   local best = bySpec.best
   local g = bySpec.gain
   local rollerGain = nil
@@ -117,14 +109,17 @@ end
 
 -- Scans every spec of the player's class (R20) under both the spec reading and
 -- the build reading (R25b). Returns blocked, bestGain, comparable.
--- blocked = true when any reading shows a real upgrade (empty slot and
--- zero-current count) or, for a spec with fewer than minSources sources, a
--- shaky positive gain. For a spec with enough sources (design 5.5) a reading
--- blocks when the consensus OR ANY source rates the item a real upgrade or an
--- empty slot (R30: the consensus can fall outside the range), and agreement
--- is not consulted. An incomparable reading of
--- ANOTHER player blocks too (R28); the roller's own incomparable readings are
--- skipped. bestGain/comparable describe the roller's spec readings.
+-- blocked = true when the consensus of any reading is a real upgrade by
+-- ns.Fit.IsReal (an empty slot or zero-current with an acceptable fit
+-- counts). For a spec with enough sources (design 5.5) a reading also blocks
+-- when ANY source rates the item a real upgrade under that source's own fit:
+-- its fit-adjusted high reaches realUpgradePct (R30, R33); agreement is not
+-- consulted. For a spec with fewer than minSources sources and shaky
+-- agreement, any raw gain (or empty slot) blocks: its stat fit comes from
+-- the same shaky weights, so a poor fit cannot clear it. An incomparable
+-- reading of ANOTHER player blocks too (R28); the roller's own incomparable
+-- readings are skipped. bestGain (raw) and comparable describe the roller's
+-- spec readings.
 local function scanSpecs(player, item, data, isRoller)
   local D = ns.Defaults
   local ids = {}
@@ -141,16 +136,17 @@ local function scanSpecs(player, item, data, isRoller)
       local g = r.consensus
       if g.incomparable then
         if not isRoller then return true end
+      elseif r.value == nil then
+        return true -- comparable yet unmeasured: unsure
       else
         if rd.bySpec then comparable = comparable + 1 end
-        if g.emptySlot or g.gainPct == nil then return true end
-        if isRealGain(g) then return true end
+        if ns.Fit.IsReal(g, r.fit) then return true end
         if ranged then
           if r.high >= D.realUpgradePct - D.tolerance then return true end
-        elseif g.gainPct > D.tolerance and not agreementOk(data, id) then
+        elseif not agreementOk(data, id) and (g.emptySlot or g.gainPct > D.tolerance) then
           return true
         end
-        if rd.bySpec and (bestGain == nil or g.gainPct > bestGain) then bestGain = g.gainPct end
+        if rd.bySpec and g.gainPct ~= nil and (bestGain == nil or g.gainPct > bestGain) then bestGain = g.gainPct end
       end
     end
   end
@@ -186,15 +182,23 @@ function Reputation.EvaluateNeedOnGreed(roller, won, players, verdict, data, ctx
   }
 end
 
+-- Rule 2: the spec a Need roll is for (spec readings, fit-adjusted values).
+-- R17/R32: an off-spec only when BOTH hold, else the loot spec:
+-- * the loot spec gains nothing: its consensus value is <= tolerance and,
+--   with enough sources (design 5.5), so is its highest source value
+--   (unmeasurable counts as nothing);
+-- * the off-spec is a real upgrade by its consensus (ns.Fit.IsReal) and,
+--   with enough sources, by every source (fit-adjusted low >= realUpgradePct).
+-- Among qualifying off-specs the highest consensus value wins (an empty slot
+-- above any number); ties go to the first spec id in sorted order.
 function Reputation.AttributeSpec(player, item, data)
   local D = ns.Defaults
   local loot = player.lootSpec
-  local lootDef = data.Specs[loot]
-  -- R17: off-spec only when the loot spec gains nothing (or is unmeasurable).
-  if lootDef then
-    local g = ns.Gain.Compute(player, item, specProfile(lootDef), data)
-    if not g.incomparable and (g.emptySlot or (g.gainPct ~= nil and g.gainPct > D.tolerance)) then
-      return loot
+  if data.Specs[loot] then
+    local r = ns.Rank.GainRange(player, item, loot, nil, data)
+    if r.value ~= nil then
+      if r.value > D.tolerance then return loot end
+      if ns.Rank.UsesSources(loot, data) and r.high > D.tolerance then return loot end
     end
   end
 
@@ -204,15 +208,13 @@ function Reputation.AttributeSpec(player, item, data)
   end
   table.sort(ids)
 
-  local bestId, bestGain, bestEmpty
+  local bestId, bestValue
   for _, id in ipairs(ids) do
-    local g = ns.Gain.Compute(player, item, specProfile(data.Specs[id]), data)
-    if not g.incomparable and isRealGain(g) then
-      if g.emptySlot then
-        if not bestEmpty then bestId, bestEmpty, bestGain = id, true, nil end
-      elseif not bestEmpty and g.gainPct ~= nil and (bestGain == nil or g.gainPct > bestGain) then
-        bestId, bestGain = id, g.gainPct
-      end
+    local r = ns.Rank.GainRange(player, item, id, nil, data)
+    if ns.Fit.IsReal(r.consensus, r.fit)
+        and (not ns.Rank.UsesSources(id, data) or r.low >= D.realUpgradePct - D.tolerance)
+        and (bestValue == nil or r.value > bestValue) then
+      bestId, bestValue = id, r.value
     end
   end
   return bestId or loot

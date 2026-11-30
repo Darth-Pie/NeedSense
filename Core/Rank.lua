@@ -3,17 +3,15 @@ local _, ns = ...
 local Rank = {}
 ns.Rank = Rank
 
--- A gain that fills an empty slot ranks above any percentage.
-local HUGE = math.huge
-
+-- An entry is a real upgrade by ns.Fit.IsReal on its consensus gain and fit.
 local function isReal(e)
-  return e.emptySlot or (e.gainPct ~= nil and e.gainPct >= ns.Defaults.realUpgradePct - ns.Defaults.tolerance)
+  return ns.Fit.IsReal(e, e.statFit)
 end
 
+-- R33: a player's best spec is chosen by fit-adjusted value (math.huge for
+-- an empty slot), so a wrong-stat spec never hides a real upgrade.
 local function better(a, b)
-  if a.emptySlot ~= b.emptySlot then return a.emptySlot end
-  if a.emptySlot then return false end
-  return a.gainPct > b.gainPct
+  return ns.Fit.Adjusted(a, a.statFit) > ns.Fit.Adjusted(b, b.statFit)
 end
 
 local function before(a, b)
@@ -54,42 +52,47 @@ function Rank.UsesSources(specId, data)
   return type(list) == "table" and #list >= ns.Defaults.minSources
 end
 
--- A gain result as one number: math.huge for an empty slot (zeroCurrent
--- too), nil when incomparable.
-local function gainValue(g)
-  if g.emptySlot then return HUGE end
-  return g.gainPct
+-- One reading's gain under `profile`, with the item's stat fit under that
+-- same profile and the fit-adjusted value (ns.Fit.Adjusted).
+local function readingUnder(player, item, profile, data)
+  local g = ns.Gain.Compute(player, item, profile, data)
+  local fit = ns.Fit.StatFit(item.stats, profile, data)
+  return g, fit, ns.Fit.Adjusted(g, fit)
 end
 
 -- Design 5.5 gain range. The consensus result of one reading (spec reading
 -- when build is nil, else the build reading) plus low/high: the min and max
--- gain over the spec's sources, each under its own weights, the consensus caps
--- and the same build boost (from that source's own scores).
--- * R29: each source contributes its OWN result: math.huge if it fills an
---   empty slot under that source, else its gainPct. An empty-slot consensus
+-- fit-adjusted gain over the spec's sources, each under its own weights, the
+-- consensus caps and the same build boost (from that source's own scores).
+-- * R33: every profile has its own stat fit (consensus, and each source; spec
+--   and build readings alike). Values are fit-adjusted (ns.Fit.Adjusted):
+--   with an acceptable fit math.huge for an empty slot, else gainPct; with a
+--   poor fit 0 for an empty slot, else min(gainPct, 0).
+-- * R29: each source contributes its OWN result. An empty-slot consensus
 --   does not force the bounds: one guide rating the drop at 0 makes low 0.
--- * An incomparable source result (no gain) is skipped.
+-- * An incomparable source result (no value) is skipped.
 -- * With no comparable source, both bounds are the consensus value (nil when
 --   the consensus is incomparable).
--- Returns { consensus = gainResult, low = n|nil, high = n|nil, profile = p }.
+-- Returns { consensus = gainResult (raw), fit = consensus fit, value =
+-- fit-adjusted consensus, low = n|nil, high = n|nil, profile = p }.
 function Rank.GainRange(player, item, specId, build, data)
   local spec = data.Specs[specId]
   local profile = ns.Build.Profile(specId, build, data)
-  local g = ns.Gain.Compute(player, item, profile, data)
+  local g, fit, value = readingUnder(player, item, profile, data)
   local low, high
   for _, source in ipairs(spec.sourceWeights or {}) do
     local p = ns.Build.ProfileFrom(source.weights, spec.caps, perBudget(source.weights, data), build, data)
-    local v = gainValue(ns.Gain.Compute(player, item, p, data))
+    local _, _, v = readingUnder(player, item, p, data)
     if v ~= nil then
       if low == nil or v < low then low = v end
       if high == nil or v > high then high = v end
     end
   end
   if low == nil then
-    low = gainValue(g)
+    low = value
     high = low
   end
-  return { consensus = g, low = low, high = high, profile = profile }
+  return { consensus = g, fit = fit, value = value, low = low, high = high, profile = profile }
 end
 
 local function entryFor(player, item, specId, build, tier, data)
@@ -100,10 +103,16 @@ local function entryFor(player, item, specId, build, tier, data)
   return {
     player = player, specId = specId, gainPct = g.gainPct, emptySlot = g.emptySlot,
     replacedName = g.replacedName, tier = tier, buildStat = r.profile.buildStat,
-    gainLow = r.low, gainHigh = r.high,
+    gainLow = r.low, gainHigh = r.high, statFit = r.fit,
   }
 end
 
+-- A raw real upgrade (gain test alone) that only its consensus fit keeps out.
+local function poorFitOnly(e)
+  return ns.Fit.IsReal(e, nil) and not isReal(e)
+end
+
+-- Returns the listed entries and whether a tier-1 real upgrade exists.
 local function finalize(list)
   local tier1Real = false
   for _, e in ipairs(list) do
@@ -114,7 +123,26 @@ local function finalize(list)
     if isReal(e) and not (tier1Real and e.tier == 2) then out[#out + 1] = e end
   end
   table.sort(out, before)
-  return out
+  return out, tier1Real
+end
+
+-- Verdict.poorFit: names (input order, once each) of players left out of
+-- both lists who, in some list, had a raw real upgrade dropped only for its
+-- consensus fit (the tier rule would not have dropped it anyway).
+local function poorFitNames(candidates, verdict, specTier1Real, buildTier1Real)
+  local listed, seen, names = {}, {}, {}
+  for _, e in ipairs(verdict.bySpec) do listed[e.player] = true end
+  for _, e in ipairs(verdict.byBuild) do listed[e.player] = true end
+  for _, c in ipairs(candidates) do
+    local kept = (c.bySpec and not (specTier1Real and c.tier == 2))
+      or (c.byBuild and not (buildTier1Real and c.tier == 2))
+    local name = c.player.name
+    if kept and not listed[c.player] and not seen[name] then
+      seen[name] = true
+      names[#names + 1] = name
+    end
+  end
+  return names
 end
 
 local function specMultiplier(entry, data)
@@ -148,9 +176,10 @@ local function consensusClose(a, b, margin)
 end
 
 -- R31: under every combination of sources the top entry beats EVERY other
--- listed entry by more than the base margin. A source reading an empty slot
--- is math.huge: huge minus a number beats any margin, while huge minus huge
--- is NaN, which never compares greater (not dominated).
+-- listed entry by more than the base margin. The bounds are fit-adjusted
+-- (R33). A source reading an empty slot is math.huge: huge minus a number
+-- beats any margin, while huge minus huge is NaN, which never compares
+-- greater (not dominated).
 local function rangesDominate(list)
   local D = ns.Defaults
   local top = list[1]
@@ -165,8 +194,9 @@ function Rank.Evaluate(item, players, data)
   local verdict = {
     item = item, bySpec = {}, byBuild = {}, outcome = "none",
     margin = D.closeMarginPts, unchecked = {}, unscored = item.unscoredEffect == true,
+    poorFit = {},
   }
-  local specList, buildList = {}, {}
+  local specList, buildList, poor = {}, {}, {}
 
   for _, player in ipairs(players) do
     if ns.Eligibility.CanUse(player, item, data) then
@@ -176,22 +206,30 @@ function Rank.Evaluate(item, players, data)
       else
         local tier = ns.Eligibility.Tier(player, item, data)
         local bestSpec, bestBuild
+        local poorSpec, poorBuild = false, false
         for _, specId in ipairs(specs) do
           local e = entryFor(player, item, specId, nil, tier, data)
           if e and (not bestSpec or better(e, bestSpec)) then bestSpec = e end
+          if e and poorFitOnly(e) then poorSpec = true end
 
           local build = ns.Build.Detect(player, specId, data)
           local b = entryFor(player, item, specId, build, tier, data)
           if b and (not bestBuild or better(b, bestBuild)) then bestBuild = b end
+          if b and poorFitOnly(b) then poorBuild = true end
         end
         if bestSpec then specList[#specList + 1] = bestSpec end
         if bestBuild then buildList[#buildList + 1] = bestBuild end
+        if poorSpec or poorBuild then
+          poor[#poor + 1] = { player = player, tier = tier, bySpec = poorSpec, byBuild = poorBuild }
+        end
       end
     end
   end
 
-  verdict.bySpec = finalize(specList)
-  verdict.byBuild = finalize(buildList)
+  local specTier1Real, buildTier1Real
+  verdict.bySpec, specTier1Real = finalize(specList)
+  verdict.byBuild, buildTier1Real = finalize(buildList)
+  verdict.poorFit = poorFitNames(poor, verdict, specTier1Real, buildTier1Real)
 
   local top = verdict.bySpec
   local usesRanges = perItem(top, data)

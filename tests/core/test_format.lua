@@ -161,3 +161,59 @@ function TestFormat:test_warning_need_on_greed()
   lu.assertEquals(ns.Format.Warning(rec, now, dateFn),
     "[NeedSense] Grok's past rolls: Needed Gutgore Ripper when it was no upgrade for anyone (Nov 12, spec from talents).")
 end
+
+-- ===== Task 18: poor stat fit note (design 5.4) =====
+
+function TestFormat:test_poor_fit_suffix_exact_and_last()
+  local v = verdict({ bySpec = { A() }, unchecked = { "Zed" }, unscored = true, poorFit = { "Mage", "Lock" } })
+  lu.assertEquals(ns.Format.Verdict(v, F.data), {
+    "[NeedSense] [Gutgore Ripper] → Kaelith (Rogue-Combat) +22% over Thrash Blade (couldn't check: Zed) (has an effect not scored) (poor stat fit: Mage, Lock)" })
+  -- on the last line of a close call, and on the "none" line
+  v = verdict({ outcome = "close", bySpec = { A(), B() }, poorFit = { "Mage" } })
+  lu.assertEquals(ns.Format.Verdict(v, F.data), {
+    "[NeedSense] [Gutgore Ripper] — close call: 1. Kaelith (Rogue-Combat) +22%",
+    "[NeedSense] 2. Grok (Shaman-Enh) +19% (poor stat fit: Mage)",
+  })
+  v = verdict({ outcome = "none", poorFit = { "Mage" } })
+  lu.assertEquals(ns.Format.Verdict(v, F.data), {
+    "[NeedSense] [Gutgore Ripper]: no clear upgrade for anyone — greed away (poor stat fit: Mage)" })
+  -- an empty or missing list adds nothing
+  lu.assertEquals(ns.Format.Verdict(verdict({ bySpec = { A() }, poorFit = {} }), F.data), {
+    "[NeedSense] [Gutgore Ripper] → Kaelith (Rogue-Combat) +22% over Thrash Blade" })
+end
+
+function TestFormat:test_poor_fit_suffix_dropped_first()
+  -- With the note the last line is too long; without it everything fits:
+  -- the note goes, the three entries and the named unchecked list stay.
+  local v = verdict({ outcome = "close", bySpec = { A(), B(), C() }, unchecked = { "Zed", "Yan" }, poorFit = names10() })
+  local lines = ns.Format.Verdict(v, F.data)
+  checkLines(lines)
+  lu.assertEquals(lines, {
+    "[NeedSense] [Gutgore Ripper] — close call: 1. Kaelith (Rogue-Combat) +22%",
+    "[NeedSense] 2. Grok (Shaman-Enh) +19%",
+    "[NeedSense] 3. Mira (Mage-Frost) +19% (couldn't check: Zed, Yan)",
+  })
+  -- the other steps still follow when dropping the note is not enough
+  local link = "|cffa335ee|Hitem:1234:::::::|h[" .. string.rep("X", 270) .. "]|h|r"
+  v = verdict({ outcome = "close", bySpec = { A(), B(), C() }, unchecked = names10(), poorFit = { "Mage" } })
+  v.item.link = link
+  lines = ns.Format.Verdict(v, F.data)
+  checkLines(lines)
+  local all = table.concat(lines, "\n")
+  lu.assertStrContains(all, "(couldn't check: 10 players)")
+  lu.assertNil(all:find("poor stat fit", 1, true))
+end
+
+function TestFormat:test_end_to_end_poor_fit_ring()
+  -- Rank -> Format for the owner's example (see test_rank).
+  local band = F.item({ slot = "FINGER", stats = { STA = 12, INT = 5, ARMOR = 60 }, name = "Band", link = "[Band]" })
+  local mage = F.player({ guid = "m", name = "Mage", equipped = {
+    FINGER1 = F.item({ slot = "FINGER", stats = { INT = 1.0 / 0.3 }, name = "Twig Ring" }),
+    FINGER2 = F.item({ slot = "FINGER", stats = { INT = 40 } }) } })
+  local tank = F.player({ guid = "t", name = "Tank", class = "WARRIOR", lootSpec = "WARRIOR_PROTECTION", equipped = {
+    FINGER1 = F.item({ slot = "FINGER", stats = { STA = 12.5 }, name = "Iron Loop" }),
+    FINGER2 = F.item({ slot = "FINGER", stats = { STA = 40 } }) } })
+  local v = ns.Rank.Evaluate(band, { mage, tank }, F.data)
+  lu.assertEquals(ns.Format.Verdict(v, F.data), {
+    "[NeedSense] [Band] → Tank (Warrior-Prot) +20% over Iron Loop (poor stat fit: Mage)" })
+end
