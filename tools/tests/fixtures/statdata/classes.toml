@@ -1,0 +1,22 @@
+[classes.HUNTER]
+name = "Hunter"
+armor = { CLOTH = 1, LEATHER = 1, MAIL = 40 }
+weapons = ["BOW", "GUN", "DAGGER"]
+dual_wield = true
+shield = false
+conversions_source = "https://example.test/conversions/hunter"
+unverified = true
+
+[classes.HUNTER.conversions.AGI]
+RAP = 2
+
+[classes.MAGE]
+name = "Mage"
+armor = { CLOTH = 1 }
+weapons = ["STAFF", "WAND"]
+dual_wield = false
+shield = false
+conversions_source = "https://example.test/conversions/mage"
+unverified = false
+
+[classes.MAGE.conversions]

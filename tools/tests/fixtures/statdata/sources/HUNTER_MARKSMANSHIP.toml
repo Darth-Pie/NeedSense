@@ -1,0 +1,9 @@
+[[source]]
+name = "Example Guide"
+url = "https://example.test/guide/mm"
+read_on = "2026-11-12"
+kind = "rank"
+order = [["AGI"], ["HIT"], ["CRIT"], ["RAP"]]
+caps = { HIT = 9 }
+standin = false
+note = ""

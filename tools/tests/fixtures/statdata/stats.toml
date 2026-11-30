@@ -1,0 +1,54 @@
+[stats.AGI]
+name = "Agility"
+budget = 1
+budget_source = "https://example.test/budget/AGI"
+estimate = false
+
+[stats.INT]
+name = "Intellect"
+budget = 1
+budget_source = "https://example.test/budget/INT"
+estimate = false
+
+[stats.CRIT]
+name = "Crit rating"
+budget = 14
+budget_source = "https://example.test/budget/CRIT"
+estimate = false
+
+[stats.HIT]
+name = "Hit rating"
+budget = 14
+budget_source = "https://example.test/budget/HIT"
+estimate = false
+
+[stats.AP]
+name = "Attack power"
+budget = 0.5
+budget_source = "https://example.test/budget/AP"
+estimate = false
+
+[stats.RAP]
+name = "Ranged attack power"
+budget = 0.5
+budget_source = "https://example.test/budget/RAP"
+estimate = false
+
+[stats.SPELL_DAMAGE]
+name = "Spell damage"
+budget = 1
+budget_source = "https://example.test/budget/SPELL_DAMAGE"
+estimate = false
+
+[stats.SPELL_HIT]
+name = "Spell hit rating"
+budget = 14
+budget_source = "https://example.test/budget/SPELL_HIT"
+estimate = false
+
+[stats.SPELL_CRIT]
+name = "Spell crit rating"
+budget = 14
+budget_source = "https://example.test/budget/SPELL_CRIT"
+estimate = false
+
