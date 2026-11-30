@@ -3,10 +3,10 @@ name = "Warcraft Tavern"
 url = "https://www.warcrafttavern.com/forever/guides/fury-warrior/"
 read_on = "2026-11-30"
 kind = "rank"
-order = [["HIT"], ["CRIT"], ["STR", "AP"]]
+order = [["HIT", "CRIT", "STR", "AP"]]
 caps = {}
 standin = false
-note = "Section lists stats in this order but is NOT an explicit ranking; page says: \"We're waiting to see level 60 to figure out exact stat priorities.\" Order as presented: Hit; Critical Strike; Strength & Attack Power (one heading, tied). Page calls crit 'one of the most important stats'. No caps stated."
+note = "R24: page claims no order, so transcribed as ONE tie tier; presentation order was HIT ; CRIT ; STR/AP (not ranked). page says: \"We're waiting to see level 60 to figure out exact stat priorities.\" Order as presented: Hit; Critical Strike; Strength & Attack Power (one heading, tied). Page calls crit 'one of the most important stats'. No caps stated."
 
 [[source]]
 name = "Method"

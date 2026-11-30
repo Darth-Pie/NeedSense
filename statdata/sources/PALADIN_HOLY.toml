@@ -3,10 +3,10 @@ name = "Warcraft Tavern"
 url = "https://www.warcrafttavern.com/forever/guides/holy-paladin/"
 read_on = "2026-11-30"
 kind = "rank"
-order = [["HEALING", "SPELL_DAMAGE"], ["INT"], ["CRIT"], ["SPI", "MP5"]]
+order = [["HEALING", "SPELL_DAMAGE", "INT", "CRIT", "SPI", "MP5"]]
 caps = {}
 standin = false
-note = "Section lists stats in this order but is NOT an explicit ranking; page says: \"We're waiting to see level 60 to figure out exact stat priorities.\" Order as presented: Healing Power & Spell Power (one heading, mapped to HEALING + SPELL_DAMAGE, tied); Intellect; Critical Strike; Spirit and Mp5 (tied). Crit also triggers Illumination. No caps stated."
+note = "R24: page claims no order, so transcribed as ONE tie tier; presentation order was HEALING/SPELL_DAMAGE ; INT ; CRIT ; SPI/MP5 (not ranked). page says: \"We're waiting to see level 60 to figure out exact stat priorities.\" Order as presented: Healing Power & Spell Power (one heading, mapped to HEALING + SPELL_DAMAGE, tied); Intellect; Critical Strike; Spirit and Mp5 (tied). Crit also triggers Illumination. No caps stated."
 
 [[source]]
 name = "Method"

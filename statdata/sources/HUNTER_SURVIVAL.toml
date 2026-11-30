@@ -3,10 +3,10 @@ name = "Warcraft Tavern"
 url = "https://www.warcrafttavern.com/forever/guides/survival-hunter/"
 read_on = "2026-11-30"
 kind = "rank"
-order = [["AGI"], ["HIT"], ["CRIT"], ["RAP"], ["HASTE"], ["INT"], ["SPI"]]
+order = [["AGI", "HIT", "CRIT", "RAP", "HASTE", "INT", "SPI"]]
 caps = { HIT = 9 }
 standin = false
-note = "Section lists stats in this order but is NOT an explicit ranking; page says: \"We're waiting to see level 60 to figure out an accurate stat priority.\" Agility; Hit Chance; Critical Strike; Attack Power; Haste; Intellect; Spirit as listed. Hit cap vs level 63 boss depends on Weapon Skill: 9% at 300 skill (stored in caps), 6% at 305 skill. Page says it is still waiting for level 60 testing. 'Attack Power' mapped to RAP (ranged guide). "
+note = "R24: page claims no order, so transcribed as ONE tie tier; presentation order was AGI ; HIT ; CRIT ; RAP ; HASTE ; INT ; SPI (not ranked). page says: \"We're waiting to see level 60 to figure out an accurate stat priority.\" Agility; Hit Chance; Critical Strike; Attack Power; Haste; Intellect; Spirit as listed. Hit cap vs level 63 boss depends on Weapon Skill: 9% at 300 skill (stored in caps), 6% at 305 skill. Page says it is still waiting for level 60 testing. 'Attack Power' mapped to RAP (ranged guide). "
 
 [[source]]
 name = "Method"

@@ -3,10 +3,10 @@ name = "Warcraft Tavern"
 url = "https://www.warcrafttavern.com/forever/guides/protection-paladin/"
 read_on = "2026-11-30"
 kind = "rank"
-order = [["HIT"], ["SPELL_DAMAGE"], ["STA", "ARMOR", "DODGE", "PARRY"], ["STR", "AP"], ["CRIT"], ["AGI"]]
+order = [["HIT", "SPELL_DAMAGE", "STA", "ARMOR", "DODGE", "PARRY", "STR", "AP", "CRIT", "AGI"]]
 caps = {}
 standin = false
-note = "Section lists stats in this order but is NOT an explicit ranking; page says: \"We're waiting to see level 60 to figure out exact stat priorities.\" 'Stamina, Armor, and Avoidance' mapped to STA, ARMOR, DODGE, PARRY as one tied group (page does not define avoidance; BLOCK not included). Order as presented: Hit; Spell Power; Stamina/Armor/Avoidance; Strength & Attack Power; Critical Strike; Agility. No caps stated."
+note = "R24: page claims no order, so transcribed as ONE tie tier; presentation order was HIT ; SPELL_DAMAGE ; STA/ARMOR/DODGE/PARRY ; STR/AP ; CRIT ; AGI (not ranked). page says: \"We're waiting to see level 60 to figure out exact stat priorities.\" 'Stamina, Armor, and Avoidance' mapped to STA, ARMOR, DODGE, PARRY as one tied group (page does not define avoidance; BLOCK not included). Order as presented: Hit; Spell Power; Stamina/Armor/Avoidance; Strength & Attack Power; Critical Strike; Agility. No caps stated."
 
 [[source]]
 name = "Method"

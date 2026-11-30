@@ -3,10 +3,10 @@ name = "Warcraft Tavern"
 url = "https://www.warcrafttavern.com/forever/guides/arms-warrior/"
 read_on = "2026-11-30"
 kind = "rank"
-order = [["STR", "AP"], ["HIT"], ["CRIT"]]
+order = [["STR", "AP", "HIT", "CRIT"]]
 caps = {}
 standin = false
-note = "Section lists stats in this order but is NOT an explicit ranking; page says: \"We're waiting to see level 60 to figure out exact stat priorities.\" Order as presented: Strength & Attack Power; Hit; Critical Strike (Strength/AP shown as one heading, so tied). Agility is mentioned only as giving some crit, not ranked. No caps stated."
+note = "R24: page claims no order, so transcribed as ONE tie tier; presentation order was STR/AP ; HIT ; CRIT (not ranked). page says: \"We're waiting to see level 60 to figure out exact stat priorities.\" Order as presented: Strength & Attack Power; Hit; Critical Strike (Strength/AP shown as one heading, so tied). Agility is mentioned only as giving some crit, not ranked. No caps stated."
 
 [[source]]
 name = "Method"
