@@ -21,5 +21,5 @@ jobs:
       - name: Python tests
         run: cd tools && python -m pytest -q
       - name: Check generated data
-        if: hashFiles('statdata/stats.toml') != ''
+        if: hashFiles('statdata/sources/*.toml') != ''
         run: cd tools && python -m needsense_data build --root .. --check
