@@ -255,7 +255,8 @@ function Rank.Evaluate(item, players, data)
   end
 
   if #top == 0 then
-    verdict.outcome = "none"
+    -- R48: a real upgrade by build alone is a split, not "no clear upgrade".
+    verdict.outcome = #verdict.byBuild > 0 and "split" or "none"
   elseif #verdict.byBuild > 0 and verdict.byBuild[1].player.guid ~= top[1].player.guid then
     verdict.outcome = "split"
   elseif #top >= 2 and (consensusClose(top[1], top[2], verdict.margin)

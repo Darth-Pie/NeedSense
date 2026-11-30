@@ -901,3 +901,23 @@ function TestRank:test_gain_range_real_flags()
   lu.assertFalse(r.anyReal)
   lu.assertFalse(r.allReal)
 end
+
+-- I1 / R48: a real upgrade by build only is not "no clear upgrade". Robe SD
+-- 100 + SPI 50; the mage stacks SPI (build share 1): by spec +2%, by build
+-- +18% (the test_reputation build fixture).
+function TestRank:test_build_only_upgrade_is_a_split()
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, SPI = 50 } })
+  local s = 150 / 1.18 - 100 / 1.02
+  local mage = F.player({ guid = "m", name = "Mage", equipped = {
+    CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 100 / 1.02, SPI = s } }) } })
+  for _, slot in ipairs({ "HEAD", "NECK", "BACK" }) do mage.equipped[slot] = F.item({ slot = slot, stats = { SPI = 10 } }) end
+  local v = NS.Rank.Evaluate(item, { mage }, F.data)
+  lu.assertEquals(#v.bySpec, 0)
+  lu.assertEquals(names(v.byBuild), { "Mage" })
+  near(v.byBuild[1].gainPct, 18)
+  lu.assertEquals(v.outcome, "split")
+  -- control: without the build both lists are empty -> none
+  local plain = F.player({ guid = "m", name = "Mage", equipped = {
+    CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 100 / 1.02 } }) } })
+  lu.assertEquals(NS.Rank.Evaluate(item, { plain }, F.data).outcome, "none")
+end

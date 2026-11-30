@@ -79,7 +79,9 @@ local function build(v, data, o)
     for i = 1, math.min(o.nSplit, #v.bySpec) do
       parts[i] = entryText(v.bySpec[i], data)
     end
-    lines[1] = PREFIX .. " " .. link .. " \226\128\148 by spec: " .. table.concat(parts, " | ")
+    -- R48: an empty by-spec side (a build-only upgrade) says so in words.
+    local spec = #parts > 0 and table.concat(parts, " | ") or "no clear upgrade"
+    lines[1] = PREFIX .. " " .. link .. " \226\128\148 by spec: " .. spec
     if v.byBuild and v.byBuild[1] then
       lines[2] = PREFIX .. " by build: " .. entryText(v.byBuild[1], data)
     end

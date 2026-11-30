@@ -217,3 +217,38 @@ function TestFormat:test_end_to_end_poor_fit_ring()
   lu.assertEquals(ns.Format.Verdict(v, F.data), {
     "[NeedSense] [Band] → Tank (Warrior-Prot) +20% over Iron Loop (poor stat fit: Mage)" })
 end
+
+-- I1 / R48: a split whose by-spec side is empty says so in words, and is
+-- posted whatever announceNone says (a build reading is a real upgrade).
+function TestFormat:test_split_with_empty_by_spec_side()
+  local bb = ent("Mira", "MAGE", "MAGE_FROST", 14.5, { buildStat = "SPELL_DAMAGE" })
+  local v = verdict({ outcome = "split", bySpec = {}, byBuild = { bb } })
+  local want = {
+    "[NeedSense] [Gutgore Ripper] — by spec: no clear upgrade",
+    "[NeedSense] by build: Mira (Mage, spell damage build) +15%",
+  }
+  lu.assertEquals(ns.Format.Verdict(v, F.data), want)
+  ns.Defaults.announceNone = false
+  lu.assertEquals(ns.Format.Verdict(v, F.data), want)
+  -- the suffixes go on the last line, as for any split
+  v = verdict({ outcome = "split", bySpec = {}, byBuild = { bb }, unchecked = { "Zed" }, unscored = true,
+    poorFit = { "Lock" } })
+  lu.assertEquals(ns.Format.Verdict(v, F.data), {
+    "[NeedSense] [Gutgore Ripper] — by spec: no clear upgrade",
+    "[NeedSense] by build: Mira (Mage, spell damage build) +15% (couldn't check: Zed) (has an effect not scored) (poor stat fit: Lock)",
+  })
+end
+
+function TestFormat:test_end_to_end_build_only_upgrade()
+  -- Rank -> Format for test_rank's build-only upgrade.
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, SPI = 50 },
+    name = "Robe", link = "[Robe]" })
+  local s = 150 / 1.18 - 100 / 1.02
+  local mage = F.player({ guid = "m", name = "Mage", equipped = {
+    CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 100 / 1.02, SPI = s } }) } })
+  for _, slot in ipairs({ "HEAD", "NECK", "BACK" }) do mage.equipped[slot] = F.item({ slot = slot, stats = { SPI = 10 } }) end
+  lu.assertEquals(ns.Format.Verdict(ns.Rank.Evaluate(item, { mage }, F.data), F.data), {
+    "[NeedSense] [Robe] — by spec: no clear upgrade",
+    "[NeedSense] by build: Mage (Mage, spirit build) +18%",
+  })
+end
