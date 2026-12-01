@@ -11,7 +11,8 @@
 --   WOW.reset()            Clears everything below, re-creates every fake global
 --                          (so a test may nil or replace one freely), sets
 --                          NeedSenseDB = nil and the clock to 0.
---   WOW.boot() -> ns       WOW.reset(), then loads every WOW.tocFiles entry into a
+--   WOW.boot(prepare) -> ns  WOW.reset(), then calls prepare() if given (set WOW.group,
+--                          WOW.unknownEvents, ... that must hold while the TOC loads), then loads every WOW.tocFiles entry into a
 --                          fresh namespace with ("NeedSense", ns), sets the global
 --                          NS = ns and returns ns. Does NOT fire ADDON_LOADED.
 --                          Asserts WOW.tocFiles is non-empty.
@@ -298,9 +299,10 @@ function WOW.cacheItem(link)
   WOW.fire("GET_ITEM_INFO_RECEIVED", tonumber(link:match("item:(%d+)")), true)
 end
 
-function WOW.boot()
+function WOW.boot(prepare)
   assert(WOW.tocFiles and #WOW.tocFiles > 0, "WOW.tocFiles not set (run via tests/run.lua game)")
   WOW.reset()
+  if prepare then prepare() end
   local ns = {}
   for _, path in ipairs(WOW.tocFiles) do
     assert(loadfile(path))("NeedSense", ns)

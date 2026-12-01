@@ -187,3 +187,13 @@ function TestFake:test_boot_loads_toc_into_fresh_namespace()
   lu.assertNotIs(again, ns)
   lu.assertNotIs(again.Data, ns.Data)
 end
+
+function TestFake:test_boot_prepare_runs_after_reset_before_load()
+  local seen
+  local ns = WOW.boot(function()
+    WOW.unknownEvents.GROUP_LEFT = true
+    seen = NS -- the namespace is not set yet
+  end)
+  lu.assertIs(WOW.unknownEvents.GROUP_LEFT, true)
+  lu.assertNotIs(seen, ns)
+end

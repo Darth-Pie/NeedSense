@@ -106,6 +106,8 @@ function TestRoster:test_declarations_reset_on_leaving_group()
   local before = R.Session().id
   WOW.group = nil
   WOW.fire("GROUP_LEFT")
+  lu.assertEquals(R.Session().declarations, {})
+  lu.assertIs(R.Session().introDone, false)
   WOW.group = { raid = false, members = { member("player", "G-self", "Self", nil, "WARRIOR", 60, false),
     member("party1", "G-new", "New", nil, "MAGE", 60, false) } }
   WOW.fire("GROUP_ROSTER_UPDATE")
@@ -186,8 +188,7 @@ function TestRoster:test_onchange_after_every_rebuild_and_errors_isolated()
 end
 
 function TestRoster:test_group_left_event_rejected_by_client()
-  WOW.unknownEvents["GROUP_LEFT"] = true
-  local ns = WOW.boot()
+  local ns = WOW.boot(function() WOW.unknownEvents.GROUP_LEFT = true end)
   local R = ns.Roster
   WOW.group = party()
   WOW.fire("GROUP_ROSTER_UPDATE")
@@ -196,4 +197,16 @@ function TestRoster:test_group_left_event_rejected_by_client()
   WOW.fire("GROUP_ROSTER_UPDATE")
   lu.assertNil(R.Declaration("G-grom"))
   lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestRoster:test_unit_level_for_other_units_ignored()
+  local calls = 0
+  self.ns.Roster.OnChange(function() calls = calls + 1 end)
+  WOW.fire("UNIT_LEVEL", "target")
+  WOW.fire("UNIT_LEVEL", "nameplate3")
+  lu.assertEquals(calls, 0)
+  WOW.fire("UNIT_LEVEL", "party2")
+  WOW.fire("UNIT_LEVEL", "raid40")
+  WOW.fire("UNIT_LEVEL", "player")
+  lu.assertEquals(calls, 3)
 end

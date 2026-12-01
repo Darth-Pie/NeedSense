@@ -80,6 +80,11 @@ rebuild() -- initial scan; no listeners yet
 
 ns.Addon.On("GROUP_ROSTER_UPDATE", rebuild)
 ns.Addon.On("PLAYER_ENTERING_WORLD", rebuild)
-ns.Addon.On("UNIT_LEVEL", rebuild)
+ns.Addon.On("UNIT_LEVEL", function(unit)
+  -- fires for any unit (target, nameplates); only group units matter
+  if unit == "player" or (type(unit) == "string" and (unit:match("^party%d$") or unit:match("^raid%d+$"))) then
+    rebuild()
+  end
+end)
 -- GROUP_LEFT may not exist on Forever; leaving is also seen via the events above
 pcall(ns.Addon.On, "GROUP_LEFT", rebuild)
