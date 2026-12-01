@@ -252,3 +252,40 @@ function TestCommands:test_slash_set_and_bang_ns_use_set_loot_spec()
   lu.assertEquals(calls, { { GROM, "SHAMAN_ENHANCEMENT", "user" }, { THRALL, "SHAMAN_ENHANCEMENT", "declared" } })
   lu.assertNil(self.ns.Roster.Declaration(GROM))
 end
+
+-- P48: one public confirmation per player per Defaults.announceSeenSec.
+function TestCommands:test_alternating_bang_ns_posts_once_per_window()
+  self.ns.Defaults.introLine = false -- the joining intro would go through Post too
+  for i = 1, 6 do
+    chat(i % 2 == 1 and "!ns enh" or "!ns resto", "CHAT_MSG_PARTY", GROM)
+    WOW.advance(1)
+  end
+  lu.assertEquals(#self.posted, 1)
+  lu.assertEquals(self.ns.Roster.Declaration(GROM), "SHAMAN_RESTORATION") -- the last one stands
+  lu.assertEquals(#WOW.printed, 0)
+  -- another player has their own window
+  chat("!ns enh", "CHAT_MSG_PARTY", THRALL)
+  lu.assertEquals(#self.posted, 2)
+  -- once the window has passed, the next change posts again
+  WOW.advance(self.ns.Defaults.announceSeenSec)
+  chat("!ns enh", "CHAT_MSG_PARTY", GROM)
+  lu.assertEquals(#self.posted, 3)
+end
+
+function TestCommands:test_user_change_in_window_prints_locally()
+  local C = self.ns.Commands
+  lu.assertTrue(C.SetLootSpec(GROM, "SHAMAN_ENHANCEMENT", "declared"))
+  lu.assertEquals(#self.posted, 1)
+  lu.assertTrue(C.SetLootSpec(GROM, "SHAMAN_RESTORATION", "user"))
+  lu.assertEquals(#self.posted, 1) -- not posted again within the window
+  lu.assertEquals({ self.ns.Roster.Declaration(GROM) }, { "SHAMAN_RESTORATION", "user" })
+  lu.assertEquals(WOW.printed, { self.ns.Format.LootSpecSet("Grom Hellscream", "SHAMAN_RESTORATION", self.ns.Data) })
+end
+
+function TestCommands:test_unsent_post_does_not_start_the_window()
+  self.postResult = false -- not the announcer: nothing went out
+  chat("!ns enh", "CHAT_MSG_PARTY", GROM)
+  self.postResult = true
+  chat("!ns resto", "CHAT_MSG_PARTY", GROM)
+  lu.assertEquals(#self.posted, 2)
+end

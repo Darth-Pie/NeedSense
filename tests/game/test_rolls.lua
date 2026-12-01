@@ -598,3 +598,39 @@ function TestRolls:test_no_spec_ids_client_answers_no_guess()
   lu.assertStrContains(WOW.sent[1].msg, "Sham (Shaman-Enh) +")
   lu.assertNil(WOW.sent[1].msg:find("?", 1, true))
 end
+
+-- P49: Rolls hands its deadline to Announce, so a backup can't post after the roll.
+local function shamAnnounces(ns)
+  WOW.group.members[1].leader = false
+  WOW.group.members[2].leader = true
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  WOW.fire("CHAT_MSG_ADDON", "NeedSense", "HELLO 0.2.0 " .. SHAM, "PARTY", "Sham")
+  lu.assertFalse(ns.Announce.IsAnnouncer())
+end
+
+function TestRolls:test_post_gets_the_roll_deadline()
+  local ns = self.ns
+  local got
+  ns.Announce.Post = function(lines, key, deadline) got = { key = key, deadline = deadline } end
+  local link = helm()
+  local opened = GetTime()
+  openRoll(1, link, true, 60000)
+  WOW.advance(0)
+  lu.assertEquals(got, { key = link, deadline = opened + 60 })
+end
+
+function TestRolls:test_backup_after_roll_closed_not_posted()
+  local ns = self.ns
+  shamAnnounces(ns)
+  local wait = ns.Defaults.announceBackupSec
+  openRoll(1, helm(), true, (wait - 0.5) * 1000) -- closes before the backup's turn
+  WOW.advance(0)
+  WOW.advance(200)
+  lu.assertEquals(WOW.sent, {})
+  local link = clothHelm()
+  local lines = expectedLines(ns, link)
+  openRoll(2, link, true, (wait + 0.5) * 1000) -- still open when the backup fires
+  WOW.advance(0)
+  WOW.advance(200)
+  lu.assertEquals(WOW.sent, party(lines))
+end

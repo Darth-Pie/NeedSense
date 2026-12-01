@@ -65,12 +65,14 @@
 --                          Reset to {}.
 --   WOW.cacheItem(link)    Marks WOW.items[link] cached and fires
 --                          GET_ITEM_INFO_RECEIVED(itemID, true) for it.
---   WOW.group              nil (solo) or { raid = bool, instance = bool, members = { { unit=,
+--   WOW.group              nil (solo) or { raid = bool, instance = bool, home = bool, members = { { unit=,
 --                          guid=, first=, last=, classToken=, level=, leader=bool,
 --                          connected=false (default true) }, ... } }
 --                          backing IsInGroup(category) (no category: true when set;
 --                          LE_PARTY_CATEGORY_INSTANCE: true when instance == true;
---                          LE_PARTY_CATEGORY_HOME: true when set and instance ~= true),
+--                          LE_PARTY_CATEGORY_HOME: true when set and instance ~= true, or
+--                          when home == true: in a home group and an instance group at
+--                          once, P45),
 --                          IsInRaid, GetNumGroupMembers (#members),
 --                          UnitExists, UnitIsConnected (an existing unit unless
 --                          connected == false), UnitGUID, UnitName (first, last), UnitClass (token
@@ -345,7 +347,7 @@ local function defineGlobals()
     local g = WOW.group
     if g == nil then return false end
     if category == 2 then return g.instance == true end
-    if category == 1 then return g.instance ~= true end
+    if category == 1 then return g.instance ~= true or g.home == true end
     return true
   end
   IsInRaid = function() return WOW.group ~= nil and WOW.group.raid == true end

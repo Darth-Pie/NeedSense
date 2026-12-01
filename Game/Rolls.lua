@@ -22,9 +22,9 @@ local _, ns = ...
 -- rollID order. A roll whose item is still loading doesn't hold up later rolls:
 -- it posts when its read completes, if that's within the roll's own time
 -- (rollTimeMs from opening, P36). Non-empty lines go to Announce.Post with the
--- link as key, unless the verdict lacks ground (P42/P43): unscored and "none" or
--- on an item with no scored stat; "none" with anyone unchecked; more unchecked
--- than checked players. An item that never reads posts nothing (Review Focus 1). An
+-- link as key and the roll's deadline (P49), unless the verdict lacks ground
+-- (P42/P43): unscored and "none" or on an item with no scored stat; "none" with
+-- anyone unchecked; more unchecked than checked players. An item that never reads posts nothing (Review Focus 1). An
 -- error judging one roll goes to geterrorhandler() and the queue goes on.
 local Rolls = {}
 ns.Rolls = Rolls
@@ -65,7 +65,7 @@ local function judge(roll)
     if not lines or #lines == 0 then return end
     if not worthPosting(verdict, #roll.players) then return end
     if GetTime() > roll.deadline then return end -- the roll is over
-    ns.Announce.Post(lines, roll.link)
+    ns.Announce.Post(lines, roll.link, roll.deadline) -- a backup can't post after the roll (P49)
   end)
 end
 

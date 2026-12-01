@@ -3,12 +3,13 @@ local _, ns = ...
 -- The announcer: picks the group chat channel, posts NeedSense's lines, and
 -- makes sure one NeedSense copy in the group posts (design §5.6).
 --
--- Channel() -> "RAID"|"INSTANCE_CHAT"|"PARTY"|nil (nil when not in a group).
+-- Channel() -> "INSTANCE_CHAT"|"RAID"|"PARTY"|nil, in that order (P45: the instance
+--   group first, when LE_PARTY_CATEGORY_INSTANCE exists; nil when not in a group).
 -- IsAnnouncer() -> bool. The known NeedSense users are the player (always, P13)
 --   plus peers heard this session (HELLO or HERE) that the roster lists now and
 --   that are connected (P26, P28, P31). The group leader announces if it is a
 --   known user; otherwise the lowest GUID string does.
--- Post(lines, key) -> bool. Needs Defaults.announce on and a group channel.
+-- Post(lines, key, deadline) -> bool. Needs Defaults.announce on and a group channel.
 --   As the announcer: sends every line now, unless another sender's
 --   "[NeedSense]" line containing key (plain find) was seen in the last
 --   Defaults.announceSeenSec (no check when key is nil).
@@ -19,7 +20,8 @@ local _, ns = ...
 --   Otherwise, with a key (P30): a backup. After Defaults.announceBackupSec x
 --   rank (the player's 1-based place by GUID among the known users minus the
 --   announcer) it sends every line, unless the session changed, announce went
---   off, there's no channel, or another sender's line with key was seen.
+--   off, there's no channel, another sender's line with key was seen, or the
+--   optional `deadline` (a GetTime() value: the roll's end, P49) has passed.
 --   With key nil and not the announcer: nothing. true only if sent in the call.
 --   Each line is sent under pcall; an error doesn't stop the other lines.
 -- IntroIfNeeded() -> bool. Posts Format.Intro() once per session (key nil)
@@ -29,6 +31,10 @@ local _, ns = ...
 -- (chat event arg 12, the sender GUID, isn't the player's; no GUID counts as
 -- someone else). Our own lines never suppress our own posts. Another sender's
 -- Format.Intro() line marks our session's intro done, so our HERE says 1.
+-- A name needle under 3 bytes ("[]") is never used.
+-- Healing (P44): such a line from a roster GUID that isn't a known peer makes it a
+-- peer (subject to MAX_PEERS) and re-sends HELLO, at most once per announceSeenSec,
+-- so a lost HELLO/HERE costs one double post, not a split election for the run.
 --
 -- Hidden comms (P27, P28, P32), prefix "NeedSense", accepted only on PARTY,
 -- RAID and INSTANCE_CHAT:
@@ -37,7 +43,8 @@ local _, ns = ...
 --   "HERE <version> <guid> <intro>": the answer to a HELLO, intro = 1 when our
 --     session already had its intro line (missing reads as 0; a 1 received marks
 --     our own session's intro done). Every HELLO from another GUID gets exactly
---     one HERE; a HERE is never answered, so no ping-pong.
+--     one HERE; a HERE is never answered, so no ping-pong. Tokens after these are
+--     ignored (a newer version's longer message still counts).
 -- Both add the sender to the session's peers (at most MAX_PEERS GUIDs). With
 -- Defaults.announce off nothing is sent (P31): a silent client is invisible to
 -- the others' election, so it can't be elected and then stay quiet.
@@ -60,6 +67,7 @@ local sessionId = ns.Roster.Session().id -- the session peers belong to
 local loadSessionId = sessionId          -- a session already running at load wasn't "joined"
 local joinedSessionId                     -- the session the prefix/intro were set up for
 local helloSessionId                      -- the session our HELLO went out in
+local healHelloAt                          -- GetTime() of the last HELLO re-sent on evidence (P44)
 
 local function myGuid() return UnitGUID("player") end
 
@@ -73,10 +81,10 @@ local function syncSession()
 end
 
 function Announce.Channel()
-  if IsInRaid() then return "RAID" end
   if LE_PARTY_CATEGORY_INSTANCE ~= nil and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
-    return "INSTANCE_CHAT"
+    return "INSTANCE_CHAT" -- P45: first, even in an instance raid or with a home group too
   end
+  if IsInRaid() then return "RAID" end
   if IsInGroup() then return "PARTY" end
   return nil
 end
@@ -150,7 +158,7 @@ local function needlesFor(key)
   if not id then return { key } end
   local needles = { "item:" .. id .. ":" }
   local name = key:match("|h(%[.-%])|h")
-  if name then needles[2] = name end
+  if name and #name >= 3 then needles[2] = name end -- "[]" would match any bracket pair
   return needles
 end
 
@@ -186,20 +194,21 @@ local function backupRank(users, announcer)
   return rank + 1
 end
 
-local function scheduleBackup(lines, needles, users, announcer)
+local function scheduleBackup(lines, needles, users, announcer, deadline)
   local id = sessionId
   local copy = {}
   for i, line in ipairs(lines) do copy[i] = line end
   local wait = ns.Defaults.announceBackupSec * backupRank(users, announcer)
   C_Timer.After(wait, function()
     if ns.Roster.Session().id ~= id or not ns.Defaults.announce then return end
+    if deadline and GetTime() > deadline then return end -- the roll is over (P49)
     local channel = Announce.Channel()
     if not channel or wasSeen(needles) then return end
     sendLines(copy, channel)
   end)
 end
 
-function Announce.Post(lines, key)
+function Announce.Post(lines, key, deadline)
   if not ns.Defaults.announce then return false end
   local channel = Announce.Channel()
   if not channel then return false end
@@ -210,7 +219,7 @@ function Announce.Post(lines, key)
   if not me then return false end -- no election without our own GUID
   local users, announcer = election()
   if announcer == me then return sendLines(lines, channel) end
-  if needles then scheduleBackup(lines, needles, users, announcer) end
+  if needles then scheduleBackup(lines, needles, users, announcer, deadline) end
   return false
 end
 
@@ -244,15 +253,23 @@ local function onRosterChange()
   end
 end
 
--- "HELLO <version> <guid>" or "HERE <version> <guid> [<intro>]" -> kind, guid, intro
+-- "HELLO <version> <guid>" or "HERE <version> <guid> [<intro>]" -> kind, guid, intro.
+-- Trailing tokens are ignored (M5): a newer version's longer message still counts.
 local function parseComm(text)
-  local kind, _, guid, intro = text:match("^(%u+) (%S+) (%S+) ?(%S*)$")
-  if not kind then return nil end
-  if kind == "HELLO" and intro == "" then return kind, guid, false end
-  if kind == "HERE" and (intro == "" or intro == "0" or intro == "1") then
-    return kind, guid, intro == "1"
-  end
+  local kind, _, guid, rest = text:match("^(%u+) (%S+) (%S+)(.*)$")
+  if not kind or (rest ~= "" and rest:sub(1, 1) ~= " ") then return nil end
+  if kind == "HELLO" then return kind, guid, false end
+  if kind == "HERE" then return kind, guid, rest:match("^ (%S+)") == "1" end
   return nil
+end
+
+-- Remembers `guid` as a NeedSense user of this session (at most MAX_PEERS).
+local function addPeer(guid)
+  if peers[guid] then return true end
+  if peerCount >= MAX_PEERS then return false end
+  peers[guid] = true
+  peerCount = peerCount + 1
+  return true
 end
 
 local function onAddonMessage(prefix, text, channel)
@@ -261,11 +278,7 @@ local function onAddonMessage(prefix, text, channel)
   if not kind or guid == myGuid() then return end
   syncSession()
   if not Announce.Channel() then return end
-  if not peers[guid] then
-    if peerCount >= MAX_PEERS then return end
-    peers[guid] = true
-    peerCount = peerCount + 1
-  end
+  if not addPeer(guid) then return end
   if intro then ns.Roster.Session().introDone = true end
   if kind == "HELLO" then sendComm("HERE", ns.Roster.Session().introDone and "1" or "0") end
 end
@@ -278,6 +291,17 @@ local function onGroupChat(text, ...)
   local now = GetTime()
   pruneSeen(now)
   seen[#seen + 1] = { text = text, at = now }
+  -- P44: a roster member we didn't know runs NeedSense: a HELLO or HERE was lost.
+  -- Count them, and say HELLO again (at most once per announceSeenSec) so their
+  -- client learns of us too; its HERE answer is ignored as usual.
+  if senderGuid == nil then return end
+  syncSession()
+  if peers[senderGuid] or not ns.Roster.Members()[senderGuid] or not Announce.Channel() then return end
+  if not addPeer(senderGuid) then return end
+  if healHelloAt == nil or now - healHelloAt >= ns.Defaults.announceSeenSec then
+    healHelloAt = now
+    sendComm("HELLO")
+  end
 end
 
 registerPrefix()

@@ -73,12 +73,22 @@ function TestAnnounce:test_channel_party_raid_instance()
   lu.assertNil(self.A.Channel())
   join(party({ LOW }, SELF))
   lu.assertEquals(self.A.Channel(), "PARTY")
-  WOW.group.instance = true
-  lu.assertEquals(self.A.Channel(), "INSTANCE_CHAT")
   WOW.group.raid = true
   lu.assertEquals(self.A.Channel(), "RAID")
   WOW.group.raid = false
+  WOW.group.instance = true
+  lu.assertEquals(self.A.Channel(), "INSTANCE_CHAT")
+  -- P45: the instance group comes first, even in an instance-category raid,
+  -- and even with a home raid at the same time
+  WOW.group.raid = true
+  lu.assertEquals(self.A.Channel(), "INSTANCE_CHAT")
+  WOW.group.home = true
+  lu.assertTrue(IsInGroup(LE_PARTY_CATEGORY_HOME))
+  lu.assertTrue(IsInGroup(LE_PARTY_CATEGORY_INSTANCE))
+  lu.assertEquals(self.A.Channel(), "INSTANCE_CHAT")
   LE_PARTY_CATEGORY_INSTANCE = nil -- a client without the constant: home group only
+  lu.assertEquals(self.A.Channel(), "RAID")
+  WOW.group.raid = false
   lu.assertEquals(self.A.Channel(), "PARTY")
 end
 
@@ -250,7 +260,6 @@ function TestAnnounce:test_ignored_hellos()
   hello(SELF) -- our own echo
   here(SELF)
   hello(LOW, "PARTY", "OtherAddon") -- wrong prefix
-  WOW.fire("CHAT_MSG_ADDON", "NeedSense", "HELLO 0.2.0 " .. LOW .. " extra", "PARTY", "Peer-Realm")
   WOW.fire("CHAT_MSG_ADDON", "NeedSense", "HELLO", "PARTY", "Peer-Realm")
   WOW.fire("CHAT_MSG_ADDON", "NeedSense", "HI 0.2.0 " .. LOW, "PARTY", "Peer-Realm")
   WOW.fire("CHAT_MSG_ADDON", "NeedSense", nil, "PARTY", "Peer-Realm")
@@ -602,4 +611,84 @@ function TestAnnounce:test_loads_without_optional_apis()
   chat("[NeedSense] [Seen]")
   lu.assertFalse(ns.Announce.Post({ "[NeedSense] [Seen]" }, "[Seen]")) -- other chat events still work
   lu.assertEquals(WOW.errors, {})
+end
+
+-- M5: a newer version's longer HELLO / HERE still counts.
+function TestAnnounce:test_trailing_tokens_tolerated()
+  join(party({ LOW, HIGH }, OTHER))
+  local before = #comms("HERE")
+  WOW.fire("CHAT_MSG_ADDON", "NeedSense", "HELLO 0.3.0 " .. LOW .. " extra more", "PARTY", "Peer-Realm")
+  lu.assertEquals(#comms("HERE"), before + 1)
+  lu.assertFalse(self.A.IsAnnouncer())
+  WOW.fire("CHAT_MSG_ADDON", "NeedSense", "HERE 0.3.0 " .. HIGH .. " 1 extra", "PARTY", "Peer-Realm")
+  lu.assertEquals(#comms("HERE"), before + 1) -- never answered
+  lu.assertTrue(self.ns.Roster.Session().introDone)
+  lu.assertEquals(WOW.errors, {})
+end
+
+-- B5: a name needle under 3 bytes ("[]") is not used.
+function TestAnnounce:test_empty_name_needle_ignored()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW }, SELF))
+  local nameless = "|cff0070dd|Hitem:777::::::::60:::::|h[]|h|r"
+  chat("[NeedSense] [] whatever", nil, "Player-1-STRANGER") -- holds "[]" but not item:777:
+  lu.assertTrue(self.A.Post({ "[NeedSense] " .. nameless .. " -> Self" }, nameless))
+  chat("[NeedSense] " .. nameless .. " -> Grom", nil, "Player-1-STRANGER")
+  lu.assertFalse(self.A.Post({ "[NeedSense] " .. nameless .. " -> Self" }, nameless)) -- the id still matches
+end
+
+-- P44: a [NeedSense] line from a roster member we didn't know runs NeedSense heals the election.
+function TestAnnounce:test_line_from_unknown_roster_user_makes_peer_and_says_hello()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW, MID }, OTHER)) -- leader OTHER isn't a user; we'd be announcer alone
+  lu.assertTrue(self.A.IsAnnouncer())
+  lu.assertEquals(#comms("HELLO"), 1)
+  chat("[NeedSense] " .. LINK .. " -> Grom", nil, LOW)
+  lu.assertFalse(self.A.IsAnnouncer()) -- LOW has the lower GUID
+  lu.assertEquals(#comms("HELLO"), 2) -- HELLO again so LOW learns of us
+  -- rate-limited: another unknown user within the window adds a peer, no HELLO
+  chat("[NeedSense] [Other] -> Grom", nil, MID)
+  lu.assertEquals(#comms("HELLO"), 2)
+  WOW.advance(self.ns.Defaults.announceSeenSec)
+  chat("[NeedSense] [Third] -> Grom", nil, LOW) -- LOW is known now: nothing
+  lu.assertEquals(#comms("HELLO"), 2)
+end
+
+function TestAnnounce:test_heal_hello_once_per_window()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW, MID, HIGH }, OTHER))
+  chat("[NeedSense] [A]", nil, HIGH)
+  lu.assertEquals(#comms("HELLO"), 2)
+  WOW.advance(self.ns.Defaults.announceSeenSec - 1)
+  chat("[NeedSense] [B]", nil, MID)
+  lu.assertEquals(#comms("HELLO"), 2)
+  WOW.advance(1)
+  chat("[NeedSense] [C]", nil, LOW)
+  lu.assertEquals(#comms("HELLO"), 3)
+end
+
+function TestAnnounce:test_line_from_non_roster_or_self_changes_nothing()
+  self.ns.Defaults.introLine = false
+  join(party({ HIGH }, OTHER))
+  chat("[NeedSense] [A]", nil, LOW) -- LOW isn't in the group
+  chat("[NeedSense] [B]", nil, false) -- no GUID
+  chat("[NeedSense] [C]", nil, SELF)
+  lu.assertTrue(self.A.IsAnnouncer())
+  lu.assertEquals(#comms("HELLO"), 1)
+  join(party({ HIGH, LOW }, OTHER)) -- same session: LOW wasn't remembered
+  lu.assertTrue(self.A.IsAnnouncer())
+end
+
+-- P49: a backup never posts after the roll's deadline.
+function TestAnnounce:test_backup_respects_deadline()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW }, OTHER))
+  hello(LOW)
+  local wait = self.ns.Defaults.announceBackupSec
+  lu.assertFalse(self.A.Post({ "[NeedSense] " .. LINK }, LINK, GetTime() + wait - 0.5))
+  WOW.advance(60)
+  lu.assertEquals(WOW.sent, {})
+  lu.assertFalse(self.A.Post({ "[NeedSense] [Late]" }, "[Late]", GetTime() + wait + 0.5))
+  WOW.advance(60)
+  lu.assertEquals(sentTexts(), { "[NeedSense] [Late]" })
 end

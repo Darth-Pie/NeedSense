@@ -14,14 +14,16 @@ local _, ns = ...
 --                          alias is valid for the sender's own class. Rejected ones are
 --                          ignored silently (Review Focus 4).
 -- A declaration that changes nothing posts and prints nothing. A successful one posts the
--- LootSpecSet line with key nil (announcer only, P10); /ns set prints it locally when
--- nothing was posted (P37).
+-- LootSpecSet line with key nil (announcer only, P10), at most once per player per
+-- Defaults.announceSeenSec (P48: the declaration is always recorded); /ns set prints it
+-- locally when nothing was posted (P37).
 --
 -- SetLootSpec(guid, specId, source) -> bool (P39): the one declare path, used by /ns set,
 --   !ns and the hub's Group page. source is "user" (this player chose it: /ns set, the
 --   dropdown) or "declared" (the member's own !ns). Returns false, doing nothing, for a
 --   GUID not in the roster or a spec already declared for it. Otherwise it declares,
---   posts the LootSpecSet line (key nil), prints it locally for a "user" change that
+--   posts the LootSpecSet line (key nil; skipped when a line for this GUID went out in
+--   the last announceSeenSec, P48), prints it locally for a "user" change that
 --   Post didn't send, redraws the hub (ns.Hub.Refresh, when it exists) and returns true.
 local Commands = {}
 ns.Commands = Commands
@@ -71,12 +73,20 @@ local function findMember(name)
   return nil
 end
 
+local postedAt = {} -- [guid] = GetTime() of the last LootSpecSet line that went out (P48)
+
 function Commands.SetLootSpec(guid, specId, source)
   local member = ns.Roster.Members()[guid]
   if not member or ns.Roster.Declaration(guid) == specId then return false end
   ns.Roster.Declare(guid, specId, source)
   local line = ns.Format.LootSpecSet(member.name, specId, ns.Data)
-  if not ns.Announce.Post({ line }, nil) and source == "user" then print(line) end
+  local now, last = GetTime(), postedAt[guid]
+  local posted = false
+  if last == nil or now - last >= ns.Defaults.announceSeenSec then
+    posted = ns.Announce.Post({ line }, nil)
+    if posted then postedAt[guid] = now end
+  end
+  if not posted and source == "user" then print(line) end
   if ns.Hub and ns.Hub.Refresh then ns.Hub.Refresh() end
   return true
 end
