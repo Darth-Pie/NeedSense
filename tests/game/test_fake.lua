@@ -1,0 +1,140 @@
+-- The fake WoW API itself (tests/wow/fake.lua): later tasks rely on these behaviours.
+local lu = require("luaunit")
+
+TestFake = {}
+
+function TestFake:setUp()
+  WOW.reset()
+end
+
+function TestFake:test_fire_calls_registered_frames_in_creation_order()
+  local calls = {}
+  local a = CreateFrame("Frame")
+  local b = CreateFrame("Frame")
+  local c = CreateFrame("Frame")
+  for name, f in pairs({ a = a, b = b, c = c }) do
+    f:SetScript("OnEvent", function(self, event, x) calls[#calls + 1] = { name, self == f, event, x } end)
+  end
+  b:RegisterEvent("E")
+  a:RegisterEvent("E")
+  WOW.fire("E", 7)
+  lu.assertEquals(calls, { { "a", true, "E", 7 }, { "b", true, "E", 7 } })
+  a:UnregisterEvent("E")
+  calls = {}
+  WOW.fire("E", 8)
+  lu.assertEquals(calls, { { "b", true, "E", 8 } })
+end
+
+function TestFake:test_frame_basics()
+  local f = CreateFrame("Frame", "NeedSenseTestFrame")
+  lu.assertIs(NeedSenseTestFrame, f)
+  lu.assertEquals(f:GetName(), "NeedSenseTestFrame")
+  lu.assertTrue(f:IsShown())
+  local shown = 0
+  f:SetScript("OnShow", function() shown = shown + 1 end)
+  f:Hide()
+  lu.assertFalse(f:IsShown())
+  f:Show()
+  f:Show()
+  lu.assertEquals(shown, 1)
+  lu.assertIsFunction(f:GetScript("OnShow"))
+  f:SetSize(10, 20)
+  f:SetPoint("CENTER")
+  lu.assertNil(f:SetMovable(true)) -- any capitalised method is a no-op
+  lu.assertNil(f.notAMethod)
+  local fs = f:CreateFontString(nil, "OVERLAY")
+  fs:SetText("hi")
+  lu.assertEquals(fs:GetText(), "hi")
+  lu.assertNil(fs:SetFontObject("GameFontNormal"))
+  local tex = f:CreateTexture(nil, "BACKGROUND")
+  lu.assertNil(tex:SetColorTexture(1, 1, 1))
+  WOW.reset()
+  lu.assertNil(NeedSenseTestFrame)
+end
+
+function TestFake:test_timers_run_when_due_in_order()
+  local ran = {}
+  C_Timer.After(2, function() ran[#ran + 1] = "b@" .. GetTime() end)
+  C_Timer.After(1, function()
+    ran[#ran + 1] = "a@" .. GetTime()
+    C_Timer.After(0.5, function() ran[#ran + 1] = "c@" .. GetTime() end)
+  end)
+  WOW.advance(0.9)
+  lu.assertEquals(ran, {})
+  WOW.advance(1.1)
+  lu.assertEquals(ran, { "a@1", "c@1.5", "b@2" })
+  lu.assertEquals(GetTime(), 2)
+end
+
+function TestFake:test_zero_delay_timer_runs_on_advance_zero()
+  local ran = false
+  C_Timer.After(0, function() ran = true end)
+  lu.assertFalse(ran)
+  WOW.advance(0)
+  lu.assertTrue(ran)
+end
+
+function TestFake:test_chat_capture()
+  C_ChatInfo.SendChatMessage("one", "PARTY")
+  SendChatMessage("two", "RAID")
+  lu.assertEquals(WOW.sent, { { msg = "one", chatType = "PARTY" }, { msg = "two", chatType = "RAID" } })
+  lu.assertEquals(C_ChatInfo.SendAddonMessage("NeedSense", "HELLO", "PARTY"), 0)
+  lu.assertEquals(WOW.addonSent, { { prefix = "NeedSense", msg = "HELLO", chatType = "PARTY" } })
+  print("a", 1, nil)
+  lu.assertEquals(WOW.printed, { "a 1 nil" })
+end
+
+function TestFake:test_slash_dispatch()
+  local got = {}
+  SLASH_NEEDSENSETEST1 = "/nstest"
+  SLASH_NEEDSENSETEST2 = "/needsensetest"
+  SlashCmdList.NEEDSENSETEST = function(msg) got[#got + 1] = msg end
+  lu.assertTrue(WOW.slash("/NSTest set Frost Mage"))
+  lu.assertTrue(WOW.slash("/needsensetest"))
+  lu.assertFalse(WOW.slash("/nope x"))
+  lu.assertEquals(got, { "set Frost Mage", "" })
+  WOW.reset()
+  lu.assertNil(SLASH_NEEDSENSETEST1)
+  lu.assertNil(SlashCmdList.NEEDSENSETEST)
+end
+
+function TestFake:test_error_handler_records()
+  geterrorhandler()("bad")
+  lu.assertEquals(WOW.errors, { "bad" })
+end
+
+function TestFake:test_reset_clears_state()
+  local f = CreateFrame("Frame")
+  local hit = false
+  f:SetScript("OnEvent", function() hit = true end)
+  f:RegisterEvent("E")
+  C_Timer.After(1, function() hit = true end)
+  WOW.advance(0.5)
+  SendChatMessage("x", "SAY")
+  C_ChatInfo.SendAddonMessage("p", "m", "PARTY")
+  print("x")
+  geterrorhandler()("e")
+  NeedSenseDB = {}
+  WOW.reset()
+  lu.assertEquals(GetTime(), 0)
+  lu.assertEquals(WOW.sent, {})
+  lu.assertEquals(WOW.addonSent, {})
+  lu.assertEquals(WOW.printed, {})
+  lu.assertEquals(WOW.errors, {})
+  lu.assertEquals(WOW.frames, {})
+  lu.assertNil(NeedSenseDB)
+  WOW.fire("E")
+  WOW.advance(5)
+  lu.assertFalse(hit)
+end
+
+function TestFake:test_boot_loads_toc_into_fresh_namespace()
+  local ns = WOW.boot()
+  lu.assertIs(NS, ns)
+  lu.assertIsTable(ns.Data.Specs)
+  lu.assertIsTable(ns.Defaults)
+  lu.assertIsTable(ns.Addon)
+  local again = WOW.boot()
+  lu.assertNotIs(again, ns)
+  lu.assertNotIs(again.Data, ns.Data)
+end

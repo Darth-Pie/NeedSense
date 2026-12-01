@@ -15,6 +15,7 @@ function TestDefaults:test_values()
   lu.assertEquals(NS.Defaults.maxLineBytes, 255)
   lu.assertEquals(NS.Defaults.announceNone, true)
   lu.assertEquals(NS.Defaults.warnPublic, false)
+  lu.assertEquals(NS.Defaults.announce, true)
 end
 
 function TestDefaults:test_fixtures()

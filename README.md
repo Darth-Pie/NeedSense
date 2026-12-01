@@ -16,12 +16,26 @@ shipped addon folder.
 - Adding Icy Veins and Wowhead sources by hand: [docs/adding-sources.md](docs/adding-sources.md)
 - What the Forever client really does (probe findings): [docs/forever-client-notes.md](docs/forever-client-notes.md)
 
+## Install (development)
+
+The repository root is the addon folder. Link it into Forever's AddOns folder
+as `NeedSense` instead of copying it. On Windows, in cmd:
+
+    mklink /J "<Forever>\_forever_\Interface\AddOns\NeedSense" "<repo>"
+
+or in PowerShell:
+
+    New-Item -ItemType Junction -Path "<Forever>\_forever_\Interface\AddOns\NeedSense" -Target "<repo>"
+
+On Linux or macOS use a symlink: `ln -s "<repo>" "<Forever>/_forever_/Interface/AddOns/NeedSense"`.
+
 ## Development
 
 Lua tests (Lua 5.1 or LuaJIT; on Debian/Ubuntu `apt-get install lua5.1`), in
-three modes:
+four modes. `NeedSense.toc` is the single source of load order; the runner reads it.
 
     lua5.1 tests/run.lua            # the Core engine on hand-written fixtures (tests/core)
+    lua5.1 tests/run.lua game       # Game/ and UI/ on a fake WoW API, tests/wow/fake.lua (tests/game)
     lua5.1 tests/run.lua probe      # the probe addon on a WoW API stub (tests/probe)
     lua5.1 tests/run.lua realdata   # the Core engine on the generated Data/ (tests/realdata)
 
