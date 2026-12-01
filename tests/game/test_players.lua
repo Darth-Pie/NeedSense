@@ -185,6 +185,29 @@ function TestPlayers:test_client_role_alone_resolves()
   lu.assertEquals(p.candidateSpecs, { "SHAMAN_ELEMENTAL", "SHAMAN_ENHANCEMENT" })
 end
 
+-- Forever's answers (probe pass 2, 2026-12-01): one ID per class, named after
+-- the class, role DAMAGER for every class. Neither tells the spec.
+function TestPlayers:test_forever_class_id_keeps_every_spec_a_candidate()
+  WOW.specInfo[1489] = { name = "Shaman", role = "DAMAGER", classFile = "SHAMAN" }
+  self:cache("G-grom", 1489, true)
+  local p = self.ns.Players.Build("G-grom")
+  lu.assertNil(p.talentSpec)
+  lu.assertTrue(p.roleUnclear)
+  lu.assertEquals(p.candidateSpecs, { "SHAMAN_ELEMENTAL", "SHAMAN_ENHANCEMENT", "SHAMAN_RESTORATION" })
+end
+
+function TestPlayers:test_forever_class_id_does_not_settle_a_priest_as_shadow()
+  WOW.group.members[2].classToken = "PRIEST"
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  WOW.specInfo[1487] = { name = "Priest", role = "DAMAGER", classFile = "PRIEST" }
+  self:cache("G-grom", 1487, true)
+  local p = self.ns.Players.Build("G-grom")
+  lu.assertNil(p.talentSpec)
+  lu.assertNil(p.lootSpec)
+  lu.assertTrue(p.roleUnclear)
+  lu.assertEquals(p.candidateSpecs, { "PRIEST_DISCIPLINE", "PRIEST_HOLY", "PRIEST_SHADOW" })
+end
+
 function TestPlayers:test_client_answer_for_another_class_ignored()
   WOW.specInfo[4242] = { name = "Frost", role = "DAMAGER", classFile = "MAGE" }
   self:cache("G-grom", 4242, true)

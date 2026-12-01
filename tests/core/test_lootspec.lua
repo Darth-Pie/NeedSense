@@ -254,3 +254,30 @@ function TestLootSpec:test_fromspecinfo_several_by_role_unclear()
   lu.assertTrue(unclear)
   lu.assertEquals(c, { "PRIEST_DISCIPLINE", "PRIEST_HOLY" })
 end
+
+-- Forever's IDs are one per class: GetSpecializationInfoByID(1487) names
+-- "Priest" with role DAMAGER, as every class ID does (probe pass 2,
+-- 2026-12-01). A name that is the class's own carries no spec, and its role
+-- is not the player's: the answer is the class's specs by assigned role,
+-- like an ID nobody knows (FromSpecID's fallback).
+function TestLootSpec:test_fromspecinfo_class_name_is_no_spec_information()
+  local id, unclear, c = L().FromSpecInfo("PRIEST", "Priest", "DPS", nil, F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "PRIEST_DISCIPLINE", "PRIEST_HOLY", "PRIEST_SHADOW" })
+  -- case-insensitive; the tank and healer specs stay candidates
+  id, unclear, c = L().FromSpecInfo("WARRIOR", "warrior", "DPS", nil, F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "WARRIOR_FURY", "WARRIOR_PROTECTION" })
+end
+
+function TestLootSpec:test_fromspecinfo_class_name_uses_assigned_role_only()
+  -- the client's DAMAGER is ignored; the group's assigned role narrows
+  local id, unclear, c = L().FromSpecInfo("DRUID", "Druid", "DPS", "TANK", F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "DRUID_FERAL_TANK" })
+  lu.assertEquals({ L().FromSpecInfo("DRUID", "Druid", "DPS", "TANK", F.data) },
+    { L().FromSpecID("DRUID", 9999, "TANK", F.data) })
+end

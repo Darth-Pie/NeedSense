@@ -203,8 +203,8 @@ You need: the addon linked into the AddOns folder (see the README). Nothing in t
 - **Evidence:**
 
 **18.** **Action:** probe pass 2: type `/nsprobe specs`. **Expected:** record the spec IDs. They go into `statdata/specs.toml` (`spec_ids`) in a follow-up.
-- **Finding:**
-- **Evidence:**
+- **Finding:** (2026-12-01) Forever has one ID per class, not per spec. Each is named after the class, and every one reports role DAMAGER, so an ID tells the class and nothing more. `spec_ids` stays empty: one class ID on every spec of a class adds nothing, and the data loader refuses it (two specs of one role would share an ID). `LootSpec.FromSpecInfo` now treats a name that is the class's own as no spec information and ignores its role. Before that, every undeclared priest was judged as Shadow and every paladin as Ret with no `?`, and tanks and healers were left out of druid, warrior and shaman guesses. The client also has no `GetSpecialization`, `GetActiveTalentGroup`, `GetNumTalentTabs`, `GetTalentTabInfo` or `GetNumTalentGroups`, so "Talents now" can't be filled on this client. Item links carry the viewer's class ID (`…:49:1484:…` for a druid), which again gives only the class.
+- **Evidence:** `GetSpecializationInfoByID` from the probe's saved log: 1482 Mage, 1484 Druid, 1485 Hunter, 1486 Paladin, 1487 Priest, 1488 Rogue, 1489 Shaman, 1490 Warlock, 1491 Warrior, each `"", <icon>, "DAMAGER", <CLASS>`; 1493 "Default" ("I'm a pet!"). No answer for 1483 or 1492. `GetInspectSpecialization` returned only these class IDs (or 0/nil).
 
 **19.** **Action:** `/ns test` on a few items and look closely at the printed lines. **Expected:** the arrow `→`, the dash `—` and the ellipsis `…` show as those characters, not as boxes or question marks.
 - **Finding:**

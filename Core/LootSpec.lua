@@ -127,9 +127,20 @@ end
 --   assignedRole; exactly one resolves, otherwise unclear among the name matches.
 --   No name match (nil or empty name included): the class specs with apiRole;
 --   one resolves, several are unclear, none (or no apiRole) means every class spec.
+--   A name that is the class's own (its name or token, case-insensitive) carries
+--   no spec, and its role isn't the player's: Forever has one ID per class, named
+--   after the class, role DAMAGER for every class (probe pass 2). Then apiRole is
+--   ignored and the answer is FromSpecID's for an unknown ID (role fallback).
+local function namesClass(class, apiName, data)
+  local want = apiName:lower()
+  local c = data.Classes and data.Classes[class]
+  return want == class:lower() or (c ~= nil and type(c.name) == "string" and c.name:lower() == want)
+end
+
 function LootSpec.FromSpecInfo(class, apiName, apiRole, assignedRole, data)
   local named = {}
   if type(apiName) == "string" and apiName ~= "" then
+    if namesClass(class, apiName, data) then return roleFallback(class, assignedRole, data) end
     local want = apiName:lower()
     named = classSpecs(class, data, function(s)
       local n = type(s.name) == "string" and s.name:lower() or ""
