@@ -69,13 +69,9 @@ local function playerSpec()
   return specOrNil((GetSpecializationInfo(index)))
 end
 
--- Reads `unit`'s equipped slots into a fresh entry for `guid`, then each link
--- through ItemReader. The entry is cached at once only when there is no previous
--- complete entry; otherwise it replaces that one once complete (P21).
--- onIncomplete() runs once if a slot stays unread (item ID without link) or an
--- item read fails. A newer read for the guid supersedes.
-local function readGear(guid, unit, specID, onIncomplete)
-  local entry = { at = GetTime(), specID = specID, items = {}, complete = false }
+-- The synchronous part of a read: `unit`'s slot links, whether any slot has an
+-- item ID but no link yet (unread, P19), and when (GetTime()).
+local function snapshot(unit, specID)
   local links, unread = {}, false
   for _, s in ipairs(SLOTS) do
     local link = GetInventoryItemLink(unit, s[1])
@@ -85,22 +81,30 @@ local function readGear(guid, unit, specID, onIncomplete)
       unread = true
     end
   end
+  return { at = GetTime(), specID = specID, links = links, unread = unread }
+end
+
+-- Reads a snapshot's links through ItemReader into a fresh entry for `guid`.
+-- The entry is cached at once only when there is no previous complete entry;
+-- otherwise it replaces that one once complete (P21). onIncomplete() runs once
+-- if a slot is unread, an item read fails, or (emptyFails, P23) no slot holds
+-- anything at all. A newer read for the guid supersedes.
+local function readItems(guid, snap, emptyFails, onIncomplete)
+  local entry = { at = snap.at, specID = snap.specID, items = {}, complete = false }
   local previous = cache[guid]
-  local keepPrevious = previous ~= nil and previous.complete
-  if not keepPrevious then cache[guid] = entry end
-  local wasStale = stale[guid]
+  if not (previous and previous.complete) then cache[guid] = entry end
   stale[guid] = nil
   reads[guid] = entry
 
-  local left, failed = #links + 1, unread -- +1: callbacks may run synchronously
+  local links = snap.links
+  local left = #links + 1 -- +1: callbacks may run synchronously
+  local failed = snap.unread or (emptyFails and #links == 0)
   local function oneDone()
     left = left - 1
     if left > 0 or reads[guid] ~= entry then return end
     reads[guid] = nil
     if failed then
-      -- the previous entry stays; it is still outdated if it was before
-      if keepPrevious and cache[guid] == previous and wasStale then stale[guid] = true end
-      onIncomplete()
+      onIncomplete() -- any previous complete entry stays (P21)
     else
       entry.complete = true
       cache[guid] = entry
@@ -156,7 +160,7 @@ end
 local function readSelf()
   local guid = selfGuid()
   if not guid then return end
-  readGear(guid, "player", playerSpec(), function()
+  readItems(guid, snapshot("player", playerSpec()), false, function()
     if selfRetry then return end
     selfRetry = true
     C_Timer.After(retrySec(), function()
@@ -169,17 +173,24 @@ local function readSelf()
   end)
 end
 
--- Reads the inspected member after a matching INSPECT_READY.
-local function readInspected(req)
-  local guid = req.guid
+-- After a matching INSPECT_READY: the inspected member's snapshot, or nil when
+-- there is nothing to read (left the group, or the roster is out of date).
+-- Synchronous, so it runs before ClearInspectPlayer.
+local function snapshotInspected(guid)
   local m = ns.Roster.Members()[guid]
-  if not m then return end -- left the group: dropped
+  if not m then return nil end -- left the group: dropped
   local unit = m.unit
   if UnitGUID(unit) ~= guid then -- roster not rebuilt yet: try again later
     enqueue(guid, retrySec())
-    return
+    return nil
   end
-  readGear(guid, unit, specOrNil(GetInspectSpecialization(unit)), function()
+  return snapshot(unit, specOrNil(GetInspectSpecialization(unit)))
+end
+
+-- Runs after ClearInspectPlayer: item reads may fail synchronously and pump.
+local function readInspected(req, snap)
+  local guid = req.guid
+  readItems(guid, snap, true, function()
     enqueue(guid, retrySec())
     safePump()
   end)
@@ -198,7 +209,7 @@ local function tryInspect(rec, unit)
   local req = { guid = rec.guid }
   lastNotify = GetTime()
   NotifyInspect(unit)
-  inflight = req
+  -- the timeout is armed before inflight is set: a throw leaves neither
   C_Timer.After(retrySec(), function()
     if inflight ~= req then return end
     -- no answer (P18): give up on this request, retry the member later
@@ -210,6 +221,7 @@ local function tryInspect(rec, unit)
     if not ok then report(err) end
     safePump()
   end)
+  inflight = req
   return true
 end
 
@@ -251,18 +263,32 @@ end
 
 function Inspect.Get(guid) return cache[guid] end
 
+-- Drops what is known about GUIDs that left the roster (never the player's own),
+-- so a member who rejoins is inspected afresh.
+local function dropLeavers(members, me)
+  for _, t in ipairs({ cache, stale, reads }) do
+    local gone = {}
+    for guid in pairs(t) do
+      if not members[guid] and guid ~= me then gone[#gone + 1] = guid end
+    end
+    for _, guid in ipairs(gone) do t[guid] = nil end
+  end
+end
+
 function Inspect.Refresh()
   local members, me = ns.Roster.Members(), selfGuid()
   if inflight and not members[inflight.guid] then -- the inspected member left
     inflight = nil
     clearInspect()
   end
+  dropLeavers(members, me)
   local guids = {}
   for guid in pairs(members) do guids[#guids + 1] = guid end
   table.sort(guids) -- a stable queue order
   for _, guid in ipairs(guids) do
     if guid == me or members[guid].unit == "player" then
-      if not selfRetry and needsRead(guid) then readSelf() end
+      -- always: a spec swap fires no equipment event
+      if not reads[guid] then readSelf() end
     elseif needsRead(guid) then
       enqueue(guid, 0)
     end
@@ -279,12 +305,23 @@ ns.Addon.On("INSPECT_READY", function(guid)
   local req = inflight
   if not req or req.guid ~= guid then return end -- not ours (client notes #4)
   inflight = nil
-  local ok, err = pcall(readInspected, req)
+  -- read everything synchronous, clear, and only then let anything pump:
+  -- a pump before the clear could start the next inspect and have it cleared
+  local ok, snap = pcall(snapshotInspected, guid)
   if not ok then
-    report(err)
+    report(snap)
+    snap = nil
     enqueue(guid, retrySec())
   end
-  clearInspect()
+  local okClear, errClear = pcall(clearInspect)
+  if not okClear then report(errClear) end
+  if snap then
+    local okRead, errRead = pcall(readInspected, req, snap)
+    if not okRead then
+      report(errRead)
+      enqueue(guid, retrySec())
+    end
+  end
   safePump()
 end)
 

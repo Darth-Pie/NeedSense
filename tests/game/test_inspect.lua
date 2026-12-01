@@ -304,6 +304,7 @@ function TestInspect:test_spec_zero_stored_as_nil()
 end
 
 function TestInspect:test_leaver_in_flight_and_queued_dropped()
+  WOW.inspectable["G-c"] = { slots = { [1] = HELM } }
   startGroup({ { "party1", "G-a" }, { "party2", "G-b" }, { "party3", "G-c" } })
   lu.assertEquals(guids(), { "G-a" })
   -- G-a (in flight) and G-b (queued) leave; G-c moves up to party1
@@ -485,6 +486,99 @@ function TestInspect:test_failed_reread_after_gear_change_stays_stale()
   WOW.items[AXE].cached = true
   startGroup({ { "party1", "G-a" } }) -- rejoins: the old gear is known outdated
   lu.assertEquals(guids(), { "G-a", "G-a", "G-a" })
+end
+
+function TestInspect:test_clear_happens_before_next_notify_when_read_fails_synchronously()
+  WOW.inspectable["G-a"].slots = { [16] = SWORD }
+  WOW.inspectable["G-a"].ids = { [1] = 12640 } -- unread head: the read fails at once
+  local log = {}
+  local realNotify, realClear = NotifyInspect, ClearInspectPlayer
+  NotifyInspect = function(unit) log[#log + 1] = "notify " .. UnitGUID(unit); realNotify(unit) end
+  ClearInspectPlayer = function() log[#log + 1] = "clear"; realClear() end
+  startGroup()
+  WOW.advance(3) -- the answer comes after the gap
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertEquals(log, { "notify G-a", "clear", "notify G-b" })
+end
+
+function TestInspect:test_clear_error_does_not_stop_the_pump()
+  startGroup()
+  ClearInspectPlayer = function() error("boom") end
+  WOW.advance(3)
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertEquals(#WOW.errors, 1)
+  lu.assertIs(inspect().Get("G-a").complete, true)
+  lu.assertEquals(guids(), { "G-a", "G-b" })
+end
+
+function TestInspect:test_timer_failure_leaves_nothing_in_flight()
+  local realAfter = C_Timer.After
+  C_Timer.After = function() error("no timers") end
+  startGroup()
+  lu.assertTrue(#WOW.errors > 0)
+  C_Timer.After = realAfter
+  WOW.fire("GROUP_ROSTER_UPDATE") -- the queue is not stuck behind a phantom request
+  WOW.advance(10)
+  lu.assertEquals(guids(), { "G-a", "G-b", "G-a" })
+end
+
+function TestInspect:test_inspect_with_no_items_at_all_is_not_complete()
+  WOW.inspectable["G-a"].slots = {} -- looks naked: a cleared or failed inspect
+  startGroup({ { "party1", "G-a" } })
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertIs(inspect().Get("G-a").complete, false)
+  WOW.advance(10) -- retried
+  lu.assertEquals(guids(), { "G-a", "G-a" })
+  WOW.inspectable["G-a"].slots = { [1] = HELM }
+  WOW.fire("INSPECT_READY", "G-a")
+  local old = inspect().Get("G-a")
+  lu.assertIs(old.complete, true)
+  -- a later empty answer keeps the previous complete entry (P21)
+  WOW.advance(5)
+  WOW.inspectable["G-a"].slots = {}
+  WOW.fire("UNIT_INVENTORY_CHANGED", "party1")
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertIs(inspect().Get("G-a"), old)
+  WOW.advance(10)
+  lu.assertEquals(#WOW.inspects, 4)
+end
+
+function TestInspect:test_naked_self_is_complete()
+  WOW.inspectable[SELF] = { slots = {} }
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertIs(inspect().Get(SELF).complete, true)
+end
+
+function TestInspect:test_refresh_always_rereads_self_spec()
+  WOW.inspectable[SELF] = { spec = 1490, slots = { [1] = HELM } }
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertEquals(inspect().Get(SELF).specID, 1490)
+  WOW.inspectable[SELF].spec = 1491 -- a spec swap fires no equipment event
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  lu.assertEquals(inspect().Get(SELF).specID, 1491)
+  lu.assertEquals(#WOW.inspects, 0)
+end
+
+function TestInspect:test_leaver_entry_dropped_and_rejoiner_inspected_afresh()
+  WOW.inspectable[SELF] = { slots = { [1] = HELM } }
+  WOW.items[AXE] = item("Spinal Reaper", "INVTYPE_2HWEAPON", false)
+  WOW.inspectable["G-b"].slots = { [16] = AXE } -- G-b's read stays in flight
+  startGroup()
+  WOW.fire("INSPECT_READY", "G-a")
+  WOW.advance(2)
+  WOW.fire("INSPECT_READY", "G-b")
+  lu.assertIs(inspect().Get("G-a").complete, true)
+  lu.assertNotNil(inspect().Get("G-b"))
+  WOW.group = nil -- both leave (we leave the group)
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  lu.assertNil(inspect().Get("G-a"))
+  lu.assertNil(inspect().Get("G-b"))
+  lu.assertIs(inspect().Get(SELF).complete, true) -- own entry never dropped
+  WOW.cacheItem(AXE) -- the leaver's late item read changes nothing
+  lu.assertNil(inspect().Get("G-b"))
+  WOW.advance(30)
+  startGroup({ { "party1", "G-a" } }) -- G-a rejoins well within inspectStaleSec
+  lu.assertEquals(guids(), { "G-a", "G-b", "G-a" })
 end
 
 function TestInspect:test_stale_entries_requeued_when_combat_ends()
