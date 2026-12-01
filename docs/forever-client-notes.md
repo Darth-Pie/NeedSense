@@ -188,7 +188,17 @@ You need: the addon linked into the AddOns folder (see the README). Nothing in t
 - **Finding:**
 - **Evidence:**
 
-**17.** **Action:** type `/run print(UnitIsConnected and "ok" or "missing", UnitGroupRolesAssigned and "ok" or "missing", GetInventoryItemID and "ok" or "missing", (C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix) and "ok" or "missing", GetSpecializationInfoByID and "ok" or "missing")`, then `/run local s=GetSpecialization and GetSpecialization() local id=s and GetSpecializationInfo and GetSpecializationInfo(s) print(UnitGroupRolesAssigned and UnitGroupRolesAssigned("player") or "missing", id or "no spec") if id and GetSpecializationInfoByID then print(GetSpecializationInfoByID(id)) end`. **Expected:** record the five results of the first line. The addon runs without the first three, with reduced behaviour. It needs the fourth for the "only one copy posts" election. With the fifth, NeedSense asks the client what an unrecorded spec ID means instead of guessing. The second line prints your assigned role and your spec ID, then what `GetSpecializationInfoByID` says about that ID (ID, name, description, icon, role, class); record all of it. A missing function prints "missing" or "no spec" instead of an error.
+**17.** **Action:** type these two commands, one after the other. Paste each as a single line: the chat box holds 255 characters, and both fit.
+
+```
+/run local f=function(x) return x and "ok" or "missing" end print(f(UnitIsConnected),f(UnitGroupRolesAssigned),f(GetInventoryItemID),f(C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix),f(GetSpecializationInfoByID))
+```
+
+```
+/run local r,s,g,h=UnitGroupRolesAssigned,GetSpecialization,GetSpecializationInfoByID,GetSpecializationInfo local i=s and s() print(r and r("player"),i and g and h and g((h(i))))
+```
+
+**Expected:** the first line prints five results, in this order: `UnitIsConnected`, `UnitGroupRolesAssigned`, `GetInventoryItemID`, `RegisterAddonMessagePrefix`, `GetSpecializationInfoByID` ("ok" or "missing" each); record them. The addon runs without the first three, with reduced behaviour. It needs the fourth for the "only one copy posts" election. With the fifth, NeedSense asks the client what an unrecorded spec ID means instead of guessing. The second line prints your assigned role, then what the client says about your own spec ID: id, name, description, icon, role, class; record all of it. A missing function prints "missing" or nil instead of an error.
 - **Finding:**
 - **Evidence:**
 
@@ -239,7 +249,7 @@ The announcer is the group leader if the leader runs NeedSense, otherwise the Ne
 - **Finding:**
 - **Evidence:**
 
-**9.** **Action:** with two NeedSense users grouped, the announcer goes out of loot range, or turns the addon off, before a BoP drop. **Expected:** the other user posts the verdict about 2 seconds after the roll opens, once. A backup never posts after the roll has timed out: if the roll closes first, nothing is posted. Repeat with the announcer going offline: the remaining user becomes the announcer and posts at once, with no 2-second wait.
+**9.** **Action:** with two NeedSense users grouped, the announcer goes out of loot range, or turns the addon off, before a BoP drop. **Expected:** the other user posts the verdict about 2 seconds after the roll opens, once. A backup is never posted after the roll's time limit has run out; it can still arrive just after everyone has already rolled. Repeat with the announcer going offline: the remaining user becomes the announcer and posts at once, with no 2-second wait.
 - **Finding:**
 - **Evidence:**
 
