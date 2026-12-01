@@ -1,5 +1,6 @@
 -- The fake WoW API itself (tests/wow/fake.lua): later tasks rely on these behaviours.
 local lu = require("luaunit")
+GAME_TEST_FILE_ARGS = select("#", ...) -- run.lua passes game test files nothing
 
 TestFake = {}
 
@@ -52,6 +53,40 @@ function TestFake:test_frame_basics()
   lu.assertNil(NeedSenseTestFrame)
 end
 
+function TestFake:test_addon_fields_on_widgets_do_not_break_the_fake()
+  local f = CreateFrame("Frame", "NeedSenseRowFrame")
+  local hits = 0
+  f:SetScript("OnEvent", function() hits = hits + 1 end)
+  f:RegisterEvent("E")
+  f.name = f:CreateFontString()
+  f.events = "mine"
+  f.scripts = false
+  f.shown = false
+  f.kind, f.parent = 1, 2
+  lu.assertEquals(f:GetName(), "NeedSenseRowFrame")
+  lu.assertTrue(f:IsShown())
+  WOW.fire("E")
+  lu.assertEquals(hits, 1)
+  f:Hide()
+  lu.assertFalse(f:IsShown())
+  local fs = f:CreateFontString()
+  fs.text, fs.shown = "x", false
+  fs:SetText("real")
+  lu.assertEquals(fs:GetText(), "real")
+  lu.assertTrue(fs:IsShown())
+  local tex = f:CreateTexture()
+  tex.shown = false
+  lu.assertTrue(tex:IsShown())
+  lu.assertEquals(WOW.state(fs).text, "real")
+end
+
+function TestFake:test_unknown_event_registration_raises()
+  WOW.unknownEvents.NOPE = true
+  local f = CreateFrame("Frame")
+  lu.assertErrorMsgContains("NOPE", f.RegisterEvent, f, "NOPE")
+  lu.assertFalse(f:IsEventRegistered("NOPE"))
+end
+
 function TestFake:test_timers_run_when_due_in_order()
   local ran = {}
   C_Timer.After(2, function() ran[#ran + 1] = "b@" .. GetTime() end)
@@ -91,8 +126,9 @@ function TestFake:test_slash_dispatch()
   SlashCmdList.NEEDSENSETEST = function(msg) got[#got + 1] = msg end
   lu.assertTrue(WOW.slash("/NSTest set Frost Mage"))
   lu.assertTrue(WOW.slash("/needsensetest"))
+  lu.assertTrue(WOW.slash("  /nstest  two  spaces "))
   lu.assertFalse(WOW.slash("/nope x"))
-  lu.assertEquals(got, { "set Frost Mage", "" })
+  lu.assertEquals(got, { "set Frost Mage", "", " two  spaces " })
   WOW.reset()
   lu.assertNil(SLASH_NEEDSENSETEST1)
   lu.assertNil(SlashCmdList.NEEDSENSETEST)
@@ -126,6 +162,19 @@ function TestFake:test_reset_clears_state()
   WOW.fire("E")
   WOW.advance(5)
   lu.assertFalse(hit)
+end
+
+function TestFake:test_boot_needs_toc_files()
+  local saved = WOW.tocFiles
+  WOW.tocFiles = {}
+  local ok, err = pcall(WOW.boot)
+  WOW.tocFiles = saved
+  lu.assertFalse(ok)
+  lu.assertStrContains(tostring(err), "WOW.tocFiles not set")
+end
+
+function TestFake:test_game_test_files_get_no_namespace()
+  lu.assertEquals(GAME_TEST_FILE_ARGS, 0)
 end
 
 function TestFake:test_boot_loads_toc_into_fresh_namespace()

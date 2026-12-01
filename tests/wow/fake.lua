@@ -4,6 +4,8 @@
 -- Typical test:
 --   function TestX:setUp() self.ns = WOW.boot() end   -- fresh state + fresh ns
 --   ... WOW.fire("ADDON_LOADED", "NeedSense"); WOW.advance(1); assert on WOW.sent
+-- Game test files receive no namespace as `...`: always use the ns WOW.boot()
+-- returns (each boot builds a new one; an older one is stale).
 --
 -- WOW (the test's handle on the fake)
 --   WOW.reset()            Clears everything below, re-creates every fake global
@@ -12,6 +14,7 @@
 --   WOW.boot() -> ns       WOW.reset(), then loads every WOW.tocFiles entry into a
 --                          fresh namespace with ("NeedSense", ns), sets the global
 --                          NS = ns and returns ns. Does NOT fire ADDON_LOADED.
+--                          Asserts WOW.tocFiles is non-empty.
 --   WOW.tocFiles           TOC entries ("Core/Value.lua", ...), set by tests/run.lua.
 --   WOW.fire(event, ...)   Calls OnEvent(frame, event, ...) on every frame that has
 --                          `event` registered, in frame-creation order. Errors raised
@@ -21,10 +24,18 @@
 --                          with GetTime() equal to its due time. Timers queued by a
 --                          callback run too if due. WOW.advance(0) runs After(0, fn).
 --   WOW.now                The fake clock (seconds), what GetTime() returns.
---   WOW.slash(text) -> bool  Dispatches "/cmd rest" as the client does: finds the
---                          SLASH_<NAME><n> global equal to "/cmd" (case-insensitive)
---                          and calls SlashCmdList[NAME](rest). false if none matches.
+--   WOW.slash(text) -> bool  Dispatches "/cmd rest" as the client does: skips
+--                          leading whitespace, finds the SLASH_<NAME><n> global equal
+--                          to "/cmd" (case-insensitive) and calls
+--                          SlashCmdList[NAME](rest), rest being everything after the
+--                          one space that follows the command, untrimmed. false if
+--                          none matches.
 --   WOW.frames             Every frame created since the last reset, in order.
+--   WOW.state(widget)      The fake's private state for a frame, font string or
+--                          texture (kind, name, parent, shown, point, width, height,
+--                          text, events, scripts). Read it; don't write it.
+--   WOW.unknownEvents      [event] = true makes RegisterEvent(event) raise, as the
+--                          client does for an event it doesn't know. Reset to {}.
 --   WOW.sent               { {msg=, chatType=, target=}, ... } from SendChatMessage
 --                          and C_ChatInfo.SendChatMessage.
 --   WOW.addonSent          { {prefix=, msg=, chatType=, target=}, ... } from
@@ -47,6 +58,8 @@
 --     SetPoint. Textures have Show / Hide / IsShown, SetPoint, SetSize. On a frame,
 --     font string or texture any other method whose name starts with a capital
 --     letter is a no-op returning nothing; lowercase unknown keys are nil.
+--     Widgets are empty tables (state lives in a weak-keyed side table), so addon
+--     code may set any field on them (row.name = fs) without breaking the fake.
 --   C_Timer.After(sec, fn), GetTime()
 --   C_ChatInfo.SendChatMessage(msg, chatType, language, target),
 --   SendChatMessage(msg, chatType, language, target),
@@ -59,68 +72,88 @@
 
 WOW = {}
 WOW.realPrint = print
-WOW.tocFiles = WOW.tocFiles or {}
 
 local namedFrames = {}
 local timers = {}
 local timerSeq = 0
 
--- Any capitalised method nobody defined is a no-op; lowercase keys stay nil.
-local NOOP_META = {
-  __index = function(_, k)
-    if type(k) == "string" and k:match("^%u") then return function() end end
-  end,
-}
+-- Every frame, font string and texture is an empty table, as in the client:
+-- the fake's own state lives in this weak-keyed side table, so addon code can
+-- hang anything on a widget (row.name = ..., f.events = ...) without breaking it.
+local state = setmetatable({}, { __mode = "k" })
 
-local function addVisibility(obj)
-  obj.shown = true
-  function obj:Show() self.shown = true end
-  function obj:Hide() self.shown = false end
-  function obj:IsShown() return self.shown end
-  function obj:SetPoint(...) self._point = { ... } end
+-- Methods come from a per-kind table; any other capitalised method is a no-op
+-- returning nothing; lowercase keys the addon did not set stay nil.
+local function widgetMeta(methods)
+  return {
+    __index = function(_, k)
+      local m = methods[k]
+      if m then return m end
+      if type(k) == "string" and k:match("^%u") then return function() end end
+    end,
+  }
 end
 
-local function makeFontString(parent, name, layer)
-  local fs = { kind = "FontString", name = name, layer = layer, parent = parent }
-  addVisibility(fs)
-  function fs:SetText(text) self._text = text end
-  function fs:GetText() return self._text end
-  return setmetatable(fs, NOOP_META)
+local regionMethods = {}
+function regionMethods:Show() state[self].shown = true end
+function regionMethods:Hide() state[self].shown = false end
+function regionMethods:IsShown() return state[self].shown end
+function regionMethods:SetPoint(...) state[self].point = { ... } end
+function regionMethods:SetSize(w, h) state[self].width, state[self].height = w, h end
+function regionMethods:GetName() return state[self].name end
+function regionMethods:GetParent() return state[self].parent end
+
+local fontStringMethods = setmetatable({}, { __index = regionMethods })
+function fontStringMethods:SetText(text) state[self].text = text end
+function fontStringMethods:GetText() return state[self].text end
+
+local textureMethods = setmetatable({}, { __index = regionMethods })
+
+local function makeRegion(kind, meta, parent, name, layer)
+  local obj = setmetatable({}, meta)
+  state[obj] = { kind = kind, name = name, layer = layer, parent = parent, shown = true }
+  return obj
 end
 
-local function makeTexture(parent, name, layer)
-  local tex = { kind = "Texture", name = name, layer = layer, parent = parent }
-  addVisibility(tex)
-  function tex:SetSize(w, h) self._width, self._height = w, h end
-  return setmetatable(tex, NOOP_META)
+local FONTSTRING_META = widgetMeta(fontStringMethods)
+local TEXTURE_META = widgetMeta(textureMethods)
+
+local frameMethods = setmetatable({}, { __index = regionMethods })
+function frameMethods:RegisterEvent(event)
+  if WOW.unknownEvents[event] then
+    error('Attempt to register unknown event "' .. tostring(event) .. '"', 2)
+  end
+  state[self].events[event] = true
 end
+function frameMethods:UnregisterEvent(event) state[self].events[event] = nil end
+function frameMethods:IsEventRegistered(event) return state[self].events[event] == true end
+function frameMethods:UnregisterAllEvents() state[self].events = {} end
+function frameMethods:SetScript(kind, fn) state[self].scripts[kind] = fn end
+function frameMethods:GetScript(kind) return state[self].scripts[kind] end
+function frameMethods:Show()
+  local st = state[self]
+  local was = st.shown
+  st.shown = true
+  if not was and st.scripts.OnShow then st.scripts.OnShow(self) end
+end
+function frameMethods:Hide()
+  local st = state[self]
+  local was = st.shown
+  st.shown = false
+  if was and st.scripts.OnHide then st.scripts.OnHide(self) end
+end
+function frameMethods:CreateFontString(name, layer)
+  return makeRegion("FontString", FONTSTRING_META, self, name, layer)
+end
+function frameMethods:CreateTexture(name, layer)
+  return makeRegion("Texture", TEXTURE_META, self, name, layer)
+end
+
+local FRAME_META = widgetMeta(frameMethods)
 
 local function makeFrame(kind, name, parent)
-  local f = { kind = kind, name = name, parent = parent, events = {}, scripts = {}, shown = true }
-  function f:RegisterEvent(event) self.events[event] = true end
-  function f:UnregisterEvent(event) self.events[event] = nil end
-  function f:IsEventRegistered(event) return self.events[event] == true end
-  function f:UnregisterAllEvents() self.events = {} end
-  function f:SetScript(kind_, fn) self.scripts[kind_] = fn end
-  function f:GetScript(kind_) return self.scripts[kind_] end
-  function f:Show()
-    local was = self.shown
-    self.shown = true
-    if not was and self.scripts.OnShow then self.scripts.OnShow(self) end
-  end
-  function f:Hide()
-    local was = self.shown
-    self.shown = false
-    if was and self.scripts.OnHide then self.scripts.OnHide(self) end
-  end
-  function f:IsShown() return self.shown end
-  function f:SetPoint(...) self._point = { ... } end
-  function f:SetSize(w, h) self._width, self._height = w, h end
-  function f:GetName() return self.name end
-  function f:GetParent() return self.parent end
-  function f:CreateFontString(fsName, layer) return makeFontString(self, fsName, layer) end
-  function f:CreateTexture(texName, layer) return makeTexture(self, texName, layer) end
-  setmetatable(f, NOOP_META)
+  local f = setmetatable({}, FRAME_META)
+  state[f] = { kind = kind, name = name, parent = parent, events = {}, scripts = {}, shown = true }
   WOW.frames[#WOW.frames + 1] = f
   if name then
     _G[name] = f
@@ -128,6 +161,10 @@ local function makeFrame(kind, name, parent)
   end
   return f
 end
+
+-- Read-only view of the fake's state for a widget (kind, name, parent, shown,
+-- point, width, height, text, events, scripts), for tests to inspect.
+function WOW.state(obj) return state[obj] end
 
 local function defineGlobals()
   CreateFrame = makeFrame
@@ -186,11 +223,13 @@ function WOW.reset()
   WOW.printed = {}
   WOW.errors = {}
   WOW.metadata = { NeedSense = { Version = "test" } }
+  WOW.unknownEvents = {}
   NeedSenseDB = nil
   defineGlobals()
 end
 
 function WOW.boot()
+  assert(WOW.tocFiles and #WOW.tocFiles > 0, "WOW.tocFiles not set (run via tests/run.lua game)")
   WOW.reset()
   local ns = {}
   for _, path in ipairs(WOW.tocFiles) do
@@ -204,8 +243,9 @@ function WOW.fire(event, ...)
   local snapshot = {}
   for i, f in ipairs(WOW.frames) do snapshot[i] = f end
   for _, f in ipairs(snapshot) do
-    local onEvent = f.scripts.OnEvent
-    if f.events[event] and onEvent then onEvent(f, event, ...) end
+    local st = state[f]
+    local onEvent = st.scripts.OnEvent
+    if st.events[event] and onEvent then onEvent(f, event, ...) end
   end
 end
 
@@ -233,7 +273,9 @@ function WOW.advance(sec)
 end
 
 function WOW.slash(text)
-  local cmd, rest = text:match("^(%S+)%s*(.-)%s*$")
+  -- Like the client: leading whitespace skipped, one space after the command
+  -- dropped, the rest passed as typed (trailing whitespace kept).
+  local cmd, rest = text:match("^%s*(%S+)%s?(.*)$")
   if not cmd then return false end
   cmd = cmd:lower()
   for name, fn in pairs(SlashCmdList) do

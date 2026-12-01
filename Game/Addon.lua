@@ -25,9 +25,11 @@ end)
 function Addon.On(event, fn)
   local list = handlers[event]
   if not list then
+    -- register first: if the client rejects the event, nothing is recorded
+    -- and a later On for it can retry
+    frame:RegisterEvent(event)
     list = {}
     handlers[event] = list
-    frame:RegisterEvent(event)
   end
   list[#list + 1] = fn
 end
@@ -66,7 +68,7 @@ end
 
 Addon.On("ADDON_LOADED", function(name)
   if name ~= addonName then return end
-  NeedSenseDB = NeedSenseDB or {}
-  NeedSenseDB.settings = NeedSenseDB.settings or {}
+  if type(NeedSenseDB) ~= "table" then NeedSenseDB = {} end
+  if type(NeedSenseDB.settings) ~= "table" then NeedSenseDB.settings = {} end
   overlaySettings(NeedSenseDB.settings)
 end)

@@ -102,7 +102,12 @@ if #testFiles == 0 then
 end
 
 for _, name in ipairs(testFiles) do
-  assert(loadfile(TEST_DIR .. "/" .. name))("NeedSense", NS)
+  if GAME_MODE then
+    -- no namespace: game tests use the fresh one WOW.boot() returns
+    assert(loadfile(TEST_DIR .. "/" .. name))()
+  else
+    assert(loadfile(TEST_DIR .. "/" .. name))("NeedSense", NS)
+  end
 end
 
 -- LuaUnit would treat the mode as a test name

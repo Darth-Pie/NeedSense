@@ -39,6 +39,28 @@ function TestAddon:test_settings_overlay_table_never_recurses()
   lu.assertEquals(d.nested, { inner = { a = 1 }, n = 3 })
 end
 
+function TestAddon:test_non_table_saved_data_replaced()
+  NeedSenseDB = "corrupt"
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  lu.assertEquals(NeedSenseDB, { settings = {} })
+  NeedSenseDB = { settings = 5, other = 1 }
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  lu.assertEquals(NeedSenseDB, { settings = {}, other = 1 })
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestAddon:test_failed_registration_records_nothing_and_can_retry()
+  local ran = {}
+  WOW.unknownEvents.UNIT_INVENTORY_CHANGED = true
+  local ok, err = pcall(self.ns.Addon.On, "UNIT_INVENTORY_CHANGED", function() ran[#ran + 1] = "first" end)
+  lu.assertFalse(ok)
+  lu.assertStrContains(tostring(err), "UNIT_INVENTORY_CHANGED")
+  WOW.unknownEvents.UNIT_INVENTORY_CHANGED = nil
+  self.ns.Addon.On("UNIT_INVENTORY_CHANGED", function() ran[#ran + 1] = "second" end)
+  WOW.fire("UNIT_INVENTORY_CHANGED", "player")
+  lu.assertEquals(ran, { "second" })
+end
+
 function TestAddon:test_first_load_creates_saved_tables()
   lu.assertNil(NeedSenseDB)
   WOW.fire("ADDON_LOADED", "NeedSense")
@@ -97,7 +119,8 @@ end
 
 function TestAddon:test_version_from_c_addons()
   WOW.metadata.NeedSense = { Version = "1.2.3" }
-  lu.assertEquals(self.ns.Addon.Version(), "1.2.3")
+  GetAddOnMetadata = function() return "legacy" end
+  lu.assertEquals(self.ns.Addon.Version(), "1.2.3") -- C_AddOns preferred
 end
 
 function TestAddon:test_version_falls_back_to_global()
