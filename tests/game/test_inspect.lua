@@ -549,6 +549,38 @@ function TestInspect:test_naked_self_is_complete()
   lu.assertIs(inspect().Get(SELF).complete, true)
 end
 
+-- The player wears HELM; then equips SWORD whose link isn't loaded yet (P19),
+-- announced by `fire()`. After inspectRetrySec the sword must be read.
+local function selfEquipsUnreadSword(fire)
+  WOW.inspectable[SELF] = { slots = { [1] = HELM } }
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  local old = inspect().Get(SELF)
+  lu.assertIs(old.complete, true)
+  WOW.advance(5)
+  WOW.inspectable[SELF].ids = { [16] = 19019 }
+  fire()
+  lu.assertIs(inspect().Get(SELF), old) -- read failed: the old entry is kept
+  WOW.inspectable[SELF].slots[16] = SWORD -- the link loads
+  WOW.advance(11)
+  local e = inspect().Get(SELF)
+  lu.assertIs(e.complete, true)
+  lu.assertEquals(e.items.MAINHAND.name, "Thunderfury")
+  lu.assertEquals(e.items.HEAD.name, "Lionheart Helm")
+end
+
+function TestInspect:test_self_failed_reread_after_gear_change_is_retried()
+  selfEquipsUnreadSword(function() WOW.fire("PLAYER_EQUIPMENT_CHANGED", 16, false) end)
+end
+
+function TestInspect:test_self_failed_reread_after_inventory_change_is_retried()
+  self.ns = WOW.boot(function()
+    WOW.unknownEvents.PLAYER_EQUIPMENT_CHANGED = true
+    WOW.items[HELM] = item("Lionheart Helm", "INVTYPE_HEAD")
+    WOW.items[SWORD] = item("Thunderfury", "INVTYPE_WEAPON")
+  end)
+  selfEquipsUnreadSword(function() WOW.fire("UNIT_INVENTORY_CHANGED", "player") end)
+end
+
 function TestInspect:test_refresh_always_rereads_self_spec()
   WOW.inspectable[SELF] = { spec = 1490, slots = { [1] = HELM } }
   WOW.fire("PLAYER_ENTERING_WORLD")

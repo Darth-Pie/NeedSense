@@ -88,11 +88,13 @@ end
 -- The entry is cached at once only when there is no previous complete entry;
 -- otherwise it replaces that one once complete (P21). onIncomplete() runs once
 -- if a slot is unread, an item read fails, or (emptyFails, P23) no slot holds
--- anything at all. A newer read for the guid supersedes.
+-- anything at all; a GUID that was stale then stays stale. A newer read for the
+-- guid supersedes.
 local function readItems(guid, snap, emptyFails, onIncomplete)
   local entry = { at = snap.at, specID = snap.specID, items = {}, complete = false }
   local previous = cache[guid]
   if not (previous and previous.complete) then cache[guid] = entry end
+  local wasStale = stale[guid]
   stale[guid] = nil
   reads[guid] = entry
 
@@ -104,7 +106,11 @@ local function readItems(guid, snap, emptyFails, onIncomplete)
     if left > 0 or reads[guid] ~= entry then return end
     reads[guid] = nil
     if failed then
-      onIncomplete() -- any previous complete entry stays (P21)
+      -- any previous complete entry stays (P21); if its gear was outdated it
+      -- still is, so it stays stale until a read completes (the self retry
+      -- relies on this)
+      if wasStale then stale[guid] = true end
+      onIncomplete()
     else
       entry.complete = true
       cache[guid] = entry
