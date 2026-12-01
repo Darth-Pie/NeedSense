@@ -400,7 +400,7 @@ R53 is the ruling recorded in design §11. Plan 2 must land it before rolls are 
   | `INVTYPE_SHIELD` | SHIELD |
   | `INVTYPE_HOLDABLE` | HOLDABLE |
   | `INVTYPE_RANGED`, `INVTYPE_RANGEDRIGHT`, `INVTYPE_THROWN` | RANGED |
-  | anything else (shirt, tabard, bag) | the slot string as-is, e.g. `"INVTYPE_TABARD"`. Core treats it as incomparable (R9 in Plan 1, `UNKNOWN_SLOT`). |
+  | anything else (shirt, tabard, bag) | the slot string as-is, e.g. `"INVTYPE_TABARD"`. Core's `Gain.Compute` treats it as incomparable (`UNKNOWN_SLOT`, Plan 1 Task 9). |
 
 - **`armorType` (`classID` 4):** subclass 1 CLOTH, 2 LEATHER, 3 MAIL, 4 PLATE. Anything else is nil, including cloaks, which are always nil.
 - **`weaponType` (`classID` 2):**
@@ -900,7 +900,7 @@ This task needs the owner's in-game time.
   - `statdata/specs.toml`: `spec_ids` values
   - `Data/Specs.lua`: regenerated
   - `docs/forever-client-notes.md`: add a "Plan 2 in-game checks" section
-  - design §11: add R54 and R55, with R53 marked implemented
+  - design §11: add R54 and R55 (R53 is marked implemented in Task 1)
   - `README.md`: install via junction and the first-run steps
 
 **Steps:**
