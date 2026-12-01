@@ -29,3 +29,5 @@ Game\Announce.lua
 Game\Rolls.lua
 Game\Commands.lua
 UI\Skin.lua
+UI\GroupPage.lua
+UI\Hub.lua

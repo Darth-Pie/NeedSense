@@ -1,0 +1,154 @@
+local lu = require("luaunit")
+
+TestHub = {}
+
+local SELF, GROM = "G-self", "G-grom"
+
+local function member(unit, guid, first, class)
+  return { unit = unit, guid = guid, first = first, classToken = class, level = 60, leader = unit == "player" }
+end
+
+function TestHub:setUp()
+  self.ns = WOW.boot(function()
+    WOW.metadata.NeedSense.Version = "1.2.3"
+    WOW.group = { raid = false, members = {
+      member("player", SELF, "Zed", "WARRIOR"),
+      member("party1", GROM, "Grom", "SHAMAN"),
+    } }
+  end)
+  -- count Group page renders
+  local page = self.ns.GroupPage
+  local model = page.Model
+  self.renders = 0
+  page.Model = function()
+    self.renders = self.renders + 1
+    return model()
+  end
+end
+
+local function hub() return _G.NeedSenseHub end
+
+function TestHub:test_window_geometry_and_page_list()
+  local ns = self.ns
+  lu.assertNil(hub()) -- built on first use
+  ns.Hub.Show()
+  local f = hub()
+  lu.assertTrue(f:IsShown())
+  lu.assertEquals(f:GetWidth(), 720)
+  lu.assertEquals(f:GetHeight(), 440)
+  lu.assertEquals(f.titleText:GetText(), "NeedSense")
+  lu.assertEquals(f.versionText:GetText(), "1.2.3")
+  lu.assertEquals(#f.nav, 2)
+  lu.assertEquals(f.nav[1]:GetText(), "Group")
+  lu.assertEquals(f.nav[2]:GetText(), "About")
+  lu.assertEquals(f.nav[1]:GetWidth(), 150)
+  lu.assertTrue(f.nav[1].navItem)
+  -- Escape closes it
+  local listed = false
+  for _, name in ipairs(UISpecialFrames) do
+    if name == "NeedSenseHub" then listed = true end
+  end
+  lu.assertTrue(listed)
+end
+
+function TestHub:test_page_list_switches_pages()
+  local ns = self.ns
+  ns.Hub.Show()
+  local f = hub()
+  lu.assertTrue(f.nav[1].skinState.selected) -- Group is the first page
+  lu.assertTrue(f.pages.group:IsShown())
+  lu.assertFalse(f.pages.about:IsShown())
+  f.nav[2]:Click()
+  lu.assertTrue(f.nav[2].skinState.selected)
+  lu.assertFalse(f.nav[1].skinState.selected)
+  lu.assertTrue(f.pages.about:IsShown())
+  lu.assertFalse(f.pages.group:IsShown())
+  -- the page is remembered across a close
+  ns.Hub.Toggle()
+  ns.Hub.Toggle()
+  lu.assertTrue(f.pages.about:IsShown())
+  ns.Hub.Show("group")
+  lu.assertTrue(f.pages.group:IsShown())
+  ns.Hub.Show("Nope") -- an unknown page keeps the current one
+  lu.assertTrue(f.pages.group:IsShown())
+end
+
+function TestHub:test_about_page()
+  local ns = self.ns
+  ns.Hub.Show("About")
+  local about = hub().pages.about
+  lu.assertStrContains(about.version:GetText(), "1.2.3")
+  local body = about.body:GetText()
+  lu.assertStrContains(body, "Bind-on-Pickup")
+  lu.assertStrContains(body, "never")
+  local links = about.links:GetText()
+  lu.assertStrContains(links, "https://github.com/Darth-Pie/needsense")
+  lu.assertStrContains(links, "README.md")
+  lu.assertStrContains(links, "docs/adding-sources.md")
+end
+
+function TestHub:test_toggle_and_refresh_only_when_shown()
+  local ns = self.ns
+  ns.Hub.Refresh() -- never shown: nothing to draw, nothing built
+  lu.assertEquals(self.renders, 0)
+  lu.assertNil(hub())
+  ns.Hub.Toggle()
+  lu.assertTrue(hub():IsShown())
+  lu.assertEquals(self.renders, 1) -- opening refreshes once
+  -- Roster.OnChange (the self re-read it starts updates the inspect cache too)
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  lu.assertTrue(self.renders > 1)
+  local n = self.renders
+  WOW.fire("INSPECT_READY", GROM) -- Inspect.OnUpdate only: Grom's first entry is added
+  lu.assertTrue(self.renders > n)
+  ns.Hub.Toggle()
+  lu.assertFalse(hub():IsShown())
+  n = self.renders
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  WOW.fire("INSPECT_READY", GROM)
+  ns.Hub.Refresh()
+  lu.assertEquals(self.renders, n)
+  -- the About page doesn't draw the Group page
+  ns.Hub.Show("About")
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  lu.assertEquals(self.renders, n)
+  ns.Hub.Show("Group")
+  lu.assertEquals(self.renders, n + 1)
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestHub:test_slash_ns_opens_hub()
+  WOW.slash("/ns")
+  lu.assertTrue(hub():IsShown())
+  lu.assertEquals(#WOW.printed, 0)
+  WOW.slash("/ns")
+  lu.assertFalse(hub():IsShown())
+end
+
+function TestHub:test_closing_the_hub_closes_an_open_menu()
+  local ns = self.ns
+  ns.Hub.Show("Group")
+  local button
+  for _, f in ipairs(WOW.frames) do
+    if f.lootButton and f.guid == GROM then button = f end
+  end
+  button:Click()
+  local menu
+  for _, f in ipairs(WOW.frames) do
+    local name = f:GetName()
+    if name and name:match("^NeedSenseSkinMenu") then menu = f end
+  end
+  lu.assertTrue(menu:IsShown())
+  ns.Hub.Toggle()
+  lu.assertFalse(menu:IsShown())
+end
+
+function TestHub:test_bang_ns_refreshes_the_open_page()
+  local ns = self.ns
+  ns.Announce.Post = function() return true end
+  ns.Hub.Show("Group")
+  local n = self.renders
+  WOW.fire("CHAT_MSG_PARTY", "!ns enh", "Grom-Realm", "", "", "", "", 0, 0, "", 0, 1, GROM)
+  lu.assertEquals(ns.Roster.Declaration(GROM), "SHAMAN_ENHANCEMENT")
+  lu.assertEquals(self.renders, n + 1)
+end

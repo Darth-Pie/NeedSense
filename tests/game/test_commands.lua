@@ -39,8 +39,9 @@ function TestCommands:test_help()
   WOW.slash("/ns bogus")
   lu.assertTrue(#WOW.printed > n)
   n = #WOW.printed
-  WOW.slash("/needsense")
-  lu.assertTrue(#WOW.printed > n)
+  WOW.slash("/needsense") -- the alias with no arguments opens the hub (Task 13)
+  lu.assertEquals(#WOW.printed, n)
+  lu.assertTrue(_G.NeedSenseHub:IsShown())
 end
 
 function TestCommands:test_no_args_toggles_hub()
@@ -204,4 +205,50 @@ end
 function TestCommands:test_unknown_chat_event_does_not_break_load()
   WOW.boot(function() WOW.unknownEvents.CHAT_MSG_RAID_LEADER = true end)
   lu.assertNotNil(SlashCmdList["NEEDSENSE"])
+end
+
+-- P39: one declare path for /ns set, !ns and the Group page's dropdown.
+
+function TestCommands:test_set_loot_spec_user_prints_when_not_posted()
+  local C = self.ns.Commands
+  self.postResult = false
+  lu.assertTrue(C.SetLootSpec(GROM, "SHAMAN_ENHANCEMENT", "user"))
+  lu.assertEquals({ self.ns.Roster.Declaration(GROM) }, { "SHAMAN_ENHANCEMENT", "user" })
+  local line = self.ns.Format.LootSpecSet("Grom Hellscream", "SHAMAN_ENHANCEMENT", self.ns.Data)
+  lu.assertEquals(self.posted, { { lines = { line }, key = nil } })
+  lu.assertEquals(WOW.printed, { line })
+  -- the same spec again: silent
+  lu.assertFalse(C.SetLootSpec(GROM, "SHAMAN_ENHANCEMENT", "user"))
+  lu.assertEquals(#self.posted, 1)
+  lu.assertEquals(#WOW.printed, 1)
+end
+
+function TestCommands:test_set_loot_spec_declared_never_prints()
+  self.postResult = false
+  lu.assertTrue(self.ns.Commands.SetLootSpec(THRALL, "SHAMAN_ENHANCEMENT", "declared"))
+  lu.assertEquals(#self.posted, 1)
+  lu.assertEquals(#WOW.printed, 0)
+end
+
+function TestCommands:test_set_loot_spec_posted_does_not_print()
+  lu.assertTrue(self.ns.Commands.SetLootSpec(GROM, "SHAMAN_ENHANCEMENT", "user"))
+  lu.assertEquals(#self.posted, 1)
+  lu.assertEquals(#WOW.printed, 0)
+end
+
+function TestCommands:test_set_loot_spec_ignores_non_members()
+  lu.assertFalse(self.ns.Commands.SetLootSpec("G-nobody", "SHAMAN_ENHANCEMENT", "user"))
+  lu.assertNil(self.ns.Roster.Declaration("G-nobody"))
+  lu.assertNil(self.posted)
+end
+
+function TestCommands:test_slash_set_and_bang_ns_use_set_loot_spec()
+  local calls = {}
+  self.ns.Commands.SetLootSpec = function(guid, specId, source)
+    calls[#calls + 1] = { guid, specId, source }
+  end
+  WOW.slash("/ns set grom enh")
+  chat("!ns enh", "CHAT_MSG_PARTY", THRALL)
+  lu.assertEquals(calls, { { GROM, "SHAMAN_ENHANCEMENT", "user" }, { THRALL, "SHAMAN_ENHANCEMENT", "declared" } })
+  lu.assertNil(self.ns.Roster.Declaration(GROM))
 end

@@ -34,7 +34,7 @@
 --   WOW.frames             Every frame created since the last reset, in order.
 --   WOW.state(widget)      The fake's private state for a frame, font string or
 --                          texture (kind, name, parent, shown, point, width, height,
---                          text, events, scripts). Read it; don't write it.
+--                          text, textColor, events, scripts). Read it; don't write it.
 --   WOW.unknownEvents      [event] = true makes RegisterEvent(event) raise, as the
 --                          client does for an event it doesn't know. Reset to {}.
 --   WOW.sent               { {msg=, chatType=, target=}, ... } from SendChatMessage
@@ -117,7 +117,9 @@
 --     "LeftButton", false) unless the frame is disabled; like the client's
 --     Button:Click). Regions (font strings, textures) also have SetWidth /
 --     SetHeight / GetWidth / GetHeight. Font strings have SetText / GetText, Show / Hide / IsShown,
---     SetPoint. Textures have Show / Hide / IsShown, SetPoint, SetSize. On a frame,
+--     SetPoint. Textures have Show / Hide / IsShown, SetPoint, SetSize.
+--     Task 13 (hub) addition: a font string's SetTextColor(r, g, b, a) is recorded as
+--     WOW.state(fs).textColor = { r, g, b, a }. On a frame,
 --     font string or texture any other method whose name starts with a capital
 --     letter is a no-op returning nothing; lowercase unknown keys are nil.
 --     Widgets are empty tables (state lives in a weak-keyed side table), so addon
@@ -184,6 +186,7 @@ function regionMethods:GetParent() return state[self].parent end
 local fontStringMethods = setmetatable({}, { __index = regionMethods })
 function fontStringMethods:SetText(text) state[self].text = text end
 function fontStringMethods:GetText() return state[self].text end
+function fontStringMethods:SetTextColor(r, g, b, a) state[self].textColor = { r, g, b, a } end
 
 local textureMethods = setmetatable({}, { __index = regionMethods })
 

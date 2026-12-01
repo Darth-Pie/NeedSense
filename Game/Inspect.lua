@@ -13,6 +13,10 @@ local _, ns = ...
 --   keeps returning the previous complete entry (P21); the new entry replaces it
 --   only once complete. With no previous complete entry, a first read is visible
 --   at once with complete = false and its `items` fill in as ItemReader answers.
+-- Pending(guid) -> bool: true while the GUID is queued, its NotifyInspect is in
+--   flight, or its item reads are running.
+-- OnUpdate(fn): fn() runs whenever a cache entry is added, replaced, completed or
+--   dropped (each under pcall; errors go to geterrorhandler()).
 -- Refresh(): reads the player's own gear directly if needed, queues every other
 --   roster member whose entry is missing, incomplete, stale (gear changed) or
 --   older than inspectStaleSec, then runs the queue. Called on roster change,
@@ -47,8 +51,16 @@ local lastNotify = nil -- GetTime() of the last NotifyInspect
 local nextWake = nil  -- due time of the earliest pending pump timer
 local selfRetry = false -- a timed re-read of the player's own gear is pending
 local equipmentEvent = false -- PLAYER_EQUIPMENT_CHANGED registered
+local listeners = {}  -- OnUpdate callbacks
 
 local function report(err) geterrorhandler()(err) end
+
+local function notify()
+  for _, fn in ipairs(listeners) do
+    local ok, err = pcall(fn)
+    if not ok then report(err) end
+  end
+end
 
 local function retrySec() return ns.Defaults.inspectRetrySec end
 
@@ -93,7 +105,8 @@ end
 local function readItems(guid, snap, emptyFails, onIncomplete)
   local entry = { at = snap.at, specID = snap.specID, items = {}, complete = false }
   local previous = cache[guid]
-  if not (previous and previous.complete) then cache[guid] = entry end
+  local shownAtOnce = not (previous and previous.complete)
+  if shownAtOnce then cache[guid] = entry end
   local wasStale = stale[guid]
   stale[guid] = nil
   reads[guid] = entry
@@ -114,6 +127,7 @@ local function readItems(guid, snap, emptyFails, onIncomplete)
     else
       entry.complete = true
       cache[guid] = entry
+      notify()
     end
   end
   for _, l in ipairs(links) do
@@ -123,6 +137,7 @@ local function readItems(guid, snap, emptyFails, onIncomplete)
       oneDone()
     end)
   end
+  if shownAtOnce then notify() end
   oneDone()
 end
 
@@ -269,16 +284,25 @@ end
 
 function Inspect.Get(guid) return cache[guid] end
 
+function Inspect.Pending(guid)
+  return queued[guid] ~= nil or (inflight ~= nil and inflight.guid == guid) or reads[guid] ~= nil
+end
+
+function Inspect.OnUpdate(fn) listeners[#listeners + 1] = fn end
+
 -- Drops what is known about GUIDs that left the roster (never the player's own),
 -- so a member who rejoins is inspected afresh.
 local function dropLeavers(members, me)
+  local dropped = false
   for _, t in ipairs({ cache, stale, reads }) do
     local gone = {}
     for guid in pairs(t) do
       if not members[guid] and guid ~= me then gone[#gone + 1] = guid end
     end
     for _, guid in ipairs(gone) do t[guid] = nil end
+    if t == cache and #gone > 0 then dropped = true end
   end
+  if dropped then notify() end
 end
 
 function Inspect.Refresh()

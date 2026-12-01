@@ -210,3 +210,17 @@ function TestRoster:test_unit_level_for_other_units_ignored()
   WOW.fire("UNIT_LEVEL", "player")
   lu.assertEquals(calls, 3)
 end
+
+function TestRoster:test_clear_removes_a_declaration()
+  local R = self.ns.Roster
+  R.Declare("G-a", "SHAMAN_ENHANCEMENT", "user")
+  R.Declare("G-b", "MAGE_FROST", "declared")
+  R.Clear("G-a")
+  lu.assertNil(R.Declaration("G-a"))
+  lu.assertEquals(R.Declaration("G-b"), "MAGE_FROST")
+  R.Clear("G-a") -- nothing declared: a no-op
+  R.Clear("G-nobody")
+  lu.assertNil(R.Declaration("G-a"))
+  lu.assertEquals(R.Declaration("G-b"), "MAGE_FROST")
+  lu.assertEquals(#WOW.errors, 0)
+end

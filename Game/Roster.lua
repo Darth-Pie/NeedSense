@@ -10,6 +10,7 @@ local _, ns = ...
 --   Exactly one current session, never nil (id 1 from load). It is replaced by a
 --   fresh one (id+1) on every IsInGroup() transition, before OnChange callbacks run.
 -- Declare(guid, specId, source), Declaration(guid) -> specId, source (nil if unknown).
+-- Clear(guid): forgets the GUID's declaration (a no-op when it has none).
 -- OnChange(fn): fn() runs after every rebuild, each under pcall.
 local Roster = {}
 ns.Roster = Roster
@@ -65,6 +66,10 @@ function Roster.Session() return session end
 
 function Roster.Declare(guid, specId, source)
   session.declarations[guid] = { specId = specId, source = source }
+end
+
+function Roster.Clear(guid)
+  session.declarations[guid] = nil
 end
 
 function Roster.Declaration(guid)

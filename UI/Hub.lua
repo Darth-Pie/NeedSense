@@ -1,0 +1,156 @@
+local _, ns = ...
+
+-- The hub window (design section 5.9): one flat window, "NeedSense" in the accent colour with the version beside it, a
+-- page list at the left (the current page is a filled bar with an accent edge) and the page area. It drags by the header
+-- and closes with Escape (skin.window). Laid out like ForeverSettings' hub: the page list is 150 wide with a one-pixel
+-- rule at its right, and the page area starts 16 px after the rule.
+--
+-- Show(pageName): builds the window on first use, switches to the named page ("Group"/"About", any case; an unknown or
+--   missing name keeps the current page, Group at first), shows the window and draws the page.
+-- Toggle(): hides the window when shown, else Show().
+-- Refresh(): redraws the current page, only while the window is shown. Roster.OnChange and Inspect.OnUpdate call it, and
+--   so does a loot-spec change (Commands.SetLootSpec, the Group page's "Auto").
+-- Hiding the window closes an open dropdown menu.
+-- For tests and later pages the window frame (global NeedSenseHub) carries .nav (the page list items, in order) and
+-- .pages[key] (each page's frame).
+local Hub = {}
+ns.Hub = Hub
+
+local L = {
+  title = "NeedSense",
+  group = "Group",
+  about = "About",
+  aboutVersion = "Version %s",
+  aboutBody = "NeedSense gives advice on who a Bind-on-Pickup drop suits best, and says so in group chat when the roll "
+    .. "opens. It only advises: it never distributes loot.",
+  aboutLinks = "Source and documentation: https://github.com/Darth-Pie/needsense\n"
+    .. "README.md: installing and using NeedSense\n"
+    .. "docs/adding-sources.md: adding a stat-weight source",
+}
+
+local FRAME_NAME, WIDTH, HEIGHT = "NeedSenseHub", 720, 440
+local HEADER_H = 36                                  -- skin.window's header, divider included
+local PAGE_H = HEIGHT - HEADER_H - 2                 -- the window's page frame: under the header, inside the border
+local NAV_WIDTH, NAV_ITEM_H, NAV_STEP, NAV_TOP = 150, 28, 30, 10
+local PAD, TOP, TITLE_H, BOTTOM = 16, 8, 26, 12
+local AREA_X = NAV_WIDTH + 1 + PAD                   -- 167: where the page area starts inside the page frame
+local AREA_W = WIDTH - 2 - AREA_X - PAD              -- 535
+local AREA_H = PAGE_H - TOP - BOTTOM                 -- 382
+
+local frame
+local current = "group"
+
+-- The About page: the version, what NeedSense does, and where to read more (plain text: the client can't open links).
+local About = {}
+
+function About.Build(parent)
+  local skin = ns.skin
+  local page = CreateFrame("Frame", nil, parent)
+  page:SetAllPoints(parent)
+  page.version = skin.text(page, "normal", "bright", AREA_W)
+  page.version:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
+  page.body = skin.text(page, "normal", "text", AREA_W)
+  page.body:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -26)
+  page.body:SetText(L.aboutBody)
+  page.links = skin.text(page, "small", "dim", AREA_W)
+  page.links:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -90)
+  page.links:SetText(L.aboutLinks)
+  return page
+end
+
+function About.Render(page)
+  page.version:SetText(L.aboutVersion:format(ns.Addon.Version()))
+end
+
+-- The page list, in order. Plan 3 adds Reputation and Plan 4 Settings.
+local PAGES = {
+  { key = "group", text = L.group, module = function() return ns.GroupPage end },
+  { key = "about", text = L.about, module = function() return About end },
+}
+
+local function pageNamed(name)
+  if type(name) ~= "string" then return nil end
+  name = name:lower()
+  for _, page in ipairs(PAGES) do
+    if page.key == name or page.text:lower() == name then return page end
+  end
+end
+
+local function build()
+  local skin = ns.skin
+  local f = skin.window(FRAME_NAME, WIDTH, HEIGHT, L.title)
+  f.versionText:SetText(ns.Addon.Version())
+  local page = f.page
+
+  f.nav = {}
+  for i, entry in ipairs(PAGES) do
+    local item = skin.navItem(page, entry.text, NAV_WIDTH, NAV_ITEM_H)
+    item:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -(NAV_TOP + (i - 1) * NAV_STEP))
+    item:SetScript("OnClick", function() Hub.Show(entry.key) end)
+    f.nav[i] = item
+  end
+  local rule = page:CreateTexture(nil, "BORDER")
+  rule:SetColorTexture(skin.color("divider"))
+  rule:SetWidth(1)
+  rule:SetPoint("TOPLEFT", page, "TOPLEFT", NAV_WIDTH, 0)
+  rule:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", NAV_WIDTH, 0)
+
+  local area = CreateFrame("Frame", nil, page)
+  area:SetPoint("TOPLEFT", page, "TOPLEFT", AREA_X, -TOP)
+  area:SetSize(AREA_W, AREA_H)
+  f.area = area
+  f.pageTitle = skin.text(area, "large", "accent", AREA_W)
+  f.pageTitle:SetPoint("TOPLEFT", area, "TOPLEFT", 0, -2)
+  local body = CreateFrame("Frame", nil, area)
+  body:SetPoint("TOPLEFT", area, "TOPLEFT", 0, -TITLE_H)
+  body:SetPoint("BOTTOMRIGHT", area, "BOTTOMRIGHT", 0, 0)
+
+  f.pages = {}
+  for _, entry in ipairs(PAGES) do
+    local p = entry.module().Build(body)
+    p:Hide()
+    f.pages[entry.key] = p
+  end
+  -- a dropdown menu left open would outlive the window
+  f:SetScript("OnHide", function() skin.menu(f, nil) end)
+  return f
+end
+
+local function render()
+  for i, entry in ipairs(PAGES) do
+    local on = entry.key == current
+    frame.nav[i]:SetSelected(on)
+    if on then
+      frame.pageTitle:SetText(entry.text)
+      frame.pages[entry.key]:Show()
+    else
+      frame.pages[entry.key]:Hide()
+    end
+  end
+  local page = pageNamed(current)
+  page.module().Render(frame.pages[page.key])
+end
+
+function Hub.Show(pageName)
+  if not frame then frame = build() end
+  local page = pageNamed(pageName)
+  if page then current = page.key end
+  frame:Show()
+  render()
+end
+
+function Hub.Toggle()
+  if frame and frame:IsShown() then
+    frame:Hide()
+  else
+    Hub.Show()
+  end
+end
+
+function Hub.Refresh()
+  if frame and frame:IsShown() then render() end
+end
+
+-- Through the table, so a replaced Hub.Refresh is the one called.
+ns.Roster.OnChange(function() Hub.Refresh() end)
+ns.Inspect.OnUpdate(function() Hub.Refresh() end)

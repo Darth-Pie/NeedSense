@@ -626,3 +626,72 @@ end
 function TestInspect:test_get_unknown_guid_is_nil()
   lu.assertNil(inspect().Get("G-nobody"))
 end
+
+-- P7: OnUpdate and Pending, for the Group page.
+
+function TestInspect:test_pending_while_queued_in_flight_or_reading()
+  WOW.items[HELM].cached = false
+  lu.assertFalse(inspect().Pending("G-a"))
+  startGroup()
+  lu.assertTrue(inspect().Pending("G-a")) -- in flight
+  lu.assertTrue(inspect().Pending("G-b")) -- queued
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertTrue(inspect().Pending("G-a")) -- its items are being read
+  WOW.cacheItem(HELM)
+  lu.assertFalse(inspect().Pending("G-a"))
+  lu.assertIs(inspect().Get("G-a").complete, true)
+  lu.assertFalse(inspect().Pending("G-nobody"))
+end
+
+function TestInspect:test_self_pending_while_its_items_are_read()
+  WOW.items[HELM].cached = false
+  WOW.inspectable[SELF] = { slots = { [1] = HELM } }
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertTrue(inspect().Pending(SELF))
+  WOW.cacheItem(HELM)
+  lu.assertFalse(inspect().Pending(SELF))
+end
+
+function TestInspect:test_onupdate_on_add_complete_replace_and_drop()
+  local calls = 0
+  inspect().OnUpdate(function() calls = calls + 1 end)
+  WOW.items[HELM].cached = false
+  startGroup({ { "party1", "G-a" } })
+  local afterSelf = calls -- the player's own (naked) read: added, then completed at once
+  lu.assertTrue(afterSelf >= 1)
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertEquals(calls, afterSelf + 1) -- G-a's first entry is visible, incomplete
+  WOW.cacheItem(HELM)
+  lu.assertEquals(calls, afterSelf + 2) -- completed
+  WOW.fire("UNIT_INVENTORY_CHANGED", "party1")
+  WOW.advance(10)
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertEquals(calls, afterSelf + 3) -- a complete re-read replaces it
+end
+
+function TestInspect:test_onupdate_when_a_leaver_is_dropped()
+  WOW.items[AXE] = item("Spinal Reaper", "INVTYPE_2HWEAPON", false)
+  WOW.inspectable[SELF] = { slots = { [16] = AXE } } -- own read stays in flight: no self re-reads below
+  startGroup({ { "party1", "G-a" }, { "party2", "G-b" } })
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertIs(inspect().Get("G-a").complete, true)
+  local calls = 0
+  inspect().OnUpdate(function() calls = calls + 1 end)
+  startGroup({ { "party2", "G-b" } }) -- G-a leaves; G-b (never read) stays
+  lu.assertNil(inspect().Get("G-a"))
+  lu.assertEquals(calls, 1)
+  startGroup({ { "party2", "G-b" } }) -- nothing cached is dropped: no call
+  lu.assertEquals(calls, 1)
+end
+
+function TestInspect:test_onupdate_errors_isolated()
+  local calls = 0
+  inspect().OnUpdate(function() error("boom") end)
+  inspect().OnUpdate(function() calls = calls + 1 end)
+  startGroup({ { "party1", "G-a" } })
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertTrue(calls >= 2)
+  lu.assertEquals(#WOW.errors, calls)
+  lu.assertStrContains(tostring(WOW.errors[1]), "boom")
+  lu.assertIs(inspect().Get("G-a").complete, true)
+end

@@ -16,6 +16,13 @@ local _, ns = ...
 -- A declaration that changes nothing posts and prints nothing. A successful one posts the
 -- LootSpecSet line with key nil (announcer only, P10); /ns set prints it locally when
 -- nothing was posted (P37).
+--
+-- SetLootSpec(guid, specId, source) -> bool (P39): the one declare path, used by /ns set,
+--   !ns and the hub's Group page. source is "user" (this player chose it: /ns set, the
+--   dropdown) or "declared" (the member's own !ns). Returns false, doing nothing, for a
+--   GUID not in the roster or a spec already declared for it. Otherwise it declares,
+--   posts the LootSpecSet line (key nil), prints it locally for a "user" change that
+--   Post didn't send, redraws the hub (ns.Hub.Refresh, when it exists) and returns true.
 local Commands = {}
 ns.Commands = Commands
 
@@ -64,12 +71,14 @@ local function findMember(name)
   return nil
 end
 
--- Declares spec for the member. Returns the LootSpecSet line, or nil when it
--- changes nothing.
-local function declare(member, specId, source)
-  if ns.Roster.Declaration(member.guid) == specId then return nil end
-  ns.Roster.Declare(member.guid, specId, source)
-  return ns.Format.LootSpecSet(member.name, specId, ns.Data)
+function Commands.SetLootSpec(guid, specId, source)
+  local member = ns.Roster.Members()[guid]
+  if not member or ns.Roster.Declaration(guid) == specId then return false end
+  ns.Roster.Declare(guid, specId, source)
+  local line = ns.Format.LootSpecSet(member.name, specId, ns.Data)
+  if not ns.Announce.Post({ line }, nil) and source == "user" then print(line) end
+  if ns.Hub and ns.Hub.Refresh then ns.Hub.Refresh() end
+  return true
 end
 
 local function classLabel(class)
@@ -103,8 +112,7 @@ local function cmdSet(rest)
   if not member then print(L.noMember:format(name)) return end
   local specId = member.class and ns.LootSpec.FromAlias(member.class, alias, ns.Data)
   if not specId then print(L.notSpec:format(alias, classLabel(member.class))) return end
-  local line = declare(member, specId, "user")
-  if line and not ns.Announce.Post({ line }, nil) then print(line) end
+  Commands.SetLootSpec(member.guid, specId, "user")
 end
 
 local function onSlash(msg)
@@ -133,8 +141,7 @@ local function onGroupChat(text, ...)
   if not member or not member.class then return end
   local specId = ns.LootSpec.FromAlias(member.class, alias, ns.Data)
   if not specId then return end
-  local line = declare(member, specId, "declared")
-  if line then ns.Announce.Post({ line }, nil) end
+  Commands.SetLootSpec(guid, specId, "declared")
 end
 
 for _, event in ipairs(CHAT_EVENTS) do
