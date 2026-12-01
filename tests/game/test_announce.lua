@@ -31,20 +31,24 @@ local function leave()
   WOW.fire("GROUP_ROSTER_UPDATE")
 end
 
--- Another NeedSense user's HELLO arriving as the client delivers it.
-local function hello(guid, prefix)
-  WOW.fire("CHAT_MSG_ADDON", prefix or "NeedSense", "HELLO 0.2.0 " .. guid, "PARTY", "Peer-Realm")
+-- Another NeedSense user's message arriving as the client delivers it:
+-- kind "HELLO" (I'm here; who's here?) or "HERE" (the answer to a HELLO).
+local function peerSays(kind, guid, channel, prefix)
+  WOW.fire("CHAT_MSG_ADDON", prefix or "NeedSense", kind .. " 0.2.0 " .. guid, channel or "PARTY", "Peer-Realm")
 end
+local function hello(guid, channel, prefix) peerSays("HELLO", guid, channel, prefix) end
+local function here(guid, channel) peerSays("HERE", guid, channel) end
 
 -- A group-chat line someone posted (arg 12 is the sender's GUID).
 local function chat(text, event)
   WOW.fire(event or "CHAT_MSG_PARTY", text, "Peer-Realm", "", "", "", "", 0, 0, "", 0, 1, LOW)
 end
 
-local function hellos()
+-- Our NeedSense addon messages of one kind ("HELLO" or "HERE").
+local function comms(kind)
   local out = {}
   for _, m in ipairs(WOW.addonSent) do
-    if m.prefix == "NeedSense" then out[#out + 1] = m end
+    if m.prefix == "NeedSense" and m.msg:sub(1, #kind + 1) == kind .. " " then out[#out + 1] = m end
   end
   return out
 end
@@ -128,12 +132,12 @@ function TestAnnounce:test_peer_who_left_no_longer_counts()
   lu.assertFalse(self.A.IsAnnouncer())
   join(party({ HIGH }, HIGH)) -- LOW leaves; the session goes on
   lu.assertTrue(self.A.IsAnnouncer())
-  -- LOW rejoins and says HELLO again: it counts again and gets a fresh reply
+  -- LOW rejoins and says HELLO again: it counts again and gets a HERE
   join(party({ LOW, HIGH }, HIGH))
-  local before = #hellos()
+  local before = #comms("HERE")
   hello(LOW)
   lu.assertFalse(self.A.IsAnnouncer())
-  lu.assertEquals(#hellos(), before + 1)
+  lu.assertEquals(#comms("HERE"), before + 1)
 end
 
 function TestAnnounce:test_peers_reset_on_new_session()
@@ -159,35 +163,95 @@ function TestAnnounce:test_hello_sent_on_joining()
   lu.assertEquals(WOW.addonSent[2].chatType, "RAID")
 end
 
-function TestAnnounce:test_hello_reply_once_per_peer()
+function TestAnnounce:test_hello_answered_with_here_never_ping_pongs()
   join(party({ LOW, HIGH }, SELF))
-  lu.assertEquals(#hellos(), 1)
+  lu.assertEquals(#comms("HELLO"), 1)
   hello(LOW)
-  lu.assertEquals(#hellos(), 2)
-  lu.assertEquals(hellos()[2].msg, "HELLO test " .. SELF)
-  lu.assertEquals(hellos()[2].chatType, "PARTY")
-  hello(LOW) -- LOW's answer to our reply: no ping-pong
+  lu.assertEquals(comms("HERE"), { { prefix = "NeedSense", msg = "HERE test " .. SELF, chatType = "PARTY" } })
+  hello(LOW) -- every HELLO gets exactly one HERE
+  lu.assertEquals(#comms("HERE"), 2)
+  here(LOW) -- a HERE is never answered
+  here(HIGH)
+  lu.assertEquals(#comms("HERE"), 2)
+  lu.assertEquals(#comms("HELLO"), 1) -- and a HELLO is never sent as an answer
+end
+
+function TestAnnounce:test_here_adds_peer()
+  join(party({ LOW, HIGH }, OTHER))
+  here(HIGH)
+  lu.assertTrue(self.A.IsAnnouncer())
+  here(LOW)
+  lu.assertFalse(self.A.IsAnnouncer())
+end
+
+function TestAnnounce:test_reloading_peer_is_answered_again()
+  join(party({ LOW }, HIGH))
   hello(LOW)
-  lu.assertEquals(#hellos(), 2)
-  hello(HIGH)
-  lu.assertEquals(#hellos(), 3)
+  lu.assertEquals(#comms("HERE"), 1)
+  lu.assertFalse(self.A.IsAnnouncer())
+  hello(LOW) -- LOW reloaded: it knows nobody, says HELLO again, and learns of us
+  lu.assertEquals(#comms("HERE"), 2)
+  lu.assertFalse(self.A.IsAnnouncer())
+end
+
+function TestAnnounce:test_early_hello_counts_once_roster_lists_sender()
+  join(party({ HIGH }, OTHER))
+  hello(LOW) -- LOW joined, but our roster hasn't caught up yet
+  lu.assertEquals(#comms("HERE"), 1) -- answered anyway: the sender is in the group
+  lu.assertTrue(self.A.IsAnnouncer()) -- not counted while not in the roster
+  join(party({ HIGH, LOW }, OTHER)) -- same session: the roster now lists LOW
+  lu.assertFalse(self.A.IsAnnouncer())
+  leave()
+  join(party({ HIGH, LOW }, OTHER)) -- a new session forgets it
+  lu.assertTrue(self.A.IsAnnouncer())
+end
+
+function TestAnnounce:test_addon_message_on_whisper_or_guild_ignored()
+  join(party({ LOW }, OTHER))
+  local before = #WOW.addonSent
+  hello(LOW, "WHISPER")
+  hello(LOW, "GUILD")
+  here(LOW, "WHISPER")
+  here(LOW, "OFFICER")
+  lu.assertEquals(#WOW.addonSent, before)
+  lu.assertTrue(self.A.IsAnnouncer())
+  for _, channel in ipairs({ "RAID", "INSTANCE_CHAT", "PARTY" }) do
+    hello(LOW, channel)
+  end
+  lu.assertEquals(#WOW.addonSent, before + 3)
+  lu.assertFalse(self.A.IsAnnouncer())
+end
+
+function TestAnnounce:test_peers_capped_per_session()
+  join(party({ LOW }, OTHER))
+  for i = 1, 80 do
+    hello(string.format("Player-1-9%04d", i)) -- not in the roster, all above us
+  end
+  lu.assertEquals(#comms("HERE"), 80)
+  hello(LOW) -- the 81st GUID: ignored, though in the roster
+  lu.assertEquals(#comms("HERE"), 80)
+  lu.assertTrue(self.A.IsAnnouncer())
+  hello("Player-1-90001") -- an already-known peer is still answered
+  lu.assertEquals(#comms("HERE"), 81)
+  leave()
+  join(party({ LOW }, OTHER)) -- the cap is per session
+  hello(LOW)
+  lu.assertFalse(self.A.IsAnnouncer())
 end
 
 function TestAnnounce:test_ignored_hellos()
   join(party({ LOW }, HIGH))
   local before = #WOW.addonSent
   hello(SELF) -- our own echo
-  hello(LOW, "OtherAddon") -- wrong prefix
-  hello("Player-1-00001") -- not in the roster (and lower than us)
+  here(SELF)
+  hello(LOW, "PARTY", "OtherAddon") -- wrong prefix
+  WOW.fire("CHAT_MSG_ADDON", "NeedSense", "HELLO 0.2.0 " .. LOW .. " extra", "PARTY", "Peer-Realm")
   WOW.fire("CHAT_MSG_ADDON", "NeedSense", "HELLO", "PARTY", "Peer-Realm")
   WOW.fire("CHAT_MSG_ADDON", "NeedSense", "HI 0.2.0 " .. LOW, "PARTY", "Peer-Realm")
   WOW.fire("CHAT_MSG_ADDON", "NeedSense", nil, "PARTY", "Peer-Realm")
   lu.assertEquals(#WOW.addonSent, before)
   lu.assertTrue(self.A.IsAnnouncer()) -- LOW never said a valid HELLO
   lu.assertEquals(WOW.errors, {})
-  -- it joins later: its earlier HELLO wasn't remembered
-  join(party({ LOW, "Player-1-00001" }, HIGH))
-  lu.assertTrue(self.A.IsAnnouncer())
 end
 
 function TestAnnounce:test_seen_line_suppresses_duplicate()

@@ -5,7 +5,8 @@ local _, ns = ...
 --
 -- Channel() -> "RAID"|"INSTANCE_CHAT"|"PARTY"|nil (nil when not in a group).
 -- IsAnnouncer() -> bool. The known NeedSense users are the player (always, P13)
---   plus peers that said HELLO this session and are still in the roster (P26).
+--   plus peers heard this session (HELLO or HERE) that the roster lists now
+--   (P26, P28: a peer heard before the roster lists it counts once it does).
 --   The group leader announces if known; otherwise the lowest GUID string.
 -- Post(lines, key) -> bool. Sends every line to Channel(), or none: only when
 --   Defaults.announce is on, the player is the announcer, a group channel
@@ -14,34 +15,40 @@ local _, ns = ...
 -- IntroIfNeeded() -> bool. Posts Format.Intro() once per session (key nil)
 --   when Defaults.introLine is on; marks Session().introDone only when sent.
 --
--- Hidden comms: prefix "NeedSense", payload "HELLO <version> <guid>", sent on
--- Channel() when a group session starts (and after a /reload in a group).
--- Each peer's first HELLO in a session gets one HELLO back.
+-- Hidden comms (P27), prefix "NeedSense", accepted only on PARTY, RAID and
+-- INSTANCE_CHAT (P28):
+--   "HELLO <version> <guid>": I'm here, who's here? Sent on Channel() once per
+--     group session (on joining, and on the first roster event after a /reload).
+--   "HERE <version> <guid>": the answer to a HELLO. Every HELLO from another
+--     GUID gets exactly one HERE; a HERE is never answered, so no ping-pong.
+-- Both add the sender to the session's peers (at most MAX_PEERS GUIDs).
 local Announce = {}
 ns.Announce = Announce
 
 local PREFIX = "NeedSense"
 local LINE_PREFIX = "[NeedSense]"
+local MAX_PEERS = 80 -- per session: a 40-player raid twice over (rejoins, swaps)
+local GROUP_CHANNELS = { PARTY = true, RAID = true, INSTANCE_CHAT = true }
 local CHAT_EVENTS = {
   "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER",
   "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER",
 }
 
-local peers = {}    -- [guid] = true: said HELLO this session
-local replied = {}  -- [guid] = true: answered with our HELLO this session
+local peers = {}    -- [guid] = true: heard this session (in the roster or not)
+local peerCount = 0
 local seen = {}     -- { { text=, at= }, ... } oldest first
-local sessionId = ns.Roster.Session().id -- the session peers/replied belong to
+local sessionId = ns.Roster.Session().id -- the session peers belong to
 local loadSessionId = sessionId          -- a session already running at load wasn't "joined"
 local helloSessionId                      -- the session our HELLO went out in
 
 local function myGuid() return UnitGUID("player") end
 
--- Peers and replies belong to one session: a new session starts them empty.
+-- Peers belong to one session: a new session starts with none.
 local function syncSession()
   local id = ns.Roster.Session().id
   if id ~= sessionId then
     sessionId = id
-    peers, replied = {}, {}
+    peers, peerCount = {}, 0
   end
 end
 
@@ -60,12 +67,12 @@ local function registerPrefix()
   end
 end
 
-local function sendHello()
+local function sendComm(kind)
   local channel = Announce.Channel()
   local guid = myGuid()
   if not channel or not guid then return end
   local version = tostring(ns.Addon.Version()):gsub("%s", "")
-  C_ChatInfo.SendAddonMessage(PREFIX, "HELLO " .. version .. " " .. guid, channel)
+  C_ChatInfo.SendAddonMessage(PREFIX, kind .. " " .. version .. " " .. guid, channel)
 end
 
 function Announce.IsAnnouncer()
@@ -136,16 +143,10 @@ end
 
 local function onRosterChange()
   syncSession()
-  -- a leaver who rejoins says HELLO again and gets a fresh reply; leavers
-  -- left in `peers` don't count (IsAnnouncer checks the roster)
-  local members = ns.Roster.Members()
-  for guid in pairs(replied) do
-    if not members[guid] then replied[guid] = nil end
-  end
   if not Announce.Channel() or helloSessionId == sessionId then return end
   helloSessionId = sessionId
   registerPrefix()
-  sendHello()
+  sendComm("HELLO")
   if sessionId ~= loadSessionId then
     -- joined a group: the intro waits for HELLO replies to settle, and only
     -- if we're still in that same group when the timer fires
@@ -156,17 +157,18 @@ local function onRosterChange()
   end
 end
 
-local function onAddonMessage(prefix, text)
-  if prefix ~= PREFIX or type(text) ~= "string" then return end
-  local guid = text:match("^HELLO %S+ (%S+)$")
-  if not guid or guid == myGuid() then return end
+local function onAddonMessage(prefix, text, channel)
+  if prefix ~= PREFIX or type(text) ~= "string" or not GROUP_CHANNELS[channel] then return end
+  local kind, guid = text:match("^(%u+) %S+ (%S+)$")
+  if (kind ~= "HELLO" and kind ~= "HERE") or guid == myGuid() then return end
   syncSession()
-  if not Announce.Channel() or not ns.Roster.Members()[guid] then return end
-  peers[guid] = true
-  if not replied[guid] then
-    replied[guid] = true
-    sendHello()
+  if not Announce.Channel() then return end
+  if not peers[guid] then
+    if peerCount >= MAX_PEERS then return end
+    peers[guid] = true
+    peerCount = peerCount + 1
   end
+  if kind == "HELLO" then sendComm("HERE") end
 end
 
 local function onGroupChat(text)
