@@ -44,6 +44,8 @@ Python tests (Python 3.11+, stdlib only plus pytest):
     pip install -r tools/requirements-dev.txt
     cd tools && python -m pytest -q
 
+Corner pictures: `node tools/make-corners.js Media` regenerates the four `Media/*.tga` rounded-corner files the skin (`UI/Skin.lua`) uses; no test runs it.
+
 Data generator (rebuilds `Data/` from `statdata/`; `--check` only compares):
 
     cd tools && python -m needsense_data build --root ..

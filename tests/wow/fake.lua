@@ -109,13 +109,22 @@
 --     global `name` (cleared on reset). Frames start shown. Methods:
 --     RegisterEvent, UnregisterEvent, IsEventRegistered, UnregisterAllEvents,
 --     SetScript, GetScript, Show / Hide (run OnShow / OnHide on a real change),
---     IsShown, SetPoint, SetSize, GetName, GetParent, CreateFontString,
---     CreateTexture. Font strings have SetText / GetText, Show / Hide / IsShown,
+--     IsShown, SetPoint, SetSize / SetWidth / SetHeight, GetWidth / GetHeight,
+--     GetName, GetParent, CreateFontString, CreateTexture.
+--     Task 12 (skin) additions on frames: SetFontString(fs) + SetText / GetText
+--     (a button's text, mirrored to its font string), SetEnabled / IsEnabled
+--     (enabled by default), Click(...) (runs the OnClick script with (self,
+--     "LeftButton", false) unless the frame is disabled; like the client's
+--     Button:Click). Regions (font strings, textures) also have SetWidth /
+--     SetHeight / GetWidth / GetHeight. Font strings have SetText / GetText, Show / Hide / IsShown,
 --     SetPoint. Textures have Show / Hide / IsShown, SetPoint, SetSize. On a frame,
 --     font string or texture any other method whose name starts with a capital
 --     letter is a no-op returning nothing; lowercase unknown keys are nil.
 --     Widgets are empty tables (state lives in a weak-keyed side table), so addon
 --     code may set any field on them (row.name = fs) without breaking the fake.
+--   UIParent               A frame (Task 12; not listed in WOW.frames). UISpecialFrames  {} (Task 12; a test may nil it
+--                          to model a client without it; nothing closes frames on Escape:
+--                          tests Hide() the frame listed there themselves).
 --   C_Timer.After(sec, fn), GetTime()
 --   GetLootRollItemInfo, GetLootRollItemLink (see WOW.rolls above)
 --   NotifyInspect, ClearInspectPlayer, CanInspect, CheckInteractDistance,
@@ -165,6 +174,10 @@ function regionMethods:Hide() state[self].shown = false end
 function regionMethods:IsShown() return state[self].shown end
 function regionMethods:SetPoint(...) state[self].point = { ... } end
 function regionMethods:SetSize(w, h) state[self].width, state[self].height = w, h end
+function regionMethods:SetWidth(w) state[self].width = w end
+function regionMethods:SetHeight(h) state[self].height = h end
+function regionMethods:GetWidth() return state[self].width end
+function regionMethods:GetHeight() return state[self].height end
 function regionMethods:GetName() return state[self].name end
 function regionMethods:GetParent() return state[self].parent end
 
@@ -207,6 +220,21 @@ function frameMethods:Hide()
   st.shown = false
   if was and st.scripts.OnHide then st.scripts.OnHide(self) end
 end
+function frameMethods:SetFontString(fs) state[self].fontString = fs end
+function frameMethods:SetText(text)
+  local st = state[self]
+  st.text = text
+  if st.fontString then state[st.fontString].text = text end
+end
+function frameMethods:GetText() return state[self].text end
+function frameMethods:SetEnabled(on) state[self].disabled = not on end
+function frameMethods:IsEnabled() return not state[self].disabled end
+function frameMethods:Click(...)
+  local st = state[self]
+  if st.disabled then return end
+  local onClick = st.scripts.OnClick
+  if onClick then onClick(self, "LeftButton", false) end
+end
 function frameMethods:CreateFontString(name, layer)
   return makeRegion("FontString", FONTSTRING_META, self, name, layer)
 end
@@ -233,6 +261,9 @@ function WOW.state(obj) return state[obj] end
 
 local function defineGlobals()
   CreateFrame = makeFrame
+  UIParent = makeFrame("Frame", "UIParent")
+  table.remove(WOW.frames) -- UIParent is the client's, not a frame the addon created
+  UISpecialFrames = {}
 
   C_Timer = {
     After = function(sec, fn)
