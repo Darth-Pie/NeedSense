@@ -25,6 +25,26 @@ local function agreementOk(data, specId)
   return a ~= nil and a ~= "low" and ns.Defaults.agreementMultiplier[a] ~= nil
 end
 
+-- R53: true when the spec's consensus or any of its sources weighs
+-- WEAPON_DPS. Tolerance favours the roller: a weight within it of 0 does
+-- not measure weapon damage.
+local function measuresWeaponDps(specId, data)
+  local D = ns.Defaults
+  local spec = data.Specs[specId]
+  if not spec then return false end
+  if (spec.weights.WEAPON_DPS or 0) > D.tolerance then return true end
+  for _, source in ipairs(spec.sourceWeights or {}) do
+    if (source.weights.WEAPON_DPS or 0) > D.tolerance then return true end
+  end
+  return false
+end
+
+-- R53: `item` carries weapon DPS that `specId`'s guides do not weigh, so the
+-- spec's reading of it is unmeasurable.
+local function unmeasuredWeapon(item, specId, data)
+  return ((item.stats or {}).WEAPON_DPS or 0) > 0 and not measuresWeaponDps(specId, data)
+end
+
 -- Rule 1's three conditions on one pair of fit-adjusted values (R33; an
 -- empty slot is math.huge): (A) the roller's value is below rollerMaxPct;
 -- (B) the best other's reaches bigUpgradePct; (C) the gap exceeds `margin`.
@@ -87,6 +107,7 @@ function Reputation.EvaluateBiggerUpgrade(roller, won, verdict, data, ctx)
   if not spec then return nil end
   if not ns.Eligibility.CanUse(roller, item, data) then return nil end
   if Reputation.IsExempt(roller.guid, verdict) then return nil end
+  if unmeasuredWeapon(item, roller.lootSpec, data) then return nil end -- R53
 
   local tier2 = ns.Eligibility.Tier(roller, item, data) == 2
   local bySpec = reading(roller, item, verdict, data, nil, verdict.bySpec, tier2)
@@ -113,6 +134,20 @@ function Reputation.EvaluateBiggerUpgrade(roller, won, verdict, data, ctx)
   }
 end
 
+-- The sorted specs of the player's class that rule 3 judges (R20): every one
+-- for another player; for the ROLLER only those ns.Evidence.Supports backs
+-- (Task 19).
+local function judgedSpecs(player, data, isRoller)
+  local ids = {}
+  for id, spec in pairs(data.Specs) do
+    if spec.class == player.class and (not isRoller or ns.Evidence.Supports(player, id, data)) then
+      ids[#ids + 1] = id
+    end
+  end
+  table.sort(ids)
+  return ids
+end
+
 -- Scans every spec of the player's class (R20) under both the spec reading and
 -- the build reading (R25b). Returns blocked, bestGain, comparable.
 -- Task 19 (design 5.4 off-spec evidence): for the ROLLER only the specs that
@@ -133,15 +168,8 @@ end
 -- spec readings.
 local function scanSpecs(player, item, data, isRoller)
   local D = ns.Defaults
-  local ids = {}
-  for id, spec in pairs(data.Specs) do
-    if spec.class == player.class and (not isRoller or ns.Evidence.Supports(player, id, data)) then
-      ids[#ids + 1] = id
-    end
-  end
-  table.sort(ids)
   local bestGain, comparable = nil, 0
-  for _, id in ipairs(ids) do
+  for _, id in ipairs(judgedSpecs(player, data, isRoller)) do
     local ranged = ns.Rank.UsesSources(id, data)
     local readings = { { build = nil, bySpec = true }, { build = ns.Build.Detect(player, id, data), bySpec = false } }
     for _, rd in ipairs(readings) do
@@ -196,6 +224,10 @@ function Reputation.EvaluateNeedOnGreed(roller, won, players, verdict, data, ctx
   -- R25a: both lists hold only real upgrades; anyone having one means the item
   -- was not greed for everyone (and keeps rules 1-3 mutually exclusive).
   if #verdict.bySpec > 0 or #verdict.byBuild > 0 then return nil end
+  -- R53: a weapon that any backed spec of the roller cannot measure.
+  for _, id in ipairs(judgedSpecs(roller, data, true)) do
+    if unmeasuredWeapon(item, id, data) then return nil end
+  end
 
   local blocked, rollerGain, comparable = scanSpecs(roller, item, data, true)
   if blocked or comparable == 0 then return nil end
@@ -223,6 +255,8 @@ end
 -- R42: "own spec" is the loot spec and, when known, the talent spec. A
 -- build is playstyle shown in one's own spec; an off-spec "build" made of
 -- main-spec gear would explain main-spec items.
+-- R53: a spec that cannot measure a weapon's DPS is in the set for any
+-- weapon the player can use (inclusive is the safe direction).
 local function explains(player, item, specId, build, data)
   local r = ns.Rank.GainRange(player, item, specId, build, data)
   return ns.Fit.IsReal(r.consensus, r.fit) or r.anyReal
@@ -232,7 +266,8 @@ function Reputation.FitSpecs(player, item, data)
   local set = {}
   for id, spec in pairs(data.Specs) do
     if spec.class == player.class
-        and (explains(player, item, id, nil, data)
+        and ((unmeasuredWeapon(item, id, data) and ns.Eligibility.CanUse(player, item, data))
+          or explains(player, item, id, nil, data)
           or ((id == player.lootSpec or id == player.talentSpec)
             and explains(player, item, id, ns.Build.Detect(player, id, data), data))) then
       set[id] = true

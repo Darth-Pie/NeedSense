@@ -2361,7 +2361,12 @@ function TestReputation:test_c2_offhand_sword_never_lists_a_paladin()
   local v2 = eval(oh, { pal, war, war2 })
   lu.assertEquals(#v2.bySpec, 1)
   lu.assertEquals(v2.bySpec[1].player.name, "Brog")
-  lu.assertNotNil(R().EvaluateBiggerUpgrade(war, true, v2, F.data, CTX))
+  -- R53: no Fury guide weighs weapon DPS, so Thrak's Need on a weapon is
+  -- not judged; once one guide does, it is an offense
+  lu.assertNil(R().EvaluateBiggerUpgrade(war, true, v2, F.data, CTX))
+  local d = F.clone(F.data)
+  d.Specs.WARRIOR_FURY.sourceWeights[2].weights.WEAPON_DPS = 0.001
+  lu.assertNotNil(R().EvaluateBiggerUpgrade(war, true, eval(oh, { pal, war, war2 }, d), d, CTX))
 end
 
 function TestReputation:test_c2_offhand_dagger_never_lists_a_mage()
@@ -2717,4 +2722,112 @@ function TestReputation:test_bigger_upgrade_won_is_a_boolean()
   lu.assertIs(R().EvaluateBiggerUpgrade(roller, false, v, F.data, CTX).won, false)
   lu.assertIs(R().EvaluateBiggerUpgrade(roller, nil, v, F.data, CTX).won, false)
   lu.assertIs(R().EvaluateBiggerUpgrade(roller, "yes", v, F.data, CTX).won, false)
+end
+
+-- ===== R53: weapon rolls are only judged where weapon damage is measured =====
+-- No fixture warrior spec weighs WEAPON_DPS, in its consensus or any source
+-- (like the generated Warrior, Retribution and Hunter guides); Combat does.
+-- A weapon reading by a spec that does not weigh it is unmeasurable: rules
+-- 1 and 3 record nothing, and rule 2 counts the spec as explaining the
+-- weapon.
+
+-- A copy of F.data in which Guide B of each listed spec weighs WEAPON_DPS
+-- at `w` per point (0.001 measures it without moving any gain past a
+-- threshold here).
+local function dpsGuides(w, ...)
+  local d = F.clone(F.data)
+  for _, id in ipairs({ ... }) do d.Specs[id].sourceWeights[2].weights.WEAPON_DPS = w end
+  return d
+end
+
+-- Main-hand sword AGI 20 + weapon DPS 50: Fury reads the worn STR 11.76
+-- sword as +2%; Combat values it 12 + 40 = 52 over a worn 37.1 (+40%).
+local function r53Blade() return F.item({ slot = "WEAPON_MH", weaponType = "SWORD_1H",
+  stats = { AGI = 20, WEAPON_DPS = 50 }, name = "Blade", link = "[Blade]" }) end
+
+-- test_c2's off-hand sword STR 12 + AGI 6 + weapon DPS 42 (only a dual
+-- wielder can use it) and its Fury warrior, whose worn off-hand (STR 13 +
+-- AGI 6) makes it -6% for Fury and -5.6% for Protection.
+local function r53Fang() return F.item({ slot = "WEAPON_OH", weaponType = "SWORD_1H",
+  stats = { STR = 12, AGI = 6, WEAPON_DPS = 42 }, name = "Fang", link = "[Fang]" }) end
+
+local function r53Fury(overrides)
+  local p = F.player({ guid = "w", name = "Thrak", class = "WARRIOR", lootSpec = "WARRIOR_FURY", equipped = {
+    MAINHAND = F.item({ slot = "WEAPON_1H", weaponType = "SWORD_1H", stats = { STR = 9, CRIT = 1, WEAPON_DPS = 45 } }),
+    OFFHAND = F.item({ slot = "WEAPON_1H", weaponType = "SWORD_1H", stats = { STR = 13, AGI = 6, WEAPON_DPS = 41 } }) } })
+  for k, v in pairs(overrides or {}) do p[k] = v end
+  return p
+end
+
+function TestReputation:test_r53_rule1_unmeasured_dps_never_offends()
+  local war = F.player({ guid = "w", name = "Thrak", class = "WARRIOR", lootSpec = "WARRIOR_FURY",
+    equipped = { MAINHAND = old("WEAPON_MH", "STR", 1, 12, 2) } })
+  local rog = F.player({ guid = "r", name = "Shiv", class = "ROGUE", lootSpec = "ROGUE_COMBAT",
+    equipped = { MAINHAND = old("WEAPON_MH", "AGI", 0.6, 52, 40) } })
+  local v = eval(r53Blade(), { war, rog })
+  lu.assertEquals(v.bySpec[1].player.name, "Shiv")
+  near(v.bySpec[1].gainPct, 40)
+  lu.assertNil(R().EvaluateBiggerUpgrade(war, true, v, F.data, CTX))
+  -- a weight within tolerance of 0 does not measure it either
+  local d = dpsGuides(NS.Defaults.tolerance, "WARRIOR_FURY")
+  lu.assertNil(R().EvaluateBiggerUpgrade(war, true, eval(r53Blade(), { war, rog }, d), d, CTX))
+  -- control: once one Fury guide weighs weapon DPS, the same roll (+2.5%
+  -- at most) is an offense
+  d = dpsGuides(0.001, "WARRIOR_FURY")
+  local o = R().EvaluateBiggerUpgrade(war, true, eval(r53Blade(), { war, rog }, d), d, CTX)
+  lu.assertEquals(o and o.type, "BIGGER_UPGRADE")
+end
+
+function TestReputation:test_r53_rule3_unmeasured_dps_never_offends()
+  local war = r53Fury()
+  local o, v = greed(war, { war }, r53Fang())
+  lu.assertEquals(#v.bySpec + #v.byBuild + #v.unchecked, 0)
+  lu.assertNil(o)
+  -- control: once a Fury guide weighs weapon DPS, it was greed for everyone
+  local d = dpsGuides(0.001, "WARRIOR_FURY")
+  o = greed(war, { war }, r53Fang(), d)
+  lu.assertEquals(o and o.type, "NEED_ON_GREED")
+  -- ANY backed spec that cannot measure it is enough: his talents show
+  -- Protection, whose guides do not weigh it
+  local prot = r53Fury({ talentSpec = "WARRIOR_PROTECTION" })
+  lu.assertNil((greed(prot, { prot }, r53Fang(), d)))
+  d = dpsGuides(0.001, "WARRIOR_FURY", "WARRIOR_PROTECTION")
+  o = greed(prot, { prot }, r53Fang(), d)
+  lu.assertEquals(o and o.type, "NEED_ON_GREED")
+end
+
+function TestReputation:test_r53_fitspecs_includes_unmeasured_spec()
+  -- Fang is no real upgrade for either warrior spec, and neither weighs
+  -- weapon DPS: both could explain the Need
+  local war = r53Fury()
+  lu.assertEquals(R().FitSpecs(war, r53Fang(), F.data), specSet("WARRIOR_FURY", "WARRIOR_PROTECTION"))
+  -- a spec that measures it is judged as before (Protection: -5.6%)
+  lu.assertEquals(R().FitSpecs(war, r53Fang(), dpsGuides(0.001, "WARRIOR_PROTECTION")), specSet("WARRIOR_FURY"))
+  -- only a weapon the player can use: a mage cannot wield a two-hand sword
+  -- (Frost reads it as -100% against his staff)
+  local sword = F.item({ slot = "WEAPON_2H", weaponType = "SWORD_2H", stats = { STR = 20, WEAPON_DPS = 50 } })
+  local m = F.player({ guid = "m", name = "Kaelith", equipped = {
+    MAINHAND = F.item({ slot = "WEAPON_2H", weaponType = "STAFF", stats = { INT = 10, SPELL_DAMAGE = 12 } }) } })
+  lu.assertFalse(NS.Eligibility.CanUse(m, sword, F.data))
+  lu.assertEquals(R().FitSpecs(m, sword, F.data), {})
+end
+
+function TestReputation:test_r53_non_weapon_unchanged()
+  -- rule 1: a ring AGI 20, Fury +2% over Combat +40% -> still an offense
+  local loop = F.item({ slot = "FINGER", stats = { AGI = 20 }, name = "Loop", link = "[Loop]" })
+  local war = F.player({ guid = "w", name = "Thrak", class = "WARRIOR", lootSpec = "WARRIOR_FURY", equipped = {
+    FINGER1 = old("FINGER", "STR", 1, 12, 2), FINGER2 = old("FINGER", "STR", 1, 12, 2) } })
+  local rog = F.player({ guid = "r", name = "Shiv", class = "ROGUE", lootSpec = "ROGUE_COMBAT", equipped = {
+    FINGER1 = old("FINGER", "AGI", 0.6, 12, 40), FINGER2 = old("FINGER", "AGI", 0.6, 12, 40) } })
+  local o = R().EvaluateBiggerUpgrade(war, true, eval(loop, { war, rog }), F.data, CTX)
+  lu.assertEquals(o and o.type, "BIGGER_UPGRADE")
+  -- rules 3 and 2: Fang's stats on a ring, Fury alone (-6% for Fury,
+  -- -5.6% for Protection) -> greed for everyone, and no spec explains it
+  local signet = F.item({ slot = "FINGER", stats = { STR = 12, AGI = 6 }, name = "Signet", link = "[Signet]" })
+  local alone = r53Fury({ equipped = {
+    FINGER1 = F.item({ slot = "FINGER", stats = { STR = 13, AGI = 6 } }),
+    FINGER2 = F.item({ slot = "FINGER", stats = { STR = 13, AGI = 6 } }) } })
+  o = greed(alone, { alone }, signet)
+  lu.assertEquals(o and o.type, "NEED_ON_GREED")
+  lu.assertEquals(R().FitSpecs(alone, signet, F.data), {})
 end
