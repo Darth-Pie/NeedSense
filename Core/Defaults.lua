@@ -9,5 +9,6 @@ ns.Defaults = {
   buildMinItems = 4, buildLevelWindow = 10, buildMinQuality = 3, buildLowScore = 0.25,
   tolerance = 1e-6,
   maxLines = 3, maxLineBytes = 255,
+  inspectGapSec = 2, inspectStaleSec = 600, inspectRetrySec = 10, -- Game/Inspect.lua queue
   announce = true, announceNone = true, introLine = true, warnPublic = false,
 }

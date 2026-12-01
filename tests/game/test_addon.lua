@@ -51,13 +51,13 @@ end
 
 function TestAddon:test_failed_registration_records_nothing_and_can_retry()
   local ran = {}
-  WOW.unknownEvents.UNIT_INVENTORY_CHANGED = true
-  local ok, err = pcall(self.ns.Addon.On, "UNIT_INVENTORY_CHANGED", function() ran[#ran + 1] = "first" end)
+  WOW.unknownEvents.NEEDSENSE_UNREGISTERED_EVENT = true
+  local ok, err = pcall(self.ns.Addon.On, "NEEDSENSE_UNREGISTERED_EVENT", function() ran[#ran + 1] = "first" end)
   lu.assertFalse(ok)
-  lu.assertStrContains(tostring(err), "UNIT_INVENTORY_CHANGED")
-  WOW.unknownEvents.UNIT_INVENTORY_CHANGED = nil
-  self.ns.Addon.On("UNIT_INVENTORY_CHANGED", function() ran[#ran + 1] = "second" end)
-  WOW.fire("UNIT_INVENTORY_CHANGED", "player")
+  lu.assertStrContains(tostring(err), "NEEDSENSE_UNREGISTERED_EVENT")
+  WOW.unknownEvents.NEEDSENSE_UNREGISTERED_EVENT = nil
+  self.ns.Addon.On("NEEDSENSE_UNREGISTERED_EVENT", function() ran[#ran + 1] = "second" end)
+  WOW.fire("NEEDSENSE_UNREGISTERED_EVENT", "player")
   lu.assertEquals(ran, { "second" })
 end
 

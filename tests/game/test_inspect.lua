@@ -1,0 +1,431 @@
+local lu = require("luaunit")
+
+TestInspect = {}
+
+local SELF = "Player-1-SELF"
+local HELM = "|cffa335ee|Hitem:12640:0:0:0|h[Lionheart Helm]|h|r"
+local SWORD = "|cffa335ee|Hitem:19019:0:0:0|h[Thunderfury]|h|r"
+local RING = "|cffa335ee|Hitem:18821:0:0:0|h[Quick Strike Ring]|h|r"
+
+local function item(name, equipLoc, cached)
+  return {
+    name = name, quality = 4, minLevel = 60, equipLoc = equipLoc,
+    classID = 4, subclassID = 3, bindType = 1, lines = { name }, cached = cached,
+  }
+end
+
+local function member(unit, guid, first)
+  return { unit = unit, guid = guid, first = first, classToken = "WARRIOR", level = 60 }
+end
+
+-- The player plus party1 = G-a, party2 = G-b (or the units given).
+local function party(units)
+  local members = { member("player", SELF, "Self") }
+  for _, u in ipairs(units or { { "party1", "G-a" }, { "party2", "G-b" } }) do
+    members[#members + 1] = member(u[1], u[2], u[2])
+  end
+  return { raid = false, members = members }
+end
+
+local function guids()
+  local out = {}
+  for i, r in ipairs(WOW.inspects) do out[i] = r.guid end
+  return out
+end
+
+local function inspect() return NS.Inspect end
+
+function TestInspect:setUp()
+  self.ns = WOW.boot(function()
+    WOW.items[HELM] = item("Lionheart Helm", "INVTYPE_HEAD")
+    WOW.items[SWORD] = item("Thunderfury", "INVTYPE_WEAPON")
+    WOW.items[RING] = item("Quick Strike Ring", "INVTYPE_FINGER")
+    WOW.inspectable["G-a"] = { spec = 1484, slots = { [1] = HELM, [16] = SWORD } }
+    WOW.inspectable["G-b"] = { spec = 1491, slots = { [11] = RING } }
+  end)
+end
+
+local function startGroup(units)
+  WOW.group = party(units)
+  WOW.fire("GROUP_ROSTER_UPDATE")
+end
+
+function TestInspect:test_inspects_one_at_a_time_with_gap()
+  startGroup()
+  lu.assertEquals(guids(), { "G-a" })
+  lu.assertEquals(WOW.inspects[1].unit, "party1")
+  WOW.advance(1)
+  lu.assertEquals(guids(), { "G-a" }) -- waiting for G-a's answer
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertEquals(WOW.inspectsCleared, 1)
+  local e = inspect().Get("G-a")
+  lu.assertEquals(e.specID, 1484)
+  lu.assertEquals(e.at, 1)
+  lu.assertEquals(e.items.HEAD.name, "Lionheart Helm")
+  lu.assertEquals(e.items.MAINHAND.name, "Thunderfury")
+  lu.assertNil(e.items.CHEST) -- empty slot
+  lu.assertIs(e.complete, true)
+  WOW.advance(0.9)
+  lu.assertEquals(guids(), { "G-a" }) -- gap: 2 s after the last NotifyInspect
+  WOW.advance(0.1)
+  lu.assertEquals(guids(), { "G-a", "G-b" })
+  lu.assertEquals(WOW.inspects[2].at, 2)
+  WOW.fire("INSPECT_READY", "G-b")
+  lu.assertEquals(inspect().Get("G-b").items.FINGER1.name, "Quick Strike Ring")
+  WOW.advance(60)
+  lu.assertEquals(#WOW.inspects, 2) -- nothing left to do
+end
+
+function TestInspect:test_ignores_other_addons_inspect_ready()
+  startGroup()
+  WOW.fire("INSPECT_READY", "G-b") -- someone else's inspect
+  WOW.fire("INSPECT_READY", "G-zzz")
+  lu.assertNil(inspect().Get("G-b"))
+  lu.assertNil(inspect().Get("G-a"))
+  lu.assertEquals(WOW.inspectsCleared, 0)
+  WOW.advance(5)
+  lu.assertEquals(guids(), { "G-a" }) -- still waiting for G-a
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertIs(inspect().Get("G-a").complete, true)
+end
+
+function TestInspect:test_skips_in_combat_resumes_after()
+  WOW.inCombat = true
+  startGroup()
+  WOW.advance(30)
+  lu.assertEquals(#WOW.inspects, 0)
+  WOW.inCombat = false
+  WOW.fire("PLAYER_REGEN_ENABLED")
+  lu.assertEquals(guids(), { "G-a" })
+end
+
+function TestInspect:test_out_of_range_retries()
+  WOW.inspectable["G-a"].inRange = false
+  WOW.inspectable["G-b"].canInspect = false
+  startGroup()
+  lu.assertEquals(#WOW.inspects, 0)
+  WOW.inspectable["G-a"].inRange = true
+  WOW.advance(9.9)
+  lu.assertEquals(#WOW.inspects, 0)
+  WOW.advance(0.1)
+  lu.assertEquals(guids(), { "G-a" })
+end
+
+function TestInspect:test_uninspectable_member_does_not_block_queue()
+  WOW.inspectable["G-a"].inRange = false
+  startGroup()
+  lu.assertEquals(guids(), { "G-b" })
+  WOW.fire("INSPECT_READY", "G-b")
+  WOW.inspectable["G-a"].inRange = true
+  WOW.advance(10)
+  lu.assertEquals(guids(), { "G-b", "G-a" })
+end
+
+function TestInspect:test_complete_only_after_items_read()
+  WOW.items[HELM].cached = false
+  startGroup()
+  WOW.fire("INSPECT_READY", "G-a")
+  local e = inspect().Get("G-a")
+  lu.assertIs(e.complete, false)
+  lu.assertNil(e.items.HEAD)
+  lu.assertEquals(e.items.MAINHAND.name, "Thunderfury")
+  WOW.cacheItem(HELM)
+  lu.assertIs(e.complete, true)
+  lu.assertEquals(e.items.HEAD.name, "Lionheart Helm")
+  lu.assertIs(inspect().Get("G-a"), e)
+end
+
+function TestInspect:test_self_read_without_notifyinspect()
+  WOW.inspectable[SELF] = { spec = 1490, slots = { [1] = HELM } }
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  local e = inspect().Get(SELF)
+  lu.assertEquals(e.specID, 1490)
+  lu.assertEquals(e.items.HEAD.name, "Lionheart Helm")
+  lu.assertIs(e.complete, true)
+  lu.assertEquals(#WOW.inspects, 0)
+  startGroup() -- in a group too: self is never NotifyInspect'ed
+  WOW.fire("INSPECT_READY", "G-a")
+  WOW.advance(2)
+  WOW.fire("INSPECT_READY", "G-b")
+  WOW.advance(60)
+  lu.assertEquals(guids(), { "G-a", "G-b" })
+end
+
+function TestInspect:test_self_read_without_spec_apis()
+  WOW.inspectable[SELF] = { spec = 1490, slots = { [1] = HELM } }
+  GetSpecialization = nil
+  GetSpecializationInfo = nil
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  local e = inspect().Get(SELF)
+  lu.assertNil(e.specID)
+  lu.assertIs(e.complete, true)
+end
+
+function TestInspect:test_player_equipment_changed_rereads_self()
+  WOW.inspectable[SELF] = { slots = { [1] = HELM } }
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertNil(inspect().Get(SELF).specID)
+  WOW.inspectable[SELF].slots = { [16] = SWORD }
+  WOW.advance(5)
+  WOW.fire("PLAYER_EQUIPMENT_CHANGED", 16, false)
+  local e = inspect().Get(SELF)
+  lu.assertNil(e.items.HEAD)
+  lu.assertEquals(e.items.MAINHAND.name, "Thunderfury")
+  lu.assertEquals(e.at, 5)
+  lu.assertEquals(#WOW.inspects, 0)
+end
+
+function TestInspect:test_stale_reinspected()
+  startGroup({ { "party1", "G-a" } })
+  WOW.fire("INSPECT_READY", "G-a")
+  WOW.advance(300)
+  inspect().Refresh()
+  lu.assertEquals(#WOW.inspects, 1) -- fresh enough
+  WOW.advance(300.5)
+  inspect().Refresh()
+  lu.assertEquals(guids(), { "G-a", "G-a" })
+end
+
+function TestInspect:test_inventory_changed_marks_stale()
+  startGroup({ { "party1", "G-a" } })
+  WOW.fire("INSPECT_READY", "G-a")
+  WOW.advance(5)
+  WOW.fire("UNIT_INVENTORY_CHANGED", "target") -- no such unit: ignored
+  WOW.fire("UNIT_INVENTORY_CHANGED", "party1")
+  lu.assertEquals(guids(), { "G-a", "G-a" })
+  WOW.inspectable["G-a"].slots = { [16] = SWORD }
+  WOW.fire("INSPECT_READY", "G-a")
+  local e = inspect().Get("G-a")
+  lu.assertNil(e.items.HEAD)
+  lu.assertIs(e.complete, true)
+  inspect().Refresh()
+  WOW.advance(60)
+  lu.assertEquals(#WOW.inspects, 2) -- fresh again
+end
+
+function TestInspect:test_unanswered_inspect_times_out_and_queue_moves_on()
+  startGroup()
+  WOW.advance(9.9)
+  lu.assertEquals(WOW.inspectsCleared, 0)
+  WOW.advance(0.1)
+  lu.assertEquals(WOW.inspectsCleared, 1)
+  lu.assertEquals(guids(), { "G-a", "G-b" })
+  WOW.advance(1)
+  WOW.fire("INSPECT_READY", "G-a") -- late answer: G-b is the requested one now
+  lu.assertNil(inspect().Get("G-a"))
+  lu.assertEquals(WOW.inspectsCleared, 1)
+  WOW.fire("INSPECT_READY", "G-b")
+  lu.assertIs(inspect().Get("G-b").complete, true)
+  WOW.advance(7.9) -- t = 18.9: G-a retries at 20 (timed out at 10)
+  lu.assertEquals(#WOW.inspects, 2)
+  WOW.advance(1.1)
+  lu.assertEquals(guids(), { "G-a", "G-b", "G-a" })
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertIs(inspect().Get("G-a").complete, true)
+end
+
+function TestInspect:test_nil_link_with_item_id_is_unread_not_empty()
+  WOW.inspectable["G-a"].slots = { [16] = SWORD } -- head: id known, link not loaded
+  WOW.inspectable["G-a"].ids = { [1] = 12640 }
+  startGroup({ { "party1", "G-a" } })
+  WOW.fire("INSPECT_READY", "G-a")
+  local e = inspect().Get("G-a")
+  lu.assertIs(e.complete, false)
+  lu.assertNil(e.items.HEAD)
+  lu.assertEquals(e.items.MAINHAND.name, "Thunderfury")
+  inspect().Refresh() -- already queued for its retry: not twice
+  WOW.advance(9.9)
+  lu.assertEquals(#WOW.inspects, 1)
+  WOW.advance(0.1)
+  lu.assertEquals(guids(), { "G-a", "G-a" })
+  WOW.inspectable["G-a"].slots[1] = HELM
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertIs(inspect().Get("G-a").complete, true)
+end
+
+function TestInspect:test_self_unread_slot_rereads_after_retry()
+  WOW.inspectable[SELF] = { slots = {}, ids = { [1] = 12640 } }
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertIs(inspect().Get(SELF).complete, false)
+  WOW.inspectable[SELF].slots[1] = HELM
+  WOW.advance(9.9)
+  lu.assertIs(inspect().Get(SELF).complete, false)
+  WOW.advance(0.1)
+  lu.assertIs(inspect().Get(SELF).complete, true)
+  lu.assertEquals(#WOW.inspects, 0)
+end
+
+function TestInspect:test_failed_item_read_retried()
+  WOW.items[HELM].cached = false
+  startGroup({ { "party1", "G-a" } })
+  WOW.fire("INSPECT_READY", "G-a")
+  inspect().Refresh() -- item reads in flight: not re-queued
+  WOW.advance(6) -- ItemReader gives up after 3 tries, 2 s apart
+  lu.assertIs(inspect().Get("G-a").complete, false)
+  lu.assertEquals(#WOW.inspects, 1)
+  WOW.advance(10)
+  lu.assertEquals(guids(), { "G-a", "G-a" })
+  WOW.items[HELM].cached = true
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertIs(inspect().Get("G-a").complete, true)
+end
+
+function TestInspect:test_reads_in_flight_not_requeued()
+  WOW.items[HELM].cached = false
+  startGroup({ { "party1", "G-a" } })
+  WOW.fire("INSPECT_READY", "G-a")
+  inspect().Refresh()
+  inspect().Refresh()
+  WOW.advance(3)
+  lu.assertEquals(#WOW.inspects, 1)
+  WOW.cacheItem(HELM)
+  lu.assertIs(inspect().Get("G-a").complete, true)
+end
+
+function TestInspect:test_never_queued_twice()
+  WOW.inspectable["G-a"].inRange = false
+  startGroup({ { "party1", "G-a" } })
+  inspect().Refresh()
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  WOW.fire("UNIT_INVENTORY_CHANGED", "party1")
+  WOW.inspectable["G-a"].inRange = true
+  WOW.advance(10)
+  lu.assertEquals(guids(), { "G-a" })
+  WOW.advance(10)
+  lu.assertEquals(guids(), { "G-a" })
+end
+
+function TestInspect:test_spec_zero_stored_as_nil()
+  WOW.inspectable["G-a"].spec = nil -- GetInspectSpecialization -> 0
+  startGroup({ { "party1", "G-a" } })
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertNil(inspect().Get("G-a").specID)
+  lu.assertIs(inspect().Get("G-a").complete, true)
+end
+
+function TestInspect:test_leaver_in_flight_and_queued_dropped()
+  startGroup({ { "party1", "G-a" }, { "party2", "G-b" }, { "party3", "G-c" } })
+  lu.assertEquals(guids(), { "G-a" })
+  -- G-a (in flight) and G-b (queued) leave; G-c moves up to party1
+  WOW.group = party({ { "party1", "G-c" } })
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  lu.assertEquals(WOW.inspectsCleared, 1)
+  WOW.fire("INSPECT_READY", "G-a") -- late answer from a leaver
+  lu.assertNil(inspect().Get("G-a"))
+  WOW.advance(2)
+  lu.assertEquals(guids(), { "G-a", "G-c" })
+  lu.assertEquals(WOW.inspects[2].unit, "party1") -- unit resolved at use
+  WOW.fire("INSPECT_READY", "G-c")
+  lu.assertIs(inspect().Get("G-c").complete, true)
+  WOW.advance(60)
+  lu.assertEquals(#WOW.inspects, 2)
+end
+
+function TestInspect:test_ready_reads_unit_from_current_roster()
+  WOW.inspectable["G-c"] = { slots = { [1] = HELM } }
+  startGroup({ { "party1", "G-a" }, { "party2", "G-c" } })
+  WOW.fire("INSPECT_READY", "G-a")
+  WOW.advance(2)
+  lu.assertEquals(WOW.inspects[2].unit, "party2")
+  -- G-a leaves before G-c's answer: G-c is party1 now
+  WOW.group = party({ { "party1", "G-c" } })
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  WOW.fire("INSPECT_READY", "G-c")
+  lu.assertEquals(inspect().Get("G-c").items.HEAD.name, "Lionheart Helm")
+end
+
+function TestInspect:test_ready_with_outdated_unit_token_reads_nothing()
+  WOW.inspectable["G-d"] = { slots = { [16] = SWORD } }
+  startGroup({ { "party1", "G-a" } })
+  -- the group changes but GROUP_ROSTER_UPDATE has not arrived: party1 is G-d now
+  WOW.group = party({ { "party1", "G-d" }, { "party2", "G-a" } })
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertNil(inspect().Get("G-a")) -- never G-d's gear under G-a's GUID
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  WOW.advance(2)
+  lu.assertEquals(guids(), { "G-a", "G-d" }) -- G-a waits inspectRetrySec
+  WOW.fire("INSPECT_READY", "G-d")
+  WOW.advance(8)
+  lu.assertEquals(WOW.inspects[#WOW.inspects].guid, "G-a")
+  lu.assertEquals(WOW.inspects[#WOW.inspects].unit, "party2")
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertEquals(inspect().Get("G-a").items.HEAD.name, "Lionheart Helm")
+end
+
+function TestInspect:test_queued_member_with_outdated_unit_token_waits()
+  startGroup()
+  -- party2 is someone else now; GROUP_ROSTER_UPDATE has not arrived
+  WOW.group = party({ { "party1", "G-a" }, { "party2", "G-x" } })
+  WOW.fire("INSPECT_READY", "G-a")
+  WOW.advance(2)
+  lu.assertEquals(guids(), { "G-a" }) -- G-x not inspected in G-b's name
+end
+
+function TestInspect:test_inventory_changed_during_inspect_reinspects()
+  startGroup({ { "party1", "G-a" } })
+  WOW.fire("UNIT_INVENTORY_CHANGED", "party1") -- while G-a's inspect is in flight
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertIs(inspect().Get("G-a").complete, true)
+  WOW.advance(2)
+  lu.assertEquals(guids(), { "G-a", "G-a" })
+end
+
+function TestInspect:test_error_in_one_member_does_not_stop_queue()
+  local realCanInspect = CanInspect
+  CanInspect = function(unit)
+    if unit == "party1" then error("boom") end
+    return realCanInspect(unit)
+  end
+  startGroup()
+  lu.assertEquals(#WOW.errors, 1)
+  lu.assertEquals(guids(), { "G-b" })
+  CanInspect = realCanInspect
+  WOW.fire("INSPECT_READY", "G-b")
+  WOW.advance(10)
+  lu.assertEquals(guids(), { "G-b", "G-a" })
+end
+
+function TestInspect:test_error_in_timer_does_not_kill_queue()
+  startGroup()
+  WOW.fire("INSPECT_READY", "G-a") -- G-a done; G-b waits for the gap timer
+  local realLockdown = InCombatLockdown
+  InCombatLockdown = function() error("boom") end
+  WOW.advance(2) -- the pump timer itself fails
+  lu.assertEquals(#WOW.errors, 1)
+  lu.assertEquals(#WOW.inspects, 1)
+  InCombatLockdown = realLockdown
+  WOW.advance(10) -- the pump tries again after inspectRetrySec
+  lu.assertEquals(guids(), { "G-a", "G-b" })
+end
+
+function TestInspect:test_defaults_read_at_call_time()
+  self.ns.Defaults.inspectGapSec = 5
+  self.ns.Defaults.inspectRetrySec = 3
+  startGroup()
+  WOW.fire("INSPECT_READY", "G-a")
+  WOW.advance(4.9)
+  lu.assertEquals(#WOW.inspects, 1)
+  WOW.advance(0.1)
+  lu.assertEquals(guids(), { "G-a", "G-b" })
+  WOW.advance(3) -- G-b unanswered: times out after 3 s
+  lu.assertEquals(WOW.inspectsCleared, 2)
+end
+
+function TestInspect:test_works_without_optional_apis()
+  self.ns = WOW.boot(function()
+    WOW.unknownEvents.UNIT_INVENTORY_CHANGED = true
+    WOW.unknownEvents.PLAYER_EQUIPMENT_CHANGED = true
+    WOW.items[HELM] = item("Lionheart Helm", "INVTYPE_HEAD")
+    WOW.inspectable["G-a"] = { slots = { [1] = HELM }, ids = { [2] = 1 } }
+  end)
+  ClearInspectPlayer = nil
+  GetInventoryItemID = nil
+  startGroup({ { "party1", "G-a" } })
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertIs(inspect().Get("G-a").complete, true) -- no item-ID API: unknowable, empty
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestInspect:test_get_unknown_guid_is_nil()
+  lu.assertNil(inspect().Get("G-nobody"))
+end

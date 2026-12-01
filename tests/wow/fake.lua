@@ -64,6 +64,24 @@
 --                          exists: WOW.defaultPlayer (guid "Player-1-SELF", name "Self",
 --                          WARRIOR, level 60); a group without a "player" member still
 --                          has that default player. Reset to nil.
+--   WOW.inspectable        [guid] = { canInspect = false (default true), inRange = false
+--                          (default true), spec = number|nil, slots = { [slot] = link },
+--                          ids = { [slot] = itemID } } backing the inspect and gear APIs
+--                          for that unit's GUID (the player's own entry included):
+--                          GetInventoryItemLink(unit, slot) -> slots[slot];
+--                          GetInventoryItemID(unit, slot) -> ids[slot], else the id in
+--                          slots[slot]'s link (ids without a link = "item known, link not
+--                          loaded yet"); GetInspectSpecialization(unit) -> spec or 0;
+--                          CanInspect(unit) / CheckInteractDistance(unit, n) -> true for
+--                          an existing unit unless canInspect / inRange == false.
+--                          GetSpecialization() -> 1 when the player's entry has a spec
+--                          (else nil); GetSpecializationInfo(1) -> that spec ID, "Spec".
+--                          Reset to {}.
+--   WOW.inspects           { {unit=, guid=, at=}, ... } one per NotifyInspect(unit) call.
+--                          NotifyInspect never fires INSPECT_READY: tests fire it
+--                          (WOW.fire("INSPECT_READY", guid)). Reset to {}.
+--   WOW.inspectsCleared    Count of ClearInspectPlayer() calls. Reset to 0.
+--   WOW.inCombat           What InCombatLockdown() returns. Reset to false.
 --   WOW.realPrint          The real print, for debugging a test.
 --   (LuaUnit keeps the real print on its own; tests/run.lua's header explains,
 --   and documents RUNNER.tocFiles / RUNNER.listDir for test files.)
@@ -81,6 +99,10 @@
 --     Widgets are empty tables (state lives in a weak-keyed side table), so addon
 --     code may set any field on them (row.name = fs) without breaking the fake.
 --   C_Timer.After(sec, fn), GetTime()
+--   NotifyInspect, ClearInspectPlayer, CanInspect, CheckInteractDistance,
+--   InCombatLockdown, GetInventoryItemLink, GetInventoryItemID,
+--   GetInspectSpecialization, GetSpecialization, GetSpecializationInfo
+--     (see WOW.inspectable above)
 --   C_ChatInfo.SendChatMessage(msg, chatType, language, target),
 --   SendChatMessage(msg, chatType, language, target),
 --   C_ChatInfo.SendAddonMessage(prefix, msg, chatType, target) -> 0
@@ -252,6 +274,48 @@ local function defineGlobals()
   UnitLevel = function(unit) local m = unitInfo(unit); return m and m.level end
   UnitIsGroupLeader = function(unit) local m = unitInfo(unit); return m and m.leader == true or false end
 
+  local function gear(unit)
+    local m = unitInfo(unit)
+    return m and WOW.inspectable[m.guid]
+  end
+  NotifyInspect = function(unit)
+    WOW.inspects[#WOW.inspects + 1] = { unit = unit, guid = UnitGUID(unit), at = WOW.now }
+  end
+  ClearInspectPlayer = function() WOW.inspectsCleared = WOW.inspectsCleared + 1 end
+  CanInspect = function(unit)
+    local g = gear(unit)
+    return UnitExists(unit) and not (g and g.canInspect == false)
+  end
+  CheckInteractDistance = function(unit)
+    local g = gear(unit)
+    return UnitExists(unit) and not (g and g.inRange == false)
+  end
+  InCombatLockdown = function() return WOW.inCombat end
+  GetInventoryItemLink = function(unit, slot)
+    local g = gear(unit)
+    return g and g.slots and g.slots[slot]
+  end
+  GetInventoryItemID = function(unit, slot)
+    local g = gear(unit)
+    if not g then return nil end
+    local id = g.ids and g.ids[slot]
+    if id then return id end
+    local link = g.slots and g.slots[slot]
+    return link and tonumber(link:match("item:(%d+)"))
+  end
+  GetInspectSpecialization = function(unit)
+    local g = gear(unit)
+    return g and g.spec or 0
+  end
+  GetSpecialization = function()
+    local g = gear("player")
+    if g and g.spec then return 1 end
+  end
+  GetSpecializationInfo = function(index)
+    local g = gear("player")
+    if index == 1 and g and g.spec then return g.spec, "Spec" end
+  end
+
   print = function(...)
     local parts = {}
     for i = 1, select("#", ...) do parts[i] = tostring((select(i, ...))) end
@@ -289,6 +353,10 @@ function WOW.reset()
   WOW.metadata = { NeedSense = { Version = "test" } }
   WOW.unknownEvents = {}
   WOW.group = nil
+  WOW.inspectable = {}
+  WOW.inspects = {}
+  WOW.inspectsCleared = 0
+  WOW.inCombat = false
   WOW.defaultPlayer = { unit = "player", guid = "Player-1-SELF", first = "Self", classToken = "WARRIOR", level = 60 }
   NeedSenseDB = nil
   defineGlobals()
