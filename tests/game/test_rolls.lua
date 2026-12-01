@@ -634,3 +634,25 @@ function TestRolls:test_backup_after_roll_closed_not_posted()
   WOW.advance(200)
   lu.assertEquals(WOW.sent, party(lines))
 end
+
+-- C4: a roll's seen mark ends with its deadline.
+function TestRolls:test_seen_mark_expires_after_deadline()
+  local ns = self.ns
+  local link = helm()
+  local lines = expectedLines(ns, link)
+  openRoll(7, link, true, 3000)
+  WOW.advance(0)
+  openRoll(7, link, true, 3000) -- within its time: the same roll
+  WOW.advance(0)
+  lu.assertEquals(WOW.sent, party(lines))
+  WOW.advance(4) -- the roll is over; a reused ID is a new roll
+  openRoll(7, link, true, 3000)
+  WOW.advance(0)
+  lu.assertEquals(WOW.sent, party(concat(lines, lines)))
+  -- a BoE roll's mark expires too
+  openRoll(8, link, false, 3000)
+  WOW.advance(4)
+  openRoll(8, link, true, 3000)
+  WOW.advance(0)
+  lu.assertEquals(#WOW.sent, 3 * #lines)
+end

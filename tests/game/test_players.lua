@@ -248,3 +248,12 @@ function TestPlayers:test_shared_table_entry_wins_over_client()
   lu.assertNil(p.talentSpec)
   lu.assertTrue(p.roleUnclear)
 end
+
+function TestPlayers:test_snapshot_sort_tolerates_a_nil_name()
+  WOW.group.members[#WOW.group.members + 1] = member("party2", "G-noname", nil, "MAGE", "NONE")
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  local snap = self.ns.Players.Snapshot()
+  lu.assertEquals(#snap, 3)
+  lu.assertEquals(snap[1].guid, "G-noname") -- a nil name sorts as ""
+  lu.assertEquals(snap[2].guid, "G-grom")
+end

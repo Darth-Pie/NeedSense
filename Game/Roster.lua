@@ -4,8 +4,9 @@ local _, ns = ...
 --
 -- Members() -> { [guid] = { guid=, unit=, name="First Last", class=TOKEN|nil,
 --   level=number|nil, leader=bool } }. It is the roster as last rebuilt (on
---   GROUP_ROSTER_UPDATE, PLAYER_ENTERING_WORLD, UNIT_LEVEL), not a fresh scan:
---   callers must not mutate it. A unit without a GUID yet is skipped.
+--   GROUP_ROSTER_UPDATE, PLAYER_ENTERING_WORLD, and UNIT_LEVEL / UNIT_NAME_UPDATE
+--   for a group unit), not a fresh scan: callers must not mutate it. A unit
+--   without a GUID yet is skipped. An empty-string surname counts as none.
 -- Session() -> { id=, declarations={ [guid]={ specId=, source= } }, introDone=bool }.
 --   Exactly one current session, never nil (id 1 from load). It is replaced by a
 --   fresh one (id+1) on every IsInGroup() transition, before OnChange callbacks run.
@@ -30,10 +31,11 @@ local function addUnit(unit, into)
   if not guid or into[guid] then return end
   local first, last = UnitName(unit)
   local _, class = UnitClass(unit)
+  if last == "" then last = nil end -- an empty surname is none: no trailing space
   into[guid] = {
     guid = guid,
     unit = unit,
-    name = last and (first .. " " .. last) or first,
+    name = (first and last) and (first .. " " .. last) or first,
     class = class,
     level = UnitLevel(unit),
     leader = UnitIsGroupLeader(unit) and true or false,
@@ -85,11 +87,14 @@ rebuild() -- initial scan; no listeners yet
 
 ns.Addon.On("GROUP_ROSTER_UPDATE", rebuild)
 ns.Addon.On("PLAYER_ENTERING_WORLD", rebuild)
-ns.Addon.On("UNIT_LEVEL", function(unit)
-  -- fires for any unit (target, nameplates); only group units matter
+-- UNIT_LEVEL and UNIT_NAME_UPDATE fire for any unit (target, nameplates); only
+-- group units matter. A name read as "Unknown" is corrected on UNIT_NAME_UPDATE.
+local function onGroupUnit(unit)
   if unit == "player" or (type(unit) == "string" and (unit:match("^party%d$") or unit:match("^raid%d+$"))) then
     rebuild()
   end
-end)
+end
+ns.Addon.On("UNIT_LEVEL", onGroupUnit)
+ns.Addon.On("UNIT_NAME_UPDATE", onGroupUnit) -- fine if the client rejects it (P47)
 -- GROUP_LEFT may not exist on Forever; leaving is also seen via the events above
-pcall(ns.Addon.On, "GROUP_LEFT", rebuild)
+ns.Addon.On("GROUP_LEFT", rebuild)

@@ -21,17 +21,34 @@ frame:SetScript("OnEvent", function(_, event, ...)
   end
 end)
 
--- fn(...) receives the event's arguments without the event name.
+-- On(event, fn) -> bool. fn(...) receives the event's arguments without the event
+-- name. Never raises (P47): returns false when the client rejects the event name
+-- (nothing is recorded, so a later On for it can retry) and remembers the name for
+-- Rejected(); true once the event is registered.
+local rejected = {} -- [event] = true: the client refused to register it
+
 function Addon.On(event, fn)
   local list = handlers[event]
   if not list then
     -- register first: if the client rejects the event, nothing is recorded
-    -- and a later On for it can retry
-    frame:RegisterEvent(event)
+    if not pcall(frame.RegisterEvent, frame, event) then
+      rejected[event] = true
+      return false
+    end
+    rejected[event] = nil
     list = {}
     handlers[event] = list
   end
   list[#list + 1] = fn
+  return true
+end
+
+-- Rejected() -> { name, ... }: the event names this client refused, sorted, once each.
+function Addon.Rejected()
+  local out = {}
+  for event in pairs(rejected) do out[#out + 1] = event end
+  table.sort(out)
+  return out
 end
 
 -- The TOC's ## Version, or "dev" when the client offers no metadata API.

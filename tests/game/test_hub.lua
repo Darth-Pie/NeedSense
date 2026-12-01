@@ -152,3 +152,18 @@ function TestHub:test_bang_ns_refreshes_the_open_page()
   lu.assertEquals(ns.Roster.Declaration(GROM), "SHAMAN_ENHANCEMENT")
   lu.assertEquals(self.renders, n + 1)
 end
+
+-- P47: the About page names the events this client rejected.
+function TestHub:test_about_lists_rejected_events()
+  local ns = self.ns
+  ns.Hub.Show("About")
+  local about = hub().pages.about
+  lu.assertFalse(about.rejected:IsShown())
+  WOW.unknownEvents.ZED_EVENT = true
+  WOW.unknownEvents.ALPHA_EVENT = true
+  ns.Addon.On("ZED_EVENT", function() end)
+  ns.Addon.On("ALPHA_EVENT", function() end)
+  ns.Hub.Refresh()
+  lu.assertTrue(about.rejected:IsShown())
+  lu.assertEquals(about.rejected:GetText(), "Not available on this client: ALPHA_EVENT, ZED_EVENT")
+end

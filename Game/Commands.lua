@@ -155,5 +155,5 @@ local function onGroupChat(text, ...)
 end
 
 for _, event in ipairs(CHAT_EVENTS) do
-  pcall(ns.Addon.On, event, onGroupChat) -- a client may not know every chat event
+  ns.Addon.On(event, onGroupChat) -- a client may not know every chat event (P47: no raise)
 end

@@ -52,13 +52,54 @@ end
 function TestAddon:test_failed_registration_records_nothing_and_can_retry()
   local ran = {}
   WOW.unknownEvents.NEEDSENSE_UNREGISTERED_EVENT = true
-  local ok, err = pcall(self.ns.Addon.On, "NEEDSENSE_UNREGISTERED_EVENT", function() ran[#ran + 1] = "first" end)
-  lu.assertFalse(ok)
-  lu.assertStrContains(tostring(err), "NEEDSENSE_UNREGISTERED_EVENT")
+  -- P47: On never raises; it says false and remembers the rejected name
+  lu.assertIs(self.ns.Addon.On("NEEDSENSE_UNREGISTERED_EVENT", function() ran[#ran + 1] = "first" end), false)
+  lu.assertEquals(self.ns.Addon.Rejected(), { "NEEDSENSE_UNREGISTERED_EVENT" })
   WOW.unknownEvents.NEEDSENSE_UNREGISTERED_EVENT = nil
-  self.ns.Addon.On("NEEDSENSE_UNREGISTERED_EVENT", function() ran[#ran + 1] = "second" end)
+  lu.assertIs(self.ns.Addon.On("NEEDSENSE_UNREGISTERED_EVENT", function() ran[#ran + 1] = "second" end), true)
   WOW.fire("NEEDSENSE_UNREGISTERED_EVENT", "player")
   lu.assertEquals(ran, { "second" })
+  lu.assertEquals(self.ns.Addon.Rejected(), {}) -- registered after all
+  lu.assertIs(self.ns.Addon.On("NEEDSENSE_UNREGISTERED_EVENT", function() end), true) -- already registered
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestAddon:test_rejected_names_sorted_without_duplicates()
+  WOW.unknownEvents.ZED_EVENT = true
+  WOW.unknownEvents.ALPHA_EVENT = true
+  local A = self.ns.Addon
+  lu.assertEquals(A.Rejected(), {})
+  A.On("ZED_EVENT", function() end)
+  A.On("ALPHA_EVENT", function() end)
+  A.On("ZED_EVENT", function() end)
+  lu.assertEquals(A.Rejected(), { "ALPHA_EVENT", "ZED_EVENT" })
+  local list = A.Rejected()
+  list[1] = "X" -- a copy
+  lu.assertEquals(A.Rejected(), { "ALPHA_EVENT", "ZED_EVENT" })
+end
+
+function TestAddon:test_rejected_event_cannot_abort_a_file()
+  -- M11: three events registered without a guard; Inspect registers INSPECT_READY
+  -- after PLAYER_REGEN_ENABLED, so an abort there would stop it
+  local ns = WOW.boot(function()
+    WOW.unknownEvents.GET_ITEM_INFO_RECEIVED = true
+    WOW.unknownEvents.UNIT_LEVEL = true
+    WOW.unknownEvents.PLAYER_REGEN_ENABLED = true
+  end)
+  lu.assertEquals(ns.Addon.Rejected(), { "GET_ITEM_INFO_RECEIVED", "PLAYER_REGEN_ENABLED", "UNIT_LEVEL" })
+  lu.assertNotNil(ns.Rolls) -- every file loaded
+  lu.assertNotNil(ns.Hub)
+  WOW.inspectable["G-a"] = { slots = {} }
+  WOW.group = { raid = false, members = {
+    { unit = "player", guid = "Player-1-SELF", first = "Self", classToken = "WARRIOR", level = 60 },
+    { unit = "party1", guid = "G-a", first = "A", classToken = "MAGE", level = 60 },
+  } }
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  lu.assertEquals(#WOW.inspects, 1)
+  lu.assertTrue(ns.Inspect.Pending("G-a"))
+  WOW.fire("INSPECT_READY", "G-a") -- still handled
+  lu.assertEquals(WOW.inspectsCleared, 1)
+  lu.assertEquals(#WOW.errors, 0)
 end
 
 function TestAddon:test_first_load_creates_saved_tables()

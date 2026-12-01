@@ -26,6 +26,7 @@ local L = {
   aboutLinks = "Source and documentation: https://github.com/Darth-Pie/needsense\n"
     .. "README.md: installing and using NeedSense\n"
     .. "docs/adding-sources.md: adding a stat-weight source",
+  aboutRejected = "Not available on this client: %s", -- events the client refused (P47)
 }
 
 local FRAME_NAME, WIDTH, HEIGHT = "NeedSenseHub", 720, 440
@@ -40,7 +41,8 @@ local AREA_H = PAGE_H - TOP - BOTTOM                 -- 382
 local frame
 local current = "group"
 
--- The About page: the version, what NeedSense does, and where to read more (plain text: the client can't open links).
+-- The About page: the version, what NeedSense does, where to read more (plain text: the client can't open links), and
+-- the events this client refused to register (ns.Addon.Rejected, P47), when there are any.
 local About = {}
 
 function About.Build(parent)
@@ -55,11 +57,22 @@ function About.Build(parent)
   page.links = skin.text(page, "small", "dim", AREA_W)
   page.links:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -90)
   page.links:SetText(L.aboutLinks)
+  page.rejected = skin.text(page, "small", "dim", AREA_W)
+  page.rejected:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -150)
+  page.rejected:Hide()
   return page
 end
 
 function About.Render(page)
   page.version:SetText(L.aboutVersion:format(ns.Addon.Version()))
+  local rejected = ns.Addon.Rejected()
+  if #rejected > 0 then
+    page.rejected:SetText(L.aboutRejected:format(table.concat(rejected, ", ")))
+    page.rejected:Show()
+  else
+    page.rejected:SetText("")
+    page.rejected:Hide()
+  end
 end
 
 -- The page list, in order. Plan 3 adds Reputation and Plan 4 Settings.

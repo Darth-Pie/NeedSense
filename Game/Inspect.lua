@@ -29,6 +29,9 @@ local _, ns = ...
 -- others. A request with no matching INSPECT_READY within inspectRetrySec is
 -- abandoned and the member retried after inspectRetrySec. INSPECT_READY for any
 -- other GUID (other addons inspect too, client notes #4) is ignored.
+-- While the game's Inspect window is open (InspectFrame:IsShown(), existence-checked)
+-- the queue calls neither NotifyInspect nor ClearInspectPlayer and looks again
+-- after inspectRetrySec.
 -- ns.Defaults.inspectGapSec / inspectStaleSec / inspectRetrySec are read at call time.
 local Inspect = {}
 ns.Inspect = Inspect
@@ -66,7 +69,15 @@ local function retrySec() return ns.Defaults.inspectRetrySec end
 
 local function selfGuid() return UnitGUID("player") end
 
+-- The game's own Inspect window is open (existence-checked): the queue must not
+-- switch or blank what the user is looking at.
+local function inspectWindowOpen()
+  local f = InspectFrame
+  return type(f) == "table" and type(f.IsShown) == "function" and f:IsShown() and true or false
+end
+
 local function clearInspect()
+  if inspectWindowOpen() then return end -- the user's inspect, not ours to clear
   if ClearInspectPlayer then ClearInspectPlayer() end
 end
 
@@ -248,6 +259,10 @@ end
 
 pump = function()
   if inflight or InCombatLockdown() then return end -- PLAYER_REGEN_ENABLED resumes
+  if inspectWindowOpen() then -- the user is inspecting: look again later
+    if #queue > 0 then wake(retrySec()) end
+    return
+  end
   local now = GetTime()
   local gap = ns.Defaults.inspectGapSec
   if lastNotify and now < lastNotify + gap then
@@ -362,7 +377,7 @@ local function invalidate(guid)
   safePump()
 end
 
-pcall(ns.Addon.On, "UNIT_INVENTORY_CHANGED", function(unit)
+ns.Addon.On("UNIT_INVENTORY_CHANGED", function(unit)
   local guid = UnitGUID(unit)
   if not guid then return end
   if guid == selfGuid() then
@@ -376,7 +391,8 @@ pcall(ns.Addon.On, "UNIT_INVENTORY_CHANGED", function(unit)
   end
 end)
 
-equipmentEvent = pcall(ns.Addon.On, "PLAYER_EQUIPMENT_CHANGED", function()
+-- false when the client rejects the event (P47): UNIT_INVENTORY_CHANGED covers the player
+equipmentEvent = ns.Addon.On("PLAYER_EQUIPMENT_CHANGED", function()
   local guid = selfGuid()
   if not guid then return end
   stale[guid] = true

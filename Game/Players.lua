@@ -6,8 +6,8 @@ local _, ns = ...
 -- Build(guid) -> Player | nil. nil for a GUID not in the roster and for a member
 --   whose class isn't known yet. The Player's `equipped` SHARES the cached Items
 --   (read-only for callers); use Snapshot() for tables you keep.
--- Snapshot() -> { Player... } every buildable roster member, sorted by name then
---   GUID, with everything (each Item and its `stats` included) deep-copied: later
+-- Snapshot() -> { Player... } every buildable roster member, sorted by name (nil as "")
+--   then GUID, with everything (each Item and its `stats` included) deep-copied: later
 --   changes to the roster, cache or declarations don't show through, nor do edits
 --   to the snapshot reach them.
 --
@@ -95,7 +95,8 @@ function Players.Snapshot()
     if p then list[#list + 1] = copy(p) end
   end
   table.sort(list, function(a, b)
-    if a.name ~= b.name then return a.name < b.name end
+    local an, bn = a.name or "", b.name or "" -- nil-safe: a nil name sorts as ""
+    if an ~= bn then return an < bn end
     return a.guid < b.guid
   end)
   return list

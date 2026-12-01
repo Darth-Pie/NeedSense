@@ -224,3 +224,36 @@ function TestRoster:test_clear_removes_a_declaration()
   lu.assertEquals(R.Declaration("G-b"), "MAGE_FROST")
   lu.assertEquals(#WOW.errors, 0)
 end
+
+-- C3: names that arrive late, and empty surnames.
+function TestRoster:test_unit_name_update_rebuilds()
+  WOW.group = party()
+  WOW.group.members[2].first, WOW.group.members[2].last = "Unknown", nil
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  lu.assertEquals(self.ns.Roster.Members()["G-grom"].name, "Unknown")
+  WOW.group.members[2].first, WOW.group.members[2].last = "Grom", "Ironhide"
+  WOW.fire("UNIT_NAME_UPDATE", "party1")
+  lu.assertEquals(self.ns.Roster.Members()["G-grom"].name, "Grom Ironhide")
+  local calls = 0
+  self.ns.Roster.OnChange(function() calls = calls + 1 end)
+  WOW.fire("UNIT_NAME_UPDATE", "target")
+  WOW.fire("UNIT_NAME_UPDATE", "nameplate2")
+  lu.assertEquals(calls, 0)
+  WOW.fire("UNIT_NAME_UPDATE", "player")
+  WOW.fire("UNIT_NAME_UPDATE", "raid12")
+  lu.assertEquals(calls, 2)
+end
+
+function TestRoster:test_unit_name_update_rejected_is_fine()
+  local ns = WOW.boot(function() WOW.unknownEvents.UNIT_NAME_UPDATE = true end)
+  lu.assertEquals(ns.Addon.Rejected(), { "UNIT_NAME_UPDATE" })
+  lu.assertNotNil(ns.Roster.Members()["Player-1-SELF"])
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestRoster:test_empty_surname_counts_as_none()
+  WOW.group = party()
+  WOW.group.members[2].last = ""
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  lu.assertEquals(self.ns.Roster.Members()["G-grom"].name, "Grom")
+end

@@ -695,3 +695,49 @@ function TestInspect:test_onupdate_errors_isolated()
   lu.assertStrContains(tostring(WOW.errors[1]), "boom")
   lu.assertIs(inspect().Get("G-a").complete, true)
 end
+
+-- C2: the game's own Inspect window is open: the queue leaves it alone.
+local function openInspectWindow()
+  local f = CreateFrame("Frame", "InspectFrame")
+  f:Show()
+  return f
+end
+
+function TestInspect:test_waits_while_inspect_window_open()
+  local window = openInspectWindow()
+  startGroup()
+  lu.assertEquals(#WOW.inspects, 0)
+  local retry = self.ns.Defaults.inspectRetrySec
+  WOW.advance(retry * 3)
+  lu.assertEquals(#WOW.inspects, 0) -- still open: still waiting
+  window:Hide()
+  WOW.advance(retry)
+  lu.assertEquals(guids(), { "G-a" })
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestInspect:test_no_clear_while_inspect_window_open()
+  startGroup()
+  lu.assertEquals(guids(), { "G-a" })
+  local window = openInspectWindow() -- the user inspects someone meanwhile
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertEquals(WOW.inspectsCleared, 0)
+  lu.assertIs(inspect().Get("G-a").complete, true) -- our answer is still read
+  WOW.advance(self.ns.Defaults.inspectRetrySec * 2)
+  lu.assertEquals(guids(), { "G-a" }) -- G-b waits for the window
+  window:Hide()
+  WOW.advance(self.ns.Defaults.inspectRetrySec)
+  lu.assertEquals(guids(), { "G-a", "G-b" })
+  -- an unanswered request times out without clearing while the window is open
+  openInspectWindow()
+  local cleared = WOW.inspectsCleared
+  WOW.advance(self.ns.Defaults.inspectRetrySec)
+  lu.assertEquals(WOW.inspectsCleared, cleared)
+end
+
+function TestInspect:test_inspect_frame_without_isshown_is_ignored()
+  InspectFrame = {} -- existence-checked: not a frame we can ask
+  startGroup()
+  lu.assertEquals(guids(), { "G-a" })
+  InspectFrame = nil
+end

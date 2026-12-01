@@ -13,7 +13,8 @@ local _, ns = ...
 --   hands them to geterrorhandler().
 --
 -- On START_LOOT_ROLL(rollID, rollTimeMs, lootHandle), synchronously: a rollID
--- already seen is ignored (P36), as is a roll that isn't Bind-on-Pickup
+-- already seen is ignored (P36) until that roll's time is up (then its mark is
+-- dropped), as is a roll that isn't Bind-on-Pickup
 -- (GetLootRollItemInfo's 5th return) or has no item link. Otherwise the group is
 -- snapshotted at once (Players.Snapshot, Review Focus 3) and the roll queued.
 -- Only the BoP check happens here; every rule stays in Core.
@@ -30,7 +31,7 @@ local Rolls = {}
 ns.Rolls = Rolls
 
 local queue = {}    -- { { rollID=, link=, players=, deadline= }, ... } sorted by rollID
-local seen = {}     -- [rollID] = true: already taken (judged once)
+local seen = {}     -- [rollID] = deadline: already taken (judged once) until its time is up
 local frameArmed = false
 
 local function report(err) geterrorhandler()(err) end
@@ -93,17 +94,26 @@ local function enqueue(roll)
   armFrame()
 end
 
+-- Drops the seen marks of rolls whose time is up, so the table can't grow for a
+-- whole session and a reused rollID is a new roll.
+local function expireSeen(now)
+  for id, deadline in pairs(seen) do
+    if now > deadline then seen[id] = nil end
+  end
+end
+
 ns.Addon.On("START_LOOT_ROLL", function(rollID, rollTimeMs)
-  if rollID == nil or seen[rollID] then return end
-  seen[rollID] = true
+  if rollID == nil then return end
+  local now = GetTime()
+  expireSeen(now)
+  if seen[rollID] then return end
+  local ms = tonumber(rollTimeMs)
+  local deadline = ms and now + ms / 1000 or math.huge -- no time given: no limit
+  seen[rollID] = deadline
   local bindOnPickUp = select(5, GetLootRollItemInfo(rollID))
   if not bindOnPickUp then return end
   local link = GetLootRollItemLink(rollID)
   if not link then return end
   local players = ns.Players.Snapshot()
-  local ms = tonumber(rollTimeMs)
-  enqueue({
-    rollID = rollID, link = link, players = players,
-    deadline = ms and GetTime() + ms / 1000 or math.huge, -- no time given: no limit
-  })
+  enqueue({ rollID = rollID, link = link, players = players, deadline = deadline })
 end)
