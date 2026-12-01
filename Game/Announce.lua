@@ -12,6 +12,10 @@ local _, ns = ...
 --   As the announcer: sends every line now, unless another sender's
 --   "[NeedSense]" line containing key (plain find) was seen in the last
 --   Defaults.announceSeenSec (no check when key is nil).
+--   An item-link key matches by item identity, not the whole link (P33): a seen
+--   line matches if it holds "item:<id>:" or the link's "[Name]" (the bare-name
+--   form Format falls back to, R14); links carry the viewer's level and spec,
+--   so two clients' links for one item differ. Any other key: plain find.
 --   Otherwise, with a key (P30): a backup. After Defaults.announceBackupSec x
 --   rank (the player's 1-based place by GUID among the known users minus the
 --   announcer) it sends every line, unless the session changed, announce went
@@ -23,7 +27,8 @@ local _, ns = ...
 --
 -- Seen-line guard (P29): "[NeedSense]" lines in group chat from other senders
 -- (chat event arg 12, the sender GUID, isn't the player's; no GUID counts as
--- someone else). Our own lines never suppress our own posts.
+-- someone else). Our own lines never suppress our own posts. Another sender's
+-- Format.Intro() line marks our session's intro done, so our HERE says 1.
 --
 -- Hidden comms (P27, P28, P32), prefix "NeedSense", accepted only on PARTY,
 -- RAID and INSTANCE_CHAT:
@@ -121,8 +126,10 @@ local function election()
 end
 
 function Announce.IsAnnouncer()
+  local me = myGuid()
+  if not me then return false end
   local _, announcer = election()
-  return announcer ~= nil and announcer == myGuid()
+  return announcer == me
 end
 
 -- Drops entries older than the seen window (the list is oldest first).
@@ -137,10 +144,22 @@ local function pruneSeen(now)
   end
 end
 
-local function wasSeen(key)
+-- The plain-find needles a key stands for (P33).
+local function needlesFor(key)
+  local id = key:match("item:(%d+)")
+  if not id then return { key } end
+  local needles = { "item:" .. id .. ":" }
+  local name = key:match("|h(%[.-%])|h")
+  if name then needles[2] = name end
+  return needles
+end
+
+local function wasSeen(needles)
   pruneSeen(GetTime())
   for _, entry in ipairs(seen) do
-    if entry.text:find(key, 1, true) then return true end
+    for _, needle in ipairs(needles) do
+      if entry.text:find(needle, 1, true) then return true end
+    end
   end
   return false
 end
@@ -167,7 +186,7 @@ local function backupRank(users, announcer)
   return rank + 1
 end
 
-local function scheduleBackup(lines, key, users, announcer)
+local function scheduleBackup(lines, needles, users, announcer)
   local id = sessionId
   local copy = {}
   for i, line in ipairs(lines) do copy[i] = line end
@@ -175,7 +194,7 @@ local function scheduleBackup(lines, key, users, announcer)
   C_Timer.After(wait, function()
     if ns.Roster.Session().id ~= id or not ns.Defaults.announce then return end
     local channel = Announce.Channel()
-    if not channel or wasSeen(key) then return end
+    if not channel or wasSeen(needles) then return end
     sendLines(copy, channel)
   end)
 end
@@ -185,10 +204,13 @@ function Announce.Post(lines, key)
   local channel = Announce.Channel()
   if not channel then return false end
   if type(lines) ~= "table" or #lines == 0 then return false end
-  if key ~= nil and wasSeen(key) then return false end
+  local needles = key ~= nil and needlesFor(key) or nil
+  if needles and wasSeen(needles) then return false end
+  local me = myGuid()
+  if not me then return false end -- no election without our own GUID
   local users, announcer = election()
-  if announcer == myGuid() then return sendLines(lines, channel) end
-  if key ~= nil then scheduleBackup(lines, key, users, announcer) end
+  if announcer == me then return sendLines(lines, channel) end
+  if needles then scheduleBackup(lines, needles, users, announcer) end
   return false
 end
 
@@ -252,6 +274,7 @@ local function onGroupChat(text, ...)
   if type(text) ~= "string" or text:sub(1, #LINE_PREFIX) ~= LINE_PREFIX then return end
   local senderGuid = select(11, ...) -- the event's 12th argument
   if senderGuid ~= nil and senderGuid == myGuid() then return end -- our own line
+  if text == ns.Format.Intro() then ns.Roster.Session().introDone = true end
   local now = GetTime()
   pruneSeen(now)
   seen[#seen + 1] = { text = text, at = now }

@@ -310,6 +310,73 @@ function TestAnnounce:test_other_senders_line_still_suppresses()
   lu.assertEquals(WOW.sent, {})
 end
 
+-- The same item as LINK seen by a player of another level and spec: the
+-- client fills linkLevel and specializationID from the viewer.
+local LINK_OTHER_VIEWER = "|cff0070dd|Hitem:12345::::::::42:263::::|h[Gutgore Ripper]|h|r"
+
+function TestAnnounce:test_seen_line_matches_link_with_other_level_and_spec()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW }, SELF))
+  chat("[NeedSense] " .. LINK_OTHER_VIEWER .. " -> Grom", nil, HIGH)
+  lu.assertFalse(self.A.Post({ "[NeedSense] " .. LINK .. " -> Self" }, LINK))
+  -- the id alone matches too (a key whose name part can't be read)
+  lu.assertFalse(self.A.Post({ "[NeedSense] x" }, "item:12345::::::::60:::::"))
+  lu.assertEquals(WOW.sent, {})
+end
+
+function TestAnnounce:test_seen_line_matches_bare_name_form()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW }, SELF))
+  chat("[NeedSense] [Gutgore Ripper] -> Grom (couldn't check: 3 players)", nil, HIGH) -- R14 short form
+  lu.assertFalse(self.A.Post({ "[NeedSense] " .. LINK .. " -> Self" }, LINK))
+  lu.assertEquals(WOW.sent, {})
+end
+
+function TestAnnounce:test_different_item_does_not_suppress()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW }, SELF))
+  local short = "|cff0070dd|Hitem:1234::::::::60:::::|h[Thrash Blade]|h|r"
+  chat("[NeedSense] " .. LINK .. " -> Grom", nil, HIGH) -- item:12345: starts with item:1234
+  chat("[NeedSense] [Thrash Bladed Axe] -> Grom", nil, HIGH) -- a longer name
+  lu.assertTrue(self.A.Post({ "[NeedSense] " .. short .. " -> Self" }, short))
+end
+
+function TestAnnounce:test_backup_matches_announcers_link_from_other_viewer()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW }, OTHER))
+  hello(LOW)
+  lu.assertFalse(self.A.Post({ "[NeedSense] " .. LINK }, LINK))
+  chat("[NeedSense] " .. LINK_OTHER_VIEWER .. " -> Grom", nil, LOW)
+  WOW.advance(60)
+  lu.assertEquals(WOW.sent, {})
+end
+
+function TestAnnounce:test_post_never_sends_without_own_guid()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW }, SELF))
+  local realGuid = UnitGUID
+  UnitGUID = function(unit) if unit ~= "player" then return realGuid(unit) end end
+  lu.assertFalse(self.A.IsAnnouncer())
+  lu.assertFalse(self.A.Post({ "[NeedSense] x" }, nil))
+  lu.assertFalse(self.A.Post({ "[NeedSense] " .. LINK }, LINK))
+  WOW.advance(60)
+  lu.assertEquals(WOW.sent, {})
+end
+
+function TestAnnounce:test_others_intro_line_marks_intro_done()
+  join(party({ HIGH }, SELF))
+  chat("[NeedSense] something else", nil, HIGH)
+  lu.assertFalse(self.ns.Roster.Session().introDone)
+  chat(self.ns.Format.Intro(), nil, SELF) -- our own echo: not someone else's intro
+  lu.assertFalse(self.ns.Roster.Session().introDone)
+  chat(self.ns.Format.Intro(), nil, HIGH)
+  lu.assertTrue(self.ns.Roster.Session().introDone)
+  WOW.advance(self.ns.Defaults.introDelaySec)
+  lu.assertEquals(WOW.sent, {})
+  hello(HIGH)
+  lu.assertEquals(comms("HERE")[1].msg, "HERE test " .. SELF .. " 1")
+end
+
 function TestAnnounce:test_offline_lower_peer_does_not_stay_announcer()
   join(party({ LOW }, HIGH))
   hello(LOW)
