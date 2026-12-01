@@ -158,3 +158,93 @@ function TestPlayers:test_snapshot_is_isolated_from_later_changes()
   lu.assertNotIs(grom.equipped.HEAD, item)
   lu.assertNotIs(grom.equipped, entry.items)
 end
+
+-- P41: a spec ID the table doesn't know is asked of the client.
+function TestPlayers:test_unknown_spec_id_resolved_through_client()
+  WOW.specInfo[4242] = { name = "Restoration", role = "HEALER", classFile = "SHAMAN" }
+  self:cache("G-grom", 4242, true)
+  local p = self.ns.Players.Build("G-grom")
+  lu.assertEquals(p.talentSpec, "SHAMAN_RESTORATION")
+  lu.assertEquals(p.lootSpec, "SHAMAN_RESTORATION")
+  lu.assertFalse(p.roleUnclear)
+  lu.assertEquals(p.candidateSpecs, { "SHAMAN_RESTORATION" })
+end
+
+function TestPlayers:test_client_role_alone_resolves()
+  -- a name the data doesn't use: the shaman's one healer spec by role
+  WOW.specInfo[4242] = { name = "Tidecaller", role = "HEALER", classFile = "SHAMAN" }
+  self:cache("G-grom", 4242, true)
+  local p = self.ns.Players.Build("G-grom")
+  lu.assertEquals(p.talentSpec, "SHAMAN_RESTORATION")
+  lu.assertFalse(p.roleUnclear)
+  -- DAMAGER maps to DPS: two shaman DPS specs, still a guess between them
+  WOW.specInfo[4242] = { name = "Tidecaller", role = "DAMAGER", classFile = "SHAMAN" }
+  p = self.ns.Players.Build("G-grom")
+  lu.assertNil(p.talentSpec)
+  lu.assertTrue(p.roleUnclear)
+  lu.assertEquals(p.candidateSpecs, { "SHAMAN_ELEMENTAL", "SHAMAN_ENHANCEMENT" })
+end
+
+function TestPlayers:test_client_answer_for_another_class_ignored()
+  WOW.specInfo[4242] = { name = "Frost", role = "DAMAGER", classFile = "MAGE" }
+  self:cache("G-grom", 4242, true)
+  local p = self.ns.Players.Build("G-grom")
+  lu.assertNil(p.talentSpec)
+  lu.assertTrue(p.roleUnclear)
+  lu.assertEquals(p.candidateSpecs, { "SHAMAN_ELEMENTAL", "SHAMAN_ENHANCEMENT", "SHAMAN_RESTORATION" })
+end
+
+function TestPlayers:test_client_without_spec_info_api()
+  WOW.specInfo[4242] = { name = "Restoration", role = "HEALER", classFile = "SHAMAN" }
+  GetSpecializationInfoByID = nil
+  self:cache("G-grom", 4242, true)
+  local p = self.ns.Players.Build("G-grom")
+  lu.assertNil(p.talentSpec)
+  lu.assertTrue(p.roleUnclear)
+  lu.assertEquals(p.candidateSpecs, { "SHAMAN_ELEMENTAL", "SHAMAN_ENHANCEMENT", "SHAMAN_RESTORATION" })
+end
+
+function TestPlayers:test_spec_info_api_error_behaves_as_without()
+  GetSpecializationInfoByID = function() error("boom") end
+  self:cache("G-grom", 4242, true)
+  local p = self.ns.Players.Build("G-grom")
+  lu.assertNil(p.talentSpec)
+  lu.assertTrue(p.roleUnclear)
+  lu.assertEquals(WOW.errors, {})
+end
+
+function TestPlayers:test_spec_info_without_name_behaves_as_without()
+  WOW.specInfo[4242] = { role = "HEALER", classFile = "SHAMAN" }
+  self:cache("G-grom", 4242, true)
+  local p = self.ns.Players.Build("G-grom")
+  lu.assertNil(p.talentSpec)
+  lu.assertTrue(p.roleUnclear)
+end
+
+function TestPlayers:test_spec_id_table_wins_over_client()
+  WOW.specInfo[9001] = { name = "Restoration", role = "HEALER", classFile = "SHAMAN" }
+  self:cache("G-grom", 9001, true)
+  lu.assertEquals(self.ns.Players.Build("G-grom").talentSpec, "SHAMAN_ENHANCEMENT")
+end
+
+function TestPlayers:test_spec_id_zero_not_asked()
+  local asked = 0
+  GetSpecializationInfoByID = function() asked = asked + 1 end
+  self:cache("G-grom", 0, true)
+  self.ns.Players.Build("G-grom")
+  lu.assertEquals(asked, 0)
+end
+
+function TestPlayers:test_shared_table_entry_wins_over_client()
+  -- the table knows 9100 (bear and cat share it): the client isn't asked
+  local ns = self.ns
+  ns.Data.Specs.DRUID_FERAL_TANK.specIds = { 9100 }
+  ns.Data.Specs.DRUID_FERAL_DPS.specIds = { 9100 }
+  WOW.group.members[2].classToken = "DRUID"
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  WOW.specInfo[9100] = { name = "Feral", role = "TANK", classFile = "DRUID" }
+  self:cache("G-grom", 9100, true)
+  local p = ns.Players.Build("G-grom")
+  lu.assertNil(p.talentSpec)
+  lu.assertTrue(p.roleUnclear)
+end

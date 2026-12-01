@@ -95,6 +95,12 @@
 --                          GetSpecialization() -> 1 when the player's entry has a spec
 --                          (else nil); GetSpecializationInfo(1) -> that spec ID, "Spec".
 --                          Reset to {}.
+--   WOW.specInfo           [specID] = { name=, role= "TANK"|"HEALER"|"DAMAGER", classFile= }
+--                          backing GetSpecializationInfoByID(specID) (retail returns:
+--                          id, name, description, icon, role, classFile, className);
+--                          nil for an ID with no entry. A test may nil the global to
+--                          model a client without it, or replace it to make it raise
+--                          (P41). Reset to {}.
 --   WOW.inspects           { {unit=, guid=, at=}, ... } one per NotifyInspect(unit) call.
 --                          NotifyInspect never fires INSPECT_READY: tests fire it
 --                          (WOW.fire("INSPECT_READY", guid)). Reset to {}.
@@ -132,7 +138,7 @@
 --   NotifyInspect, ClearInspectPlayer, CanInspect, CheckInteractDistance,
 --   InCombatLockdown, GetInventoryItemLink, GetInventoryItemID,
 --   GetInspectSpecialization, GetSpecialization, GetSpecializationInfo
---     (see WOW.inspectable above)
+--     (see WOW.inspectable above), GetSpecializationInfoByID (see WOW.specInfo)
 --   C_ChatInfo.SendChatMessage(msg, chatType, language, target),
 --   SendChatMessage(msg, chatType, language, target),
 --   C_ChatInfo.SendAddonMessage(prefix, msg, chatType, target) -> 0
@@ -398,6 +404,12 @@ local function defineGlobals()
     if index == 1 and g and g.spec then return g.spec, "Spec" end
   end
 
+  GetSpecializationInfoByID = function(specID)
+    local i = WOW.specInfo[specID]
+    if not i then return nil end
+    return specID, i.name, "", 0, i.role, i.classFile, i.classFile
+  end
+
   print = function(...)
     local parts = {}
     for i = 1, select("#", ...) do parts[i] = tostring((select(i, ...))) end
@@ -438,6 +450,7 @@ function WOW.reset()
   WOW.unknownEvents = {}
   WOW.group = nil
   WOW.inspectable = {}
+  WOW.specInfo = {}
   WOW.inspects = {}
   WOW.inspectsCleared = 0
   WOW.inCombat = false

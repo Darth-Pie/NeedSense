@@ -14,9 +14,12 @@ local _, ns = ...
 -- Player = { guid, name, class, level, inspected, lootSpec, lootSpecSource =
 --   "talents"|"user"|"declared", talentSpec, roleUnclear, candidateSpecs, equipped }.
 --   inspected is true only for a complete cache entry; an incomplete entry still
---   supplies `equipped`. talentSpec always comes from LootSpec.FromSpecID (the
---   assigned role, when the client has UnitGroupRolesAssigned, breaks shared IDs);
---   a declaration overrides lootSpec only.
+--   supplies `equipped`. talentSpec comes from LootSpec.FromSpecID (the
+--   assigned role, when the client has UnitGroupRolesAssigned, breaks shared IDs).
+--   When the spec-ID table has no entry for a non-zero ID, the client is asked
+--   (GetSpecializationInfoByID, guarded and pcall'd; an answer for another class
+--   is ignored) and LootSpec.FromSpecInfo maps its name and role (P41); the table
+--   always wins when it has an entry. A declaration overrides lootSpec only.
 local Players = {}
 ns.Players = Players
 
@@ -34,12 +37,40 @@ local function copy(t)
   return c
 end
 
+-- P41: what the client says `specID` means, as (name, role) — role mapped to
+-- "TANK"|"HEALER"|"DPS" — or nil when the API is missing, raises, gives no
+-- name, or answers for another class than `class`.
+local function specInfo(specID, class)
+  if type(GetSpecializationInfoByID) ~= "function" then return nil end
+  local ok, _, name, _, _, role, classFile = pcall(GetSpecializationInfoByID, specID)
+  if not ok or type(name) ~= "string" then return nil end
+  if type(classFile) == "string" and classFile ~= class then return nil end
+  return name, ROLES[role]
+end
+
+-- The talent spec from the spec-ID table; when it has no entry for a non-zero
+-- ID, from what the client says the ID means (P41).
+local function talentSpecOf(class, specID, role)
+  local talentSpec, roleUnclear, candidates = ns.LootSpec.FromSpecID(class, specID, role, ns.Data)
+  if talentSpec or type(specID) ~= "number" or specID == 0 then
+    return talentSpec, roleUnclear, candidates
+  end
+  for _, s in pairs(ns.Data.Specs) do
+    for _, v in ipairs(s.class == class and s.specIds or {}) do
+      if v == specID then return talentSpec, roleUnclear, candidates end -- the table knows it
+    end
+  end
+  local name, apiRole = specInfo(specID, class)
+  if not name then return talentSpec, roleUnclear, candidates end
+  return ns.LootSpec.FromSpecInfo(class, name, apiRole, role, ns.Data)
+end
+
 function Players.Build(guid)
   local m = ns.Roster.Members()[guid]
   if not m or not m.class then return nil end
   local entry = ns.Inspect.Get(guid)
   local talentSpec, roleUnclear, candidates =
-    ns.LootSpec.FromSpecID(m.class, entry and entry.specID, assignedRole(m.unit), ns.Data)
+    talentSpecOf(m.class, entry and entry.specID, assignedRole(m.unit))
   local p = {
     guid = guid, name = m.name, class = m.class, level = m.level,
     inspected = entry ~= nil and entry.complete == true,

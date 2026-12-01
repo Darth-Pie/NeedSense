@@ -20,7 +20,9 @@ local function who(e, data)
   end
   local spec = data.Specs[e.specId]
   local short = spec and spec.short or tostring(e.specId)
-  return e.player.name .. " (" .. cname .. "-" .. short .. ")"
+  -- P46: a spec NeedSense had to guess (role-unclear player) is marked "?"
+  local mark = e.player.roleUnclear and "?" or ""
+  return e.player.name .. " (" .. cname .. "-" .. short .. mark .. ")"
 end
 
 local ELLIPSIS = "\226\128\166" -- "…"

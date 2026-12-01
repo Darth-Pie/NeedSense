@@ -455,3 +455,146 @@ function TestRolls:test_judge_calls_back_without_posting()
   lu.assertEquals(got, { nil, "uncached" })
   lu.assertEquals(WOW.sent, {})
 end
+
+-- P42/P43: the roll path posts nothing where NeedSense has no ground to stand on.
+-- Judge (and /ns test) still return the lines.
+
+-- Makes the inspect cache forget `guids` (as if never inspected) from now on.
+local function uninspected(ns, guids)
+  local skip = {}
+  for _, g in ipairs(guids) do skip[g] = true end
+  local get = ns.Inspect.Get
+  ns.Inspect.Get = function(guid) if not skip[guid] then return get(guid) end end
+end
+
+local function judged(ns, link)
+  local got
+  ns.Rolls.Judge(link, ns.Players.Snapshot(), function(lines, v) got = { lines = lines, verdict = v } end)
+  return got
+end
+
+local EFFECT = "Equip: 2% chance on melee hit to gain 1 extra attack."
+
+local function plateHelm(extra)
+  return makeItem({ name = "Lionheart Helm", equipLoc = "INVTYPE_HEAD", classID = CLASS_ARMOR,
+    subclassID = 4, stats = { STR = 18, STA = 12 }, extraLines = extra })
+end
+
+function TestRolls:test_unscored_none_not_posted()
+  local ns, link = self.ns, plateHelm({ EFFECT })
+  local got = judged(ns, link)
+  lu.assertEquals(got.verdict.outcome, "none")
+  lu.assertTrue(got.verdict.unscored)
+  lu.assertTrue(#got.lines > 0) -- Judge still says it
+  openRoll(1, link)
+  WOW.advance(0)
+  WOW.advance(200)
+  lu.assertEquals(WOW.sent, {})
+end
+
+function TestRolls:test_effect_only_item_not_posted()
+  local ns = self.ns
+  local trinket = makeItem({ name = "Hand of Chaos", equipLoc = "INVTYPE_TRINKET", extraLines = { EFFECT } })
+  local got = judged(ns, trinket)
+  lu.assertTrue(got.verdict.unscored)
+  lu.assertEquals(next(got.verdict.item.stats), nil)
+  lu.assertNotEquals(got.verdict.outcome, "none") -- empty trinket slots: a "fill" verdict
+  lu.assertTrue(#got.lines > 0)
+  openRoll(1, trinket)
+  WOW.advance(0)
+  WOW.advance(200)
+  lu.assertEquals(WOW.sent, {})
+end
+
+function TestRolls:test_unscored_effect_on_a_scored_upgrade_still_posted()
+  local ns = self.ns
+  local link = makeItem({ name = "Stormrider Helm", equipLoc = "INVTYPE_HEAD", armor = "MAIL",
+    stats = { AGI = 20, STR = 12, STA = 10 }, extraLines = { EFFECT } })
+  local got = judged(ns, link)
+  lu.assertTrue(got.verdict.unscored)
+  lu.assertEquals(got.verdict.outcome, "clear")
+  openRoll(1, link)
+  WOW.advance(0)
+  lu.assertEquals(WOW.sent, party(got.lines))
+end
+
+-- A mail helm worth less than what the two mail wearers have: "none".
+local function weakMailHelm()
+  return makeItem({ name = "Scaled Cap", equipLoc = "INVTYPE_HEAD", armor = "MAIL", stats = { STA = 4 } })
+end
+
+function TestRolls:test_none_with_everyone_checked_still_posted()
+  local ns, link = self.ns, weakMailHelm()
+  local got = judged(ns, link)
+  lu.assertEquals(got.verdict.outcome, "none")
+  lu.assertEquals(got.verdict.unchecked, {})
+  openRoll(1, link)
+  WOW.advance(0)
+  lu.assertEquals(WOW.sent, party(got.lines))
+end
+
+function TestRolls:test_none_with_someone_unchecked_not_posted()
+  local ns, link = self.ns, weakMailHelm()
+  uninspected(ns, { HUN })
+  local got = judged(ns, link)
+  lu.assertEquals(got.verdict.outcome, "none")
+  lu.assertEquals(got.verdict.unchecked, { "Hun" })
+  lu.assertTrue(#got.lines > 0)
+  openRoll(1, link)
+  WOW.advance(0)
+  WOW.advance(200)
+  lu.assertEquals(WOW.sent, {})
+end
+
+function TestRolls:test_unchecked_outnumbering_checked_not_posted()
+  local ns, link = self.ns, clothHelm()
+  uninspected(ns, { SHAM, ROG, HUN }) -- 3 unchecked, 2 checked
+  local got = judged(ns, link)
+  lu.assertEquals(#got.verdict.unchecked, 3)
+  lu.assertNotEquals(got.verdict.outcome, "none")
+  openRoll(1, link)
+  WOW.advance(0)
+  WOW.advance(200)
+  lu.assertEquals(WOW.sent, {})
+end
+
+function TestRolls:test_unchecked_minority_still_posted()
+  local ns, link = self.ns, clothHelm()
+  uninspected(ns, { SHAM, ROG }) -- 2 unchecked, 3 checked
+  local got = judged(ns, link)
+  lu.assertEquals(#got.verdict.unchecked, 2)
+  lu.assertNotEquals(got.verdict.outcome, "none")
+  openRoll(1, link)
+  WOW.advance(0)
+  lu.assertEquals(WOW.sent, party(got.lines))
+end
+
+-- A5: the state the live client is in until spec IDs are recorded.
+local SPEC_NAMES = {
+  [9001] = { name = "Enhancement", role = "DAMAGER", classFile = "SHAMAN" },
+  [9002] = { name = "Restoration", role = "HEALER", classFile = "DRUID" },
+  [9003] = { name = "Combat", role = "DAMAGER", classFile = "ROGUE" },
+  [9004] = { name = "Marksmanship", role = "DAMAGER", classFile = "HUNTER" },
+  [9005] = { name = "Frost", role = "DAMAGER", classFile = "MAGE" },
+}
+
+function TestRolls:test_no_spec_ids_no_client_answer_marks_guess()
+  local ns = WOW.boot() -- no seeded spec IDs
+  GetSpecializationInfoByID = nil
+  formGroup(ns)
+  openRoll(1, helm())
+  WOW.advance(0)
+  lu.assertEquals(#WOW.sent, 1)
+  lu.assertStrMatches(WOW.sent[1].msg, ".* → Sham %(Shaman%-%a+%?%) .*")
+end
+
+function TestRolls:test_no_spec_ids_client_answers_no_guess()
+  local ns = WOW.boot() -- no seeded spec IDs
+  for id, info in pairs(SPEC_NAMES) do WOW.specInfo[id] = info end
+  formGroup(ns)
+  openRoll(1, helm())
+  WOW.advance(0)
+  lu.assertEquals(#WOW.sent, 1)
+  lu.assertStrContains(WOW.sent[1].msg, "Sham (Shaman-Enh) +")
+  lu.assertNil(WOW.sent[1].msg:find("?", 1, true))
+end

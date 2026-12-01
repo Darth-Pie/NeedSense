@@ -358,3 +358,31 @@ function TestFormat:test_r50_every_outcome_fits()
     for _, l in ipairs(lines) do lu.assertNil(l:find("|H", 1, true), outcome) end
   end
 end
+
+-- P46: a spec NeedSense had to guess (the player is role-unclear) gets a "?".
+local function guessed(e) e.player.roleUnclear = true; return e end
+
+function TestFormat:test_guessed_spec_marked_clear_close_split()
+  lu.assertEquals(ns.Format.Verdict(verdict({ bySpec = { guessed(B()) } }), F.data), {
+    "[NeedSense] [Gutgore Ripper] → Grok (Shaman-Enh?) +19%" })
+  local v = verdict({ outcome = "close", bySpec = { A(), guessed(B()) } })
+  lu.assertEquals(ns.Format.Verdict(v, F.data), {
+    "[NeedSense] [Gutgore Ripper] — close call: 1. Kaelith (Rogue-Combat) +22%",
+    "[NeedSense] 2. Grok (Shaman-Enh?) +19%",
+  })
+  -- a build entry is unchanged even for a role-unclear player
+  local bb = guessed(ent("Mira", "MAGE", "MAGE_FROST", 14.5, { buildStat = "SPELL_DAMAGE" }))
+  v = verdict({ outcome = "split", bySpec = { guessed(A()) }, byBuild = { bb } })
+  lu.assertEquals(ns.Format.Verdict(v, F.data), {
+    "[NeedSense] [Gutgore Ripper] — by spec: Kaelith (Rogue-Combat?) +22%",
+    "[NeedSense] by build: Mira (Mage, spell damage build) +15%",
+  })
+end
+
+function TestFormat:test_guessed_spec_lines_still_fit()
+  local e = guessed(ent(string.rep("P", 40), "MAGE", "MAGE_FROST", 20, { replacedName = string.rep("R", 80) }))
+  local v = verdict({ bySpec = { e }, unchecked = players(12), unscored = true })
+  v.item = F.item({ name = string.rep("I", 240), link = "[" .. string.rep("I", 240) .. "]" })
+  local lines = ns.Format.Verdict(v, F.data)
+  checkLines(lines)
+end

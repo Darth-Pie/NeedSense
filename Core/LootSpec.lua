@@ -117,6 +117,44 @@ function LootSpec.FromSpecID(class, specID, assignedRole, data)
   return roleFallback(class, assignedRole, data)
 end
 
+-- P41: maps what the client says a specialization ID means
+-- (GetSpecializationInfoByID's name and role) to a spec of `class`. apiRole and
+-- assignedRole are "TANK", "HEALER", "DPS" or nil. Returns specId|nil,
+-- roleUnclear, candidates (sorted by spec id).
+--   Name matches: class specs whose name equals apiName (case-insensitive) or
+--   starts with apiName .. " (" ("Feral" matches "Feral (Cat)" and "Feral (Bear)").
+--   One name match: that spec. Several: those with apiRole, else those with
+--   assignedRole; exactly one resolves, otherwise unclear among the name matches.
+--   No name match (nil or empty name included): the class specs with apiRole;
+--   one resolves, several are unclear, none (or no apiRole) means every class spec.
+function LootSpec.FromSpecInfo(class, apiName, apiRole, assignedRole, data)
+  local named = {}
+  if type(apiName) == "string" and apiName ~= "" then
+    local want = apiName:lower()
+    named = classSpecs(class, data, function(s)
+      local n = type(s.name) == "string" and s.name:lower() or ""
+      return n == want or n:sub(1, #want + 2) == want .. " ("
+    end)
+  end
+  if #named == 1 then return named[1], false, { named[1] } end
+  if #named > 1 then
+    for _, role in ipairs({ apiRole or false, assignedRole or false }) do
+      if role then
+        local keep = {}
+        for _, id in ipairs(named) do
+          if data.Specs[id].role == role then keep[#keep + 1] = id end
+        end
+        if #keep == 1 then return keep[1], false, { keep[1] } end
+      end
+    end
+    return nil, true, named
+  end
+  local c = apiRole and byRole(class, apiRole, data) or {}
+  if #c == 1 then return c[1], false, { c[1] } end
+  if #c == 0 then c = classSpecs(class, data) end
+  return nil, true, c
+end
+
 function LootSpec.FromAlias(class, text, data)
   if type(text) ~= "string" then return nil end
   text = text:lower():match("^%s*(.-)%s*$")

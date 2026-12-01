@@ -167,3 +167,90 @@ function TestLootSpec:test_fromspecid_tolerates_missing_spec_ids_field()
   lu.assertTrue(unclear)
   lu.assertEquals(c, { "SHAMAN_ENHANCEMENT" })
 end
+
+-- P41: what the client says a spec ID means (GetSpecializationInfoByID's name
+-- and role), mapped to a spec of the class.
+function TestLootSpec:test_fromspecinfo_role_alone_resolves_one_spec()
+  local id, unclear, c = L().FromSpecInfo("SHAMAN", "Unknownspec", "HEALER", nil, F.data)
+  lu.assertEquals(id, "SHAMAN_RESTORATION")
+  lu.assertFalse(unclear)
+  lu.assertEquals(c, { "SHAMAN_RESTORATION" })
+  id, unclear, c = L().FromSpecInfo("SHAMAN", nil, "HEALER", nil, F.data)
+  lu.assertEquals(id, "SHAMAN_RESTORATION")
+  lu.assertFalse(unclear)
+  id, unclear, c = L().FromSpecInfo("SHAMAN", "", "DPS", nil, F.data)
+  lu.assertEquals(id, "SHAMAN_ENHANCEMENT")
+  lu.assertFalse(unclear)
+end
+
+function TestLootSpec:test_fromspecinfo_name_match()
+  local id, unclear, c = L().FromSpecInfo("SHAMAN", "Enhancement", nil, nil, F.data)
+  lu.assertEquals(id, "SHAMAN_ENHANCEMENT")
+  lu.assertFalse(unclear)
+  lu.assertEquals(c, { "SHAMAN_ENHANCEMENT" })
+  -- case-insensitive; a unique name wins over a conflicting role
+  id, unclear = L().FromSpecInfo("SHAMAN", "enhancement", "HEALER", "HEALER", F.data)
+  lu.assertEquals(id, "SHAMAN_ENHANCEMENT")
+  lu.assertFalse(unclear)
+end
+
+function TestLootSpec:test_fromspecinfo_feral_settled_by_api_role()
+  local id, unclear, c = L().FromSpecInfo("DRUID", "Feral", "TANK", nil, F.data)
+  lu.assertEquals(id, "DRUID_FERAL_TANK")
+  lu.assertFalse(unclear)
+  lu.assertEquals(c, { "DRUID_FERAL_TANK" })
+  id = L().FromSpecInfo("DRUID", "Feral", "DPS", nil, F.data)
+  lu.assertEquals(id, "DRUID_FERAL_DPS")
+end
+
+function TestLootSpec:test_fromspecinfo_feral_settled_by_assigned_role()
+  -- the API's role fits neither (or both): the assigned role decides
+  local id, unclear = L().FromSpecInfo("DRUID", "Feral", "HEALER", "TANK", F.data)
+  lu.assertEquals(id, "DRUID_FERAL_TANK")
+  lu.assertFalse(unclear)
+  id, unclear = L().FromSpecInfo("DRUID", "Feral", nil, "DPS", F.data)
+  lu.assertEquals(id, "DRUID_FERAL_DPS")
+  lu.assertFalse(unclear)
+end
+
+function TestLootSpec:test_fromspecinfo_feral_no_role_unclear()
+  local id, unclear, c = L().FromSpecInfo("DRUID", "Feral", nil, nil, F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "DRUID_FERAL_DPS", "DRUID_FERAL_TANK" })
+  -- "Feral (Cat)" is an exact name
+  id, unclear = L().FromSpecInfo("DRUID", "Feral (Cat)", nil, nil, F.data)
+  lu.assertEquals(id, "DRUID_FERAL_DPS")
+  lu.assertFalse(unclear)
+end
+
+function TestLootSpec:test_fromspecinfo_wrong_class_name_is_no_match()
+  -- "Frost" is a mage spec: no shaman spec has that name; DPS role → Enh
+  local id, unclear, c = L().FromSpecInfo("SHAMAN", "Frost", "DPS", nil, F.data)
+  lu.assertEquals(id, "SHAMAN_ENHANCEMENT")
+  lu.assertFalse(unclear)
+  id, unclear, c = L().FromSpecInfo("SHAMAN", "Frost", nil, nil, F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "SHAMAN_ENHANCEMENT", "SHAMAN_RESTORATION" })
+end
+
+function TestLootSpec:test_fromspecinfo_unknown_name_no_role_all_class_specs()
+  local id, unclear, c = L().FromSpecInfo("SHAMAN", "Mystery", nil, "HEALER", F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "SHAMAN_ENHANCEMENT", "SHAMAN_RESTORATION" })
+  -- a role no class spec has: every class spec
+  id, unclear, c = L().FromSpecInfo("SHAMAN", "Mystery", "TANK", nil, F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "SHAMAN_ENHANCEMENT", "SHAMAN_RESTORATION" })
+end
+
+function TestLootSpec:test_fromspecinfo_several_by_role_unclear()
+  -- priests have two healer specs in the fixture: role alone can't pick one
+  local id, unclear, c = L().FromSpecInfo("PRIEST", nil, "HEALER", nil, F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "PRIEST_DISCIPLINE", "PRIEST_HOLY" })
+end

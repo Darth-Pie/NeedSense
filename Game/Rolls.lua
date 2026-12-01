@@ -22,7 +22,9 @@ local _, ns = ...
 -- rollID order. A roll whose item is still loading doesn't hold up later rolls:
 -- it posts when its read completes, if that's within the roll's own time
 -- (rollTimeMs from opening, P36). Non-empty lines go to Announce.Post with the
--- link as key. An item that never reads posts nothing (Review Focus 1). An
+-- link as key, unless the verdict lacks ground (P42/P43): unscored and "none" or
+-- on an item with no scored stat; "none" with anyone unchecked; more unchecked
+-- than checked players. An item that never reads posts nothing (Review Focus 1). An
 -- error judging one roll goes to geterrorhandler() and the queue goes on.
 local Rolls = {}
 ns.Rolls = Rolls
@@ -46,9 +48,22 @@ function Rolls.Judge(link, players, callback)
   end)
 end
 
+-- P42/P43: whether a verdict has the ground to be said in group chat. Not when
+-- it hinges on an effect NeedSense can't score (unscored and "none", or an item
+-- with no scored stat at all), not "none" while anyone went unchecked, and not
+-- at all when the unchecked outnumber the checked (snapshot size - unchecked).
+local function worthPosting(verdict, nPlayers)
+  local unchecked = #verdict.unchecked
+  local none = verdict.outcome == "none"
+  if verdict.unscored and (none or next(verdict.item.stats or {}) == nil) then return false end
+  if none and unchecked > 0 then return false end
+  return unchecked <= nPlayers - unchecked
+end
+
 local function judge(roll)
-  Rolls.Judge(roll.link, roll.players, function(lines)
+  Rolls.Judge(roll.link, roll.players, function(lines, verdict)
     if not lines or #lines == 0 then return end
+    if not worthPosting(verdict, #roll.players) then return end
     if GetTime() > roll.deadline then return end -- the roll is over
     ns.Announce.Post(lines, roll.link)
   end)
