@@ -5,7 +5,8 @@ local _, ns = ...
 -- /ns                      toggles the hub window (ns.Hub.Toggle, when it exists), else help.
 -- /ns help                 lists the commands. Unknown subcommands print it too.
 -- /ns test <item link>     judges the item for the group (or just the player) and prints
---                          the lines locally. Never posts (P37).
+--                          the lines locally, then each tooltip line it couldn't score as
+--                          "NeedSense: not scored: <line>". Never posts (P37).
 -- /ns set <name> <spec>    declares what a group member is rolling for. The spec alias is
 --                          the last word, the name is everything before it: the full name
 --                          first, then a unique first name (case-insensitive).
@@ -44,6 +45,7 @@ local L = {
   unreadable = "NeedSense: couldn't read that item",
   noMember = "NeedSense: no group member named %s",
   notSpec = "NeedSense: %s isn't a %s spec",
+  notScored = "NeedSense: not scored: %s",
 }
 
 local CHAT_EVENTS = {
@@ -101,12 +103,15 @@ local function cmdTest(rest)
   if not link then link = trim(rest) end
   if link == "" then print(L.usageTest) return end
   local ok, err = pcall(function()
-    ns.Rolls.Judge(link, ns.Players.Snapshot(), function(lines, reason)
+    ns.Rolls.Judge(link, ns.Players.Snapshot(), function(lines, verdict)
       if not lines then
-        print(reason == "notgear" and L.notGear or L.unreadable)
+        print(verdict == "notgear" and L.notGear or L.unreadable) -- verdict is the reason
         return
       end
       for _, line in ipairs(lines) do print(line) end
+      -- the tooltip lines NeedSense couldn't score (in-game check 13)
+      local item = type(verdict) == "table" and verdict.item
+      for _, line in ipairs(item and item.unreadLines or {}) do print(L.notScored:format(line)) end
     end)
   end)
   if not ok then

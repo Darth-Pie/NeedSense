@@ -284,3 +284,31 @@ function TestItemReader:test_class_restriction_from_tooltip()
   reader().Read(HELM, self.cb)
   lu.assertNotNil(self.got[1].item.classes)
 end
+
+-- D3: 12.x named colour codes ("|cnIQ4:") are stripped too.
+function TestItemReader:test_strips_named_colour_codes()
+  WOW.items[HELM] = helm({ lines = { "|cnIQ4:Lionheart Helm|r", "|cnGREEN_FONT_COLOR:+20 Strength|r",
+    "|cnWHITE_FONT_COLOR:2,089 Armor|r" } })
+  reader().Read(HELM, self.cb)
+  lu.assertEquals(self.got[1].item.stats.STR, 20)
+  lu.assertEquals(self.got[1].item.stats.ARMOR, 2089)
+  lu.assertNil(self.got[1].item.unreadLines)
+end
+
+-- D4: the tooltip lines the parser couldn't score are kept on the Item.
+function TestItemReader:test_unread_lines_kept()
+  WOW.items[HELM] = helm({ lines = { "Lionheart Helm", "+20 Strength",
+    "|cff1eff00Equip: Reduces the chance to be dodged or parried by 1%.|r",
+    "Use: Shields you for 30 sec.", "Classes: Warrior" } })
+  reader().Read(HELM, self.cb)
+  local item = self.got[1].item
+  lu.assertEquals(item.unreadLines, {
+    "Equip: Reduces the chance to be dodged or parried by 1%.", "Use: Shields you for 30 sec." })
+  lu.assertTrue(item.unscoredEffect)
+end
+
+function TestItemReader:test_no_unread_lines_field_when_all_read()
+  WOW.items[HELM] = helm()
+  reader().Read(HELM, self.cb)
+  lu.assertNil(self.got[1].item.unreadLines)
+end

@@ -2,7 +2,9 @@ local _, ns = ...
 
 -- Turns an item link into the Core `Item` the engine judges:
 --   { name, link, slot, armorType, weaponType, stats, quality, reqLevel,
---     classes, bop, unscoredEffect }
+--     classes, bop, unscoredEffect, unreadLines }
+--   unreadLines: the tooltip lines TooltipParse couldn't score (its `unknown`
+--   array), only when there are any.
 -- ItemReader.Read(link, callback): callback(item) or callback(nil, reason),
 -- reason "badlink" (no item id, immediate) or "uncached" (gave up). Cached data
 -- calls back synchronously; otherwise it waits for GET_ITEM_INFO_RECEIVED and
@@ -46,9 +48,10 @@ local BIND_ON_PICKUP = 1
 local cache = {}   -- link -> Item
 local pending = {} -- link -> { id, callbacks, attempt }
 
--- Colour codes and surrounding whitespace out of a tooltip line (P17).
+-- Colour codes (|cAARRGGBB, and 12.x named ones, |cn<NAME>:) and surrounding
+-- whitespace out of a tooltip line (P17).
 local function normalise(text)
-  text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+  text = text:gsub("|cn[^:|]*:", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
   return (text:match("^%s*(.-)%s*$"))
 end
 
@@ -78,7 +81,7 @@ local function build(link)
   local isArmorSlot = armorType ~= nil or slot == "SHIELD" or slot == "BACK"
   local parsed = ns.TooltipParse.Parse(lines, isArmorSlot)
 
-  return {
+  local item = {
     name = name,
     link = link,
     slot = slot,
@@ -91,6 +94,9 @@ local function build(link)
     bop = bindType == BIND_ON_PICKUP,
     unscoredEffect = parsed.unscoredEffect,
   }
+  -- the lines the parser couldn't score, for /ns test (Core ignores the field)
+  if #parsed.unknown > 0 then item.unreadLines = parsed.unknown end
+  return item
 end
 
 -- Each callback runs in its own pcall: one bad caller can't starve the rest.

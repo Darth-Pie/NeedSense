@@ -289,3 +289,26 @@ function TestCommands:test_unsent_post_does_not_start_the_window()
   chat("!ns resto", "CHAT_MSG_PARTY", GROM)
   lu.assertEquals(#self.posted, 2)
 end
+
+-- D4: /ns test shows the tooltip lines NeedSense couldn't score.
+function TestCommands:test_slash_test_prints_unread_lines_after_verdict()
+  self.ns.Rolls.Judge = function(_, _, cb)
+    cb({ "[NeedSense] a" }, { item = { unreadLines = { "Equip: Something odd 5%.", "Use: Boom." } } })
+  end
+  WOW.slash("/ns test |Hitem:1:::|h[T]|h")
+  lu.assertEquals(WOW.printed, { "[NeedSense] a",
+    "NeedSense: not scored: Equip: Something odd 5%.", "NeedSense: not scored: Use: Boom." })
+  lu.assertNil(self.posted)
+end
+
+function TestCommands:test_slash_test_end_to_end_unread_line()
+  local link = "|cffa335ee|Hitem:4242::::::::60:::::|h[Odd Ring]|h|r"
+  WOW.items[link] = { name = "Odd Ring", quality = 4, minLevel = 60, equipLoc = "INVTYPE_FINGER",
+    classID = 4, subclassID = 0, bindType = 1,
+    lines = { "Odd Ring", "+5 Stamina", "Equip: Reduces the chance to be dodged or parried by 1%." } }
+  WOW.slash("/ns test " .. link)
+  lu.assertTrue(#WOW.printed >= 2)
+  lu.assertEquals(WOW.printed[#WOW.printed],
+    "NeedSense: not scored: Equip: Reduces the chance to be dodged or parried by 1%.")
+  lu.assertEquals(#WOW.sent, 0)
+end

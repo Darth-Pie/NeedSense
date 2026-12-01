@@ -164,3 +164,24 @@ function TestTooltipParse:test_classes_unknown_names_ignored()
   lu.assertEquals(self:parse({ "Classes: Mage, Bard" }).classes, { MAGE = true })
   lu.assertNil(self:parse({ "Classes: Bard" }).classes)
 end
+
+-- D1: the vanilla "every 5 sec." wording, beside "per 5 sec.".
+function TestTooltipParse:test_every_5_sec_regen()
+  self:stat("Equip: Restores 6 health every 5 sec.", "HP5", 6)
+  self:stat("Equip: Restores 4 mana every 5 sec.", "MP5", 4)
+  self:stat("Equip: Restores 3 mana per 5 sec.", "MP5", 3)
+  self:stat("Equip: Restores 2 health per 5 sec.", "HP5", 2)
+end
+
+-- D2: thousands separators.
+function TestTooltipParse:test_comma_numbers()
+  local r = self:parse({ "2,089 Armor" }, true)
+  lu.assertEquals(r.stats.ARMOR, 2089)
+  lu.assertEquals(r.unknown, {})
+  self:stat("+1,200 Stamina", "STA", 1200)
+  self:stat("Equip: +1,050 Attack Power.", "AP", 1050)
+  self:stat("Equip: Restores 1,234,567 mana every 5 sec.", "MP5", 1234567)
+  -- not a separator: left alone (and so not read)
+  r = self:parse({ "12,34 Armor" }, true)
+  lu.assertNil(r.stats.ARMOR)
+end

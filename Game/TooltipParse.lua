@@ -4,7 +4,8 @@ local _, ns = ...
 -- lines into stats and flags. English only; every mapping lives in PATTERNS.
 -- R55: negative stat amounts count as 0, a shield's base block is intrinsic
 -- and ignored, and any `Equip:` line we can't read marks the item "has an
--- effect not scored" (keeps reputation off it, R18).
+-- effect not scored" (keeps reputation off it, R18). Thousands separators
+-- inside numbers ("2,089 Armor") are dropped before matching.
 local TooltipParse = {}
 ns.TooltipParse = TooltipParse
 
@@ -42,6 +43,8 @@ local PATTERNS = {
   { "^Equip: Increases the block value of your shield by (%d+)%.$", "BLOCK_VALUE" },
   { "^Equip: Restores (%d+) mana per 5 sec%.$", "MP5" },
   { "^Equip: Restores (%d+) health per 5 sec%.$", "HP5" },
+  { "^Equip: Restores (%d+) mana every 5 sec%.$", "MP5" },
+  { "^Equip: Restores (%d+) health every 5 sec%.$", "HP5" },
   { "^Equip: Decreases the magical resistances of your spell targets by (%d+)%.$", "SPELL_PENETRATION" },
   { "^%((%d+%.?%d*) damage per second%)$", "WEAPON_DPS" },
 }
@@ -63,6 +66,16 @@ local CLASSES_PATTERN = "^Classes: (.+)$"
 
 local function trim(s)
   return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+-- Thousands separators out of numbers ("2,089 Armor" -> "2089 Armor"): a comma
+-- between a digit and exactly three digits. Repeated for "1,234,567".
+local function stripSeparators(s)
+  local n
+  repeat
+    s, n = s:gsub("(%d),(%d%d%d)%f[%D]", "%1%2")
+  until n == 0
+  return s
 end
 
 local function parseClasses(list)
@@ -92,8 +105,9 @@ function TooltipParse.Parse(lines, isArmorSlot)
   for _, line in ipairs(lines or {}) do
     if type(line) == "string" then
       local handled = false
+      local text = stripSeparators(line)
       for _, p in ipairs(PATTERNS) do
-        local a, b = line:match(p[1])
+        local a, b = text:match(p[1])
         if a then
           handled = true
           local stat = p[2]
