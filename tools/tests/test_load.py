@@ -68,8 +68,20 @@ def _m_spec_ids_dup_in_spec(r):
     _edit(r, "specs.toml", "spec_ids = [1484]", "spec_ids = [1484, 1484]")
 
 
-def _m_spec_ids_dup_in_class(r):
-    _edit(r, "specs.toml", 'class = "MAGE"', 'class = "HUNTER"')
+_FROST = 'class = "MAGE"\nname = "Frost"\nshort = "FR"\nrole = "DPS"'
+
+
+def _share_id_same_class(r, role):
+    _edit(r, "specs.toml", _FROST,
+          f'class = "HUNTER"\nname = "Frost"\nshort = "FR"\nrole = "{role}"')
+    _edit(r, "specs.toml", 'aliases = ["frost"]', 'aliases = ["frost"]\nspec_ids = [1484]')
+
+
+def _m_spec_ids_same_class_same_role(r):
+    _share_id_same_class(r, role="DPS")
+
+
+def _m_spec_ids_cross_class(r):
     _edit(r, "specs.toml", 'aliases = ["frost"]', 'aliases = ["frost"]\nspec_ids = [1484]')
 
 
@@ -113,7 +125,8 @@ def _m_unknown_source_key(r):
     (_m_spec_ids_string, "spec_ids must be a list of positive ints"),
     (_m_spec_ids_bool, "spec_ids must be a list of positive ints"),
     (_m_spec_ids_dup_in_spec, "spec id 1484 used twice"),
-    (_m_spec_ids_dup_in_class, "spec id 1484 used twice"),
+    (_m_spec_ids_same_class_same_role, "spec id 1484 used twice"),
+    (_m_spec_ids_cross_class, "spec id 1484 used twice"),
     (_m_tree, "tree must be 1, 2 or 3"),
     (_m_budget, "budget must be > 0"),
     (_m_unknown_class, "unknown class 'BARD'"),
@@ -130,7 +143,9 @@ def test_validation_errors(fixture_copy, mutate, needle):
     assert str(e.value).startswith("statdata/")
 
 
-def test_same_spec_id_in_different_classes_is_allowed(fixture_copy):
-    _edit(fixture_copy, "specs.toml", 'aliases = ["frost"]', 'aliases = ["frost"]\nspec_ids = [1484]')
+def test_same_class_different_roles_may_share_spec_id(fixture_copy):
+    _share_id_same_class(fixture_copy, role="TANK")
     ds = load_dataset(fixture_copy)
+    assert ds.specs["HUNTER_MARKSMANSHIP"].spec_ids == [1484]
     assert ds.specs["MAGE_FROST"].spec_ids == [1484]
+    assert ds.specs["MAGE_FROST"].role == "TANK"

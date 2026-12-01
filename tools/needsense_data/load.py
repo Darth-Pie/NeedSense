@@ -100,7 +100,7 @@ def _load_specs(root, stats, classes):
     rel = "statdata/specs.toml"
     out = {}
     aliases = {}  # (class, alias) -> spec id
-    spec_ids = {}  # (class, Forever specialization id) -> spec id
+    spec_ids = {}  # Forever specialization id -> [(spec id, class, role)]
     for sid, t in _read(root, rel).get("specs", {}).items():
         w = f"spec {sid}: "
         cls = _req(rel, t, "class", str, w)
@@ -122,11 +122,18 @@ def _load_specs(root, stats, classes):
         if not isinstance(ids, list) or any(
                 not isinstance(i, int) or isinstance(i, bool) or i <= 0 for i in ids):
             raise DataError(f"{rel}: {w}spec_ids must be a list of positive ints")
+        if len(set(ids)) != len(ids):
+            dup = next(i for i in ids if ids.count(i) > 1)
+            raise DataError(f"{rel}: {w}spec id {dup} used twice in the same spec")
         for i in ids:
-            if (cls, i) in spec_ids:
-                raise DataError(f"{rel}: {w}spec id {i} used twice in class {cls} "
-                                f"(also {spec_ids[(cls, i)]})")
-            spec_ids[(cls, i)] = sid
+            for osid, ocls, orole in spec_ids.get(i, []):
+                if ocls != cls:
+                    raise DataError(f"{rel}: {w}spec id {i} used twice "
+                                    f"(also {osid}, a {ocls} spec; an id belongs to one class)")
+                if orole == role:
+                    raise DataError(f"{rel}: {w}spec id {i} used twice in class {cls} "
+                                    f"(also {osid}, same role {role})")
+            spec_ids.setdefault(i, []).append((sid, cls, role))
         conv = t.get("conversions")
         if conv is not None:
             conv = _conversions(rel, conv, stats, f"spec {sid}")
