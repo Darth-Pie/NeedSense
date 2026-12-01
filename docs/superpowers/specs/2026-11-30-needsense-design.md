@@ -377,7 +377,7 @@ Sources are transcribed by hand, with the URL and date, rather than scraped (Cla
 - Character-ID keying.
 - No list sharing.
 - MIT license.
-- Ace3.
+- Ace3 (superseded by R54: no Ace3).
 - Pure-Lua core.
 - Python generator.
 - Spec list split by role, with "role unclear" handling (§5.3).
@@ -400,7 +400,7 @@ Each item below needs confirming before the feature that relies on it gets built
 
 | # | Verify | Fallback if it fails |
 |---|---|---|
-| 1 | Interface number for the TOC; AddOns folder path; whether Ace3 loads. *Known from ForeverSettings (shipping on Forever): `## Interface: 16001, 120105`.* | Pin a specific Ace3 version or patch it |
+| 1 | Interface number for the TOC; AddOns folder path; whether Ace3 loads (superseded by R54: no Ace3). *Known from ForeverSettings (shipping on Forever): `## Interface: 16001, 120105`.* | Pin a specific Ace3 version or patch it |
 | 2 | Event/API when a group-roll window opens, and whether the item's bind type (BoP) is readable | Read bind type from the item tooltip |
 | 3 | Loot methods actually used in Forever dungeons and raids (group loot? master loot? personal?) | If raids use master loot, the advisor works in 5-mans only in v1 |
 | 4 | Inspect range, throttle, and what inspect returns: equipped items ✔, **talent points per tree**, and **the inactive dual spec** | No talent data: loot spec comes from the `!ns`/UI declaration, else "spec unknown" and by-build only. No inactive-spec data: the two-spec rule uses the specs of items rolled on, not declared specs |
@@ -435,7 +435,7 @@ Each item below needs confirming before the feature that relies on it gets built
 
 Plan 1 was built task by task, with a controller ruling on every gap or conflict it met. This section keeps those rulings in the repository. Each line gives the ruling, why it was made, and what it costs if it's wrong. A later ruling can refine or replace an earlier one; the line says so. R51 and R52 are the owner's own decisions.
 
-- **R1.** `tests/run.lua`'s `CORE_FILES` grows task by task; no skip-missing logic. *Why:* no noisy output, no silently skipped typos. *Cost:* a trivial edit to `run.lua`.
+- **R1 (superseded in Plan 2: the TOC is the load order, R54 task).** `tests/run.lua`'s `CORE_FILES` grows task by task; no skip-missing logic. *Why:* no noisy output, no silently skipped typos. *Cost:* a trivial edit to `run.lua`.
 - **R2.** Task 2 (probe) was done offline: code, tests and the notes template; the in-game steps went to the owner's PC. *Why:* no game client in the cloud. *Cost:* the owner sets the TOC number (done: 16001).
 - **R3.** Fixture data is minimal and owned by the tests; the plan's TOML snippets show the format, not fixture values. *Why:* keeps Task 4's assertion valid. *Cost:* none.
 - **R4.** Task 7 used web research only; Classic conversions are marked unverified. *Why:* no client. *Cost:* data revisions after probe sessions.

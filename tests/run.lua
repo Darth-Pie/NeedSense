@@ -8,8 +8,13 @@
 --             entry (via WOW.boot()), and runs tests/game/test_*.lua.
 --   probe     loads tests/wowstub.lua, no addon files, and runs
 --             tests/probe/test_*.lua.
--- NeedSense.toc is the single source of load order. Test files can reach
--- RUNNER.tocFiles() and RUNNER.listDir(dir, pattern).
+-- NeedSense.toc is the single source of load order.
+-- Globals this runner defines for test files:
+--   RUNNER.tocFiles()             the TOC's file lines in load order, `\` -> `/`
+--   RUNNER.listDir(dir, pattern)  sorted names in dir matching a Lua pattern
+--                                 (Windows `dir /b` or Unix `ls`; {} if missing)
+-- LuaUnit is loaded with its own environment whose `print` is the real one,
+-- so it still reports when game mode's fake replaces the global `print`.
 
 package.path = "tests/lib/?.lua;tests/?.lua;" .. package.path
 

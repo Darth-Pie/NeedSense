@@ -21,6 +21,24 @@ function TestAddon:test_settings_overlay_numbers()
   lu.assertEquals(self.ns.Defaults.realUpgradePct, 7)
 end
 
+function TestAddon:test_settings_overlay_merges_tables_one_level()
+  local d = self.ns.Defaults
+  local before = d.agreementMultiplier
+  NeedSenseDB = { settings = { agreementMultiplier = { high = 2, bogus = 1, low = "x" } } }
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  lu.assertIs(d.agreementMultiplier, before) -- merged, never replaced
+  lu.assertEquals(d.agreementMultiplier, { high = 2, medium = 1.5, low = 2 })
+end
+
+function TestAddon:test_settings_overlay_table_never_recurses()
+  -- a default table holding a table: the saved inner table is ignored, not merged
+  local d = self.ns.Defaults
+  d.nested = { inner = { a = 1 }, n = 1 }
+  NeedSenseDB = { settings = { nested = { inner = { a = 2 }, n = 3 } } }
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  lu.assertEquals(d.nested, { inner = { a = 1 }, n = 3 })
+end
+
 function TestAddon:test_first_load_creates_saved_tables()
   lu.assertNil(NeedSenseDB)
   WOW.fire("ADDON_LOADED", "NeedSense")

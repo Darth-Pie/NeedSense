@@ -34,6 +34,8 @@
 --   WOW.metadata           [addon][field] -> value for C_AddOns.GetAddOnMetadata and
 --                          GetAddOnMetadata. Reset to { NeedSense = { Version = "test" } }.
 --   WOW.realPrint          The real print, for debugging a test.
+--   (LuaUnit keeps the real print on its own; tests/run.lua's header explains,
+--   and documents RUNNER.tocFiles / RUNNER.listDir for test files.)
 --
 -- Globals defined (re-created by every reset)
 --   CreateFrame(kind, name, parent) -> frame. A named frame is also set as the

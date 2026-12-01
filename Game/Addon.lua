@@ -39,13 +39,27 @@ function Addon.Version()
   return getMetadata(addonName, "Version") or "dev"
 end
 
--- Saved settings overlay ns.Defaults: only keys Defaults already has, and only
--- when the saved value has the same Lua type.
+-- Copies onto `target` each key of `saved` that `target` already has with the
+-- same Lua type. Tables are never copied as values: when both sides are tables
+-- the caller merges them (one level only, P15).
+local function copyKnownScalars(target, saved)
+  for key, value in pairs(saved) do
+    local default = target[key]
+    if default ~= nil and type(default) ~= "table" and type(value) == type(default) then
+      target[key] = value
+    end
+  end
+end
+
+-- Saved settings overlay ns.Defaults: only keys Defaults already has, with the
+-- same Lua type. A saved table never replaces a default table: it is merged
+-- one level deep by the same rule (P15), since SavedVariables outlive versions.
 local function overlaySettings(settings)
+  copyKnownScalars(ns.Defaults, settings)
   for key, value in pairs(settings) do
     local default = ns.Defaults[key]
-    if default ~= nil and type(value) == type(default) then
-      ns.Defaults[key] = value
+    if type(default) == "table" and type(value) == "table" then
+      copyKnownScalars(default, value)
     end
   end
 end
