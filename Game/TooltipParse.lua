@@ -43,10 +43,18 @@ local PATTERNS = {
   { "^Equip: Restores (%d+) mana per 5 sec%.$", "MP5" },
   { "^Equip: Restores (%d+) health per 5 sec%.$", "HP5" },
   { "^Equip: Decreases the magical resistances of your spell targets by (%d+)%.$", "SPELL_PENETRATION" },
-  -- Generic weapon skill; must stay after Defense so "Increased Defense" wins.
-  { "^Equip: Increased [%a%s%-']+ %+(%d+)%.$", "WEAPON_SKILL" },
   { "^%((%d+%.?%d*) damage per second%)$", "WEAPON_DPS" },
 }
+
+-- Weapon skill lines: "Equip: Increased <Name> +N." for these names only.
+local WEAPON_SKILLS = {
+  "Swords", "Two-Handed Swords", "Axes", "Two-Handed Axes", "Maces",
+  "Two-Handed Maces", "Daggers", "Fist Weapons", "Bows", "Guns",
+  "Crossbows", "Staves", "Polearms", "Thrown",
+}
+for _, name in ipairs(WEAPON_SKILLS) do
+  PATTERNS[#PATTERNS + 1] = { "^Equip: Increased " .. name:gsub("%-", "%%-") .. " %+(%d+)%.$", "WEAPON_SKILL" }
+end
 
 -- Lines that mark an effect NeedSense doesn't score.
 local UNSCORED_PREFIXES = { "^Use:", "^Chance on hit:", "^%(%d+%) Set:", "^Equip:" }

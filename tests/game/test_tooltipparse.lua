@@ -63,8 +63,22 @@ function TestTooltipParse:test_regen_and_penetration()
 end
 
 function TestTooltipParse:test_weapon_skill()
-  self:stat("Equip: Increased Daggers +3.", "WEAPON_SKILL", 3)
-  self:stat("Equip: Increased Two-Handed Swords +5.", "WEAPON_SKILL", 5)
+  local names = {
+    "Swords", "Two-Handed Swords", "Axes", "Two-Handed Axes", "Maces",
+    "Two-Handed Maces", "Daggers", "Fist Weapons", "Bows", "Guns",
+    "Crossbows", "Staves", "Polearms", "Thrown",
+  }
+  for _, name in ipairs(names) do
+    self:stat("Equip: Increased " .. name .. " +3.", "WEAPON_SKILL", 3)
+  end
+end
+
+function TestTooltipParse:test_increased_non_weapon_skill_is_unknown()
+  local line = "Equip: Increased Fishing +5."
+  local r = self:parse({ line })
+  lu.assertNil(r.stats.WEAPON_SKILL)
+  lu.assertTrue(r.unscoredEffect)
+  lu.assertEquals(r.unknown, { line })
 end
 
 function TestTooltipParse:test_weapon_dps()
