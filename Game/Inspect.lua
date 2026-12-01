@@ -5,13 +5,18 @@ local _, ns = ...
 -- Get(guid) -> { at=, specID=number|nil, items={ [EQUIP]=Item }, complete=bool } | nil
 --   The LIVE cache entry, SHARED and read-only: callers must copy it (the Players
 --   task deep-copies). `at` is GetTime() when the gear was read; `specID` is nil
---   when unknown (a spec ID of 0 is stored as nil). `items` fills in as ItemReader
---   answers; `complete` turns true only once every equipped slot has been read.
---   A slot with an item ID but no link yet is unread, never empty (P19): the
---   entry stays incomplete and the member is read again after inspectRetrySec.
+--   when unknown (a spec ID of 0 is stored as nil). `complete` is true only once
+--   every equipped slot has been read. A slot with an item ID but no link yet is
+--   unread, never empty (P19): the read stays incomplete and the member is read
+--   again after inspectRetrySec.
+--   While a re-read's items are still being read, or if it ends incomplete, Get
+--   keeps returning the previous complete entry (P21); the new entry replaces it
+--   only once complete. With no previous complete entry, a first read is visible
+--   at once with complete = false and its `items` fill in as ItemReader answers.
 -- Refresh(): reads the player's own gear directly if needed, queues every other
 --   roster member whose entry is missing, incomplete, stale (gear changed) or
---   older than inspectStaleSec, then runs the queue. Called on roster change.
+--   older than inspectStaleSec, then runs the queue. Called on roster change,
+--   load-in and when combat ends (P22).
 --
 -- Queue (P18, P20): GUIDs in order, each with a not-before time. One NotifyInspect
 -- at a time, at least inspectGapSec apart, never in combat. The unit token is
@@ -64,9 +69,11 @@ local function playerSpec()
   return specOrNil((GetSpecializationInfo(index)))
 end
 
--- Reads `unit`'s equipped slots into a fresh entry cached for `guid`, then each
--- link through ItemReader. onIncomplete() runs once if a slot stays unread (item
--- ID without link) or an item read fails. A newer read for the guid supersedes.
+-- Reads `unit`'s equipped slots into a fresh entry for `guid`, then each link
+-- through ItemReader. The entry is cached at once only when there is no previous
+-- complete entry; otherwise it replaces that one once complete (P21).
+-- onIncomplete() runs once if a slot stays unread (item ID without link) or an
+-- item read fails. A newer read for the guid supersedes.
 local function readGear(guid, unit, specID, onIncomplete)
   local entry = { at = GetTime(), specID = specID, items = {}, complete = false }
   local links, unread = {}, false
@@ -78,7 +85,10 @@ local function readGear(guid, unit, specID, onIncomplete)
       unread = true
     end
   end
-  cache[guid] = entry
+  local previous = cache[guid]
+  local keepPrevious = previous ~= nil and previous.complete
+  if not keepPrevious then cache[guid] = entry end
+  local wasStale = stale[guid]
   stale[guid] = nil
   reads[guid] = entry
 
@@ -87,7 +97,14 @@ local function readGear(guid, unit, specID, onIncomplete)
     left = left - 1
     if left > 0 or reads[guid] ~= entry then return end
     reads[guid] = nil
-    if failed then onIncomplete() else entry.complete = true end
+    if failed then
+      -- the previous entry stays; it is still outdated if it was before
+      if keepPrevious and cache[guid] == previous and wasStale then stale[guid] = true end
+      onIncomplete()
+    else
+      entry.complete = true
+      cache[guid] = entry
+    end
   end
   for _, l in ipairs(links) do
     ns.ItemReader.Read(l.link, function(item)
@@ -255,7 +272,8 @@ end
 
 ns.Roster.OnChange(Inspect.Refresh)
 ns.Addon.On("PLAYER_ENTERING_WORLD", Inspect.Refresh)
-ns.Addon.On("PLAYER_REGEN_ENABLED", safePump)
+-- After combat: resume the queue, and re-queue entries that aged meanwhile (P22).
+ns.Addon.On("PLAYER_REGEN_ENABLED", Inspect.Refresh)
 
 ns.Addon.On("INSPECT_READY", function(guid)
   local req = inflight

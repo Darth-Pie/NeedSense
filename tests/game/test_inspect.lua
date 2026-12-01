@@ -426,6 +426,77 @@ function TestInspect:test_works_without_optional_apis()
   lu.assertEquals(#WOW.errors, 0)
 end
 
+local AXE = "|cffa335ee|Hitem:17104:0:0:0|h[Spinal Reaper]|h|r"
+
+-- G-a inspected and complete (HEAD + MAINHAND); then G-a swaps to AXE (uncached)
+-- and is re-inspected after an inventory change. Returns the first entry.
+local function rereadWithUncachedAxe()
+  startGroup({ { "party1", "G-a" } })
+  WOW.fire("INSPECT_READY", "G-a")
+  local old = inspect().Get("G-a")
+  lu.assertIs(old.complete, true)
+  WOW.items[AXE] = item("Spinal Reaper", "INVTYPE_2HWEAPON", false)
+  WOW.inspectable["G-a"].slots = { [16] = AXE }
+  WOW.advance(5)
+  WOW.fire("UNIT_INVENTORY_CHANGED", "party1")
+  WOW.fire("INSPECT_READY", "G-a")
+  return old
+end
+
+function TestInspect:test_reread_keeps_previous_complete_entry_until_new_one_completes()
+  local old = rereadWithUncachedAxe()
+  lu.assertIs(inspect().Get("G-a"), old) -- AXE not read yet
+  lu.assertEquals(old.items.HEAD.name, "Lionheart Helm")
+  WOW.cacheItem(AXE)
+  local e = inspect().Get("G-a")
+  lu.assertNotIs(e, old)
+  lu.assertIs(e.complete, true)
+  lu.assertEquals(e.at, 5)
+  lu.assertNil(e.items.HEAD)
+  lu.assertEquals(e.items.MAINHAND.name, "Spinal Reaper")
+end
+
+function TestInspect:test_failed_reread_keeps_previous_entry()
+  local old = rereadWithUncachedAxe()
+  WOW.advance(6) -- ItemReader gives up on AXE
+  lu.assertIs(inspect().Get("G-a"), old)
+  lu.assertIs(old.complete, true)
+  WOW.advance(10) -- retried as usual
+  lu.assertEquals(guids(), { "G-a", "G-a", "G-a" })
+  -- this time the axe's link isn't loaded (P19 unread slot): still the old entry
+  WOW.inspectable["G-a"].slots = {}
+  WOW.inspectable["G-a"].ids = { [16] = 17104 }
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertIs(inspect().Get("G-a"), old)
+  WOW.advance(10)
+  lu.assertEquals(#WOW.inspects, 4)
+  WOW.inspectable["G-a"].slots = { [16] = AXE }
+  WOW.items[AXE].cached = true
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertEquals(inspect().Get("G-a").items.MAINHAND.name, "Spinal Reaper")
+end
+
+function TestInspect:test_failed_reread_after_gear_change_stays_stale()
+  rereadWithUncachedAxe()
+  WOW.advance(6) -- the re-read fails; the old (outdated) entry stays
+  WOW.group = party({}) -- G-a leaves: the queued retry is dropped
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  WOW.advance(20)
+  WOW.items[AXE].cached = true
+  startGroup({ { "party1", "G-a" } }) -- rejoins: the old gear is known outdated
+  lu.assertEquals(guids(), { "G-a", "G-a", "G-a" })
+end
+
+function TestInspect:test_stale_entries_requeued_when_combat_ends()
+  startGroup({ { "party1", "G-a" } })
+  WOW.fire("INSPECT_READY", "G-a")
+  WOW.inCombat = true
+  WOW.advance(601)
+  WOW.inCombat = false
+  WOW.fire("PLAYER_REGEN_ENABLED")
+  lu.assertEquals(guids(), { "G-a", "G-a" })
+end
+
 function TestInspect:test_get_unknown_guid_is_nil()
   lu.assertNil(inspect().Get("G-nobody"))
 end
