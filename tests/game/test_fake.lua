@@ -229,9 +229,9 @@ end
 function TestFake:test_boot_prepare_runs_after_reset_before_load()
   local seen
   local ns = WOW.boot(function()
-    WOW.unknownEvents.GROUP_LEFT = true
+    WOW.unknownEvents.NEEDSENSE_MADE_UP_EVENT = true -- no module registers it
     seen = NS -- the namespace is not set yet
   end)
-  lu.assertIs(WOW.unknownEvents.GROUP_LEFT, true)
+  lu.assertIs(WOW.unknownEvents.NEEDSENSE_MADE_UP_EVENT, true)
   lu.assertNotIs(seen, ns)
 end

@@ -191,7 +191,7 @@ function TestSkin:test_reopening_a_menu_rebuilds_its_items()
     if WOW.state(b).shown then labels[#labels + 1] = b:GetText() end
   end
   lu.assertEquals(labels, { "Only" })
-  lu.assertTrue(m1 == m2 or not WOW.state(m1).shown)
+  lu.assertIs(m1, m2) -- one menu frame per owner, rebuilt
 end
 
 function TestSkin:test_empty_menu_opens_nothing()
@@ -200,7 +200,25 @@ function TestSkin:test_empty_menu_opens_nothing()
   local m = self.skin.menu(o1, {}, function() end)
   lu.assertNil(m)
   lu.assertFalse(WOW.state(m1).shown)
+  lu.assertFalse(WOW.state(m1.catcher).shown)
   for _, f in ipairs(WOW.frames) do
     lu.assertFalse(WOW.state(f).kind == "Frame" and f.catcher ~= nil and WOW.state(f).shown)
   end
+end
+
+-- A pooled item button forgets the hover and pressed state it had when its menu was
+-- last open (it was hidden under the mouse, so OnLeave / OnMouseUp never came).
+function TestSkin:test_reused_menu_button_resets_hover_and_pressed()
+  local owner = CreateFrame("Button", nil, UIParent)
+  local m = self.skin.menu(owner, ITEMS, function() end)
+  local b = menuButtons(m)[1]
+  WOW.state(b).scripts.OnEnter(b)
+  WOW.state(b).scripts.OnMouseDown(b)
+  lu.assertTrue(b.skinState.hover)
+  lu.assertTrue(b.skinState.pressed)
+  m:Hide()
+  local again = self.skin.menu(owner, ITEMS, function() end)
+  lu.assertIs(menuButtons(again)[1], b)
+  lu.assertFalse(b.skinState.hover)
+  lu.assertFalse(b.skinState.pressed)
 end

@@ -374,7 +374,8 @@ end
 -- A popup list: one skin.button per {label=, value=} item, in a box just below `owner`. Picking an item hides the menu and
 -- calls onPick(value) (an error in it goes to the error handler). It also closes on Escape (when the client has
 -- UISpecialFrames) and on a click anywhere outside: a full-screen invisible button sits behind it. Opening one closes any
--- other skin menu; an empty list opens nothing and returns nil. One menu frame is kept per owner and rebuilt on each call.
+-- other skin menu; an empty list opens nothing and returns nil. One menu frame is kept per owner and rebuilt on each call;
+-- a reused item button starts without hover or pressed state.
 local MENU_ITEM_HEIGHT, MENU_PAD, MENU_MIN_WIDTH = 22, 4, 120
 local menus = setmetatable({}, { __mode = "k" })
 local openMenu
@@ -426,6 +427,9 @@ function skin.menu(owner, items, onPick)
         else
             b:SetSize(width - 2 * MENU_PAD, MENU_ITEM_HEIGHT)
             b:SetText(item.label)
+            -- hidden under the mouse last time, it never got OnLeave / OnMouseUp
+            b.skinState.hover, b.skinState.pressed = false, false
+            paint(b)
         end
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", menu, "TOPLEFT", MENU_PAD, -(MENU_PAD + (i - 1) * MENU_ITEM_HEIGHT))
