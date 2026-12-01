@@ -964,6 +964,7 @@ Reputation stays off. **Plan 3** wires it in:
 Plan 3 has these entry criteria:
 - the Prot block-value data gap is closed, by data or a fail-safe;
 - the owner's in-game checks pass;
-- the parked R49/R51 test pins are in.
+- the parked R49/R51 test pins are in;
+- the group session is saved and declarations are shared: a `/reload` keeps the group's `!ns` declarations and intro flag, and a NeedSense user who joins later learns the earlier declarations (design §12, "Parked for Plan 3"). Otherwise a lost declaration becomes a false offense.
 
 **Plan 4** covers settings, localization, publishing and the download-page explainer.

@@ -109,7 +109,7 @@ local function cmdTest(rest)
         return
       end
       for _, line in ipairs(lines) do print(line) end
-      -- the tooltip lines NeedSense couldn't score (in-game check 13)
+      -- the tooltip lines NeedSense couldn't score (in-game checks 13 and 22)
       local item = type(verdict) == "table" and verdict.item
       for _, line in ipairs(item and item.unreadLines or {}) do print(L.notScored:format(line)) end
     end)
