@@ -255,8 +255,9 @@ end
 -- R42: "own spec" is the loot spec and, when known, the talent spec. A
 -- build is playstyle shown in one's own spec; an off-spec "build" made of
 -- main-spec gear would explain main-spec items.
--- R53: a spec that cannot measure a weapon's DPS is in the set for any
--- weapon the player can use (inclusive is the safe direction).
+-- R56 (replaces R53's clause here): only the specs that explain the item;
+-- a spec that cannot measure a weapon's DPS is not added for that.
+-- Run:RecordNeed stores nothing for such a weapon instead.
 local function explains(player, item, specId, build, data)
   local r = ns.Rank.GainRange(player, item, specId, build, data)
   return ns.Fit.IsReal(r.consensus, r.fit) or r.anyReal
@@ -266,14 +267,24 @@ function Reputation.FitSpecs(player, item, data)
   local set = {}
   for id, spec in pairs(data.Specs) do
     if spec.class == player.class
-        and ((unmeasuredWeapon(item, id, data) and ns.Eligibility.CanUse(player, item, data))
-          or explains(player, item, id, nil, data)
+        and (explains(player, item, id, nil, data)
           or ((id == player.lootSpec or id == player.talentSpec)
             and explains(player, item, id, ns.Build.Detect(player, id, data), data))) then
       set[id] = true
     end
   end
   return set
+end
+
+-- R56 (refines R53 for rule 2): true when `item` carries weapon DPS that
+-- some spec of the player's class cannot measure. Rule 2 then stores
+-- nothing, which works like a wildcard set: a Need that might be for that
+-- spec never narrows the intersection.
+local function weaponUnmeasuredForClass(player, item, data)
+  for id, spec in pairs(data.Specs) do
+    if spec.class == player.class and unmeasuredWeapon(item, id, data) then return true end
+  end
+  return false
 end
 
 -- True when some spec is in every set of `sets`.
@@ -305,6 +316,7 @@ function Run:RecordNeed(player, item, verdict, data, ctx)
   if #verdict.unchecked > 0 then return nil end
   if not player.inspected or player.roleUnclear then return nil end
   if talentSpecUnknown(player) then return nil end -- R45: ignored, nothing stored
+  if weaponUnmeasuredForClass(player, item, data) then return nil end -- R56: nothing stored
   if Reputation.IsExempt(player.guid, verdict) then return nil end
 
   local set = Reputation.FitSpecs(player, item, data)

@@ -70,3 +70,33 @@ function TestRealR53:test_hunter_bow_with_combat_rogue()
   lu.assertNil(o3)
   lu.assertNil(roll(h, players, bow()))
 end
+
+-- R56 regression: an Enhancement shaman (the only shaman spec whose guides
+-- weigh weapon DPS) Needs an Enhancement helm, then a two-hand mace slightly
+-- worse for Enhancement (weapon DPS 48 against his 50). Elemental and
+-- Restoration cannot measure the mace; R53's inclusive set made it
+-- {ELE, RESTO}, a false "two specs". A hunter keeps the helm Need
+-- non-exempt, an Arms warrior (+7.8%, no big upgrade) the mace Need.
+function TestRealR53:test_enh_helm_then_slightly_worse_mace()
+  local d = H.data()
+  local sham = player({ name = "Grok", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT", talentSpec = "SHAMAN_ENHANCEMENT",
+    equipped = { HEAD = eq("HEAD", { AGI = 5, STR = 5 }, { armorType = "MAIL" }),
+      MAINHAND = eq("WEAPON_2H", { STR = 20, AGI = 10, WEAPON_DPS = 50 }, { weaponType = "MACE_2H" }) } })
+  local helm = item({ name = "Stormhelm", link = "[Stormhelm]", slot = "HEAD", armorType = "MAIL", stats = { AGI = 20, STR = 20 } })
+  local mace = item({ name = "Earthshaker", link = "[Earthshaker]", slot = "WEAPON_2H", weaponType = "MACE_2H",
+    stats = { STR = 20, AGI = 10, WEAPON_DPS = 48 } })
+  local thorn = player({ name = "Thorn", class = "HUNTER", lootSpec = "HUNTER_MARKSMANSHIP", talentSpec = "HUNTER_MARKSMANSHIP",
+    equipped = { HEAD = eq("HEAD", { AGI = 5 }, { armorType = "MAIL" }) } })
+  local brog = player({ name = "Brog", class = "WARRIOR", lootSpec = "WARRIOR_ARMS", talentSpec = "WARRIOR_ARMS",
+    equipped = { MAINHAND = eq("WEAPON_2H", { STR = 18, AGI = 10, WEAPON_DPS = 30 }, { weaponType = "MACE_2H" }) } })
+  lu.assertEquals(H.keys(NS.Reputation.FitSpecs(sham, helm, d)), { "SHAMAN_ENHANCEMENT" })
+  lu.assertEquals(H.keys(NS.Reputation.FitSpecs(sham, mace, d)), {})
+  local run = NS.Reputation.NewRun()
+  for _, need in ipairs({ { helm, { sham, thorn } }, { mace, { sham, brog } } }) do
+    local it, players = need[1], need[2]
+    local v = NS.Rank.Evaluate(it, players, d)
+    lu.assertFalse(NS.Reputation.IsExempt(sham.guid, v), it.name)
+    lu.assertNil(NS.Reputation.EvaluateRoll(run, sham, true, it, players, v, d, H.CTX), it.name)
+  end
+  lu.assertEquals(#run.sets[sham.guid], 1)
+end

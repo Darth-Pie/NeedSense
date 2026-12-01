@@ -2361,8 +2361,8 @@ function TestReputation:test_c2_offhand_sword_never_lists_a_paladin()
   local v2 = eval(oh, { pal, war, war2 })
   lu.assertEquals(#v2.bySpec, 1)
   lu.assertEquals(v2.bySpec[1].player.name, "Brog")
-  -- R53: no Fury guide weighs weapon DPS, so Thrak's Need on a weapon is
-  -- not judged; once one guide does, it is an offense
+  -- R53: no Fury guide weighs weapon DPS, so rule 1 does not judge Thrak's
+  -- Need on a weapon; once one Fury guide does, rule 1 records it
   lu.assertNil(R().EvaluateBiggerUpgrade(war, true, v2, F.data, CTX))
   local d = F.clone(F.data)
   d.Specs.WARRIOR_FURY.sourceWeights[2].weights.WEAPON_DPS = 0.001
@@ -2728,8 +2728,9 @@ end
 -- No fixture warrior spec weighs WEAPON_DPS, in its consensus or any source
 -- (like the generated Warrior, Retribution and Hunter guides); Combat does.
 -- A weapon reading by a spec that does not weigh it is unmeasurable: rules
--- 1 and 3 record nothing, and rule 2 counts the spec as explaining the
--- weapon.
+-- 1 and 3 record nothing. R56 replaces R53's rule-2 clause: rule 2 stores
+-- nothing for a weapon Need when ANY spec of the class cannot measure it,
+-- and FitSpecs lists only the specs that explain the item.
 
 -- A copy of F.data in which Guide B of each listed spec weighs WEAPON_DPS
 -- at `w` per point (0.001 measures it without moving any gain past a
@@ -2796,20 +2797,63 @@ function TestReputation:test_r53_rule3_unmeasured_dps_never_offends()
   lu.assertEquals(o and o.type, "NEED_ON_GREED")
 end
 
-function TestReputation:test_r53_fitspecs_includes_unmeasured_spec()
-  -- Fang is no real upgrade for either warrior spec, and neither weighs
-  -- weapon DPS: both could explain the Need
-  local war = r53Fury()
-  lu.assertEquals(R().FitSpecs(war, r53Fang(), F.data), specSet("WARRIOR_FURY", "WARRIOR_PROTECTION"))
-  -- a spec that measures it is judged as before (Protection: -5.6%)
-  lu.assertEquals(R().FitSpecs(war, r53Fang(), dpsGuides(0.001, "WARRIOR_PROTECTION")), specSet("WARRIOR_FURY"))
-  -- only a weapon the player can use: a mage cannot wield a two-hand sword
-  -- (Frost reads it as -100% against his staff)
-  local sword = F.item({ slot = "WEAPON_2H", weaponType = "SWORD_2H", stats = { STR = 20, WEAPON_DPS = 50 } })
-  local m = F.player({ guid = "m", name = "Kaelith", equipped = {
-    MAINHAND = F.item({ slot = "WEAPON_2H", weaponType = "STAFF", stats = { INT = 10, SPELL_DAMAGE = 12 } }) } })
-  lu.assertFalse(NS.Eligibility.CanUse(m, sword, F.data))
-  lu.assertEquals(R().FitSpecs(m, sword, F.data), {})
+-- r53Fury over a weak off-hand (STR 9 + AGI 6 + STA 5): Fang is +23.8%
+-- for Fury and -29% for Protection.
+local function r56Fury()
+  local p = r53Fury()
+  p.equipped.OFFHAND = F.item({ slot = "WEAPON_1H", weaponType = "SWORD_1H",
+    stats = { STR = 9, AGI = 6, STA = 5, WEAPON_DPS = 41 } })
+  return p
+end
+
+function TestReputation:test_r56_fitspecs_lists_only_explaining_specs()
+  -- neither warrior spec weighs weapon DPS, and Fang is no real upgrade for
+  -- either (-6%, -5.6%): nothing explains the Need
+  lu.assertEquals(R().FitSpecs(r53Fury(), r53Fang(), F.data), {})
+  -- a real upgrade for Fury only: Protection is not added for being unable
+  -- to measure weapon DPS
+  lu.assertEquals(R().FitSpecs(r56Fury(), r53Fang(), F.data), specSet("WARRIOR_FURY"))
+end
+
+-- R56: Thrak (r56Fury) Needs Fang ({FURY}) over a Combat rogue's weak
+-- off-hand (+114%), then a Protection-only ring ({PROT}) over Grom's weak
+-- rings. Both Needs are non-exempt; their sets are disjoint.
+function TestReputation:test_r56_weapon_need_with_unmeasured_class_spec_stores_nothing()
+  local war = r56Fury()
+  war.equipped.FINGER1 = F.item({ slot = "FINGER", stats = { STR = 5 } })
+  war.equipped.FINGER2 = F.item({ slot = "FINGER", stats = { STR = 5 } })
+  local rog = F.player({ guid = "r", name = "Shiv", class = "ROGUE", lootSpec = "ROGUE_COMBAT", equipped = {
+    MAINHAND = F.item({ slot = "WEAPON_1H", weaponType = "DAGGER", stats = { AGI = 8, WEAPON_DPS = 40 } }),
+    OFFHAND = F.item({ slot = "WEAPON_1H", weaponType = "DAGGER", stats = { AGI = 6, WEAPON_DPS = 20 } }) } })
+  local grom = F.player({ guid = "g", name = "Grom", class = "WARRIOR", lootSpec = "WARRIOR_PROTECTION", equipped = {
+    FINGER1 = F.item({ slot = "FINGER", stats = { STA = 2 } }), FINGER2 = F.item({ slot = "FINGER", stats = { STA = 2 } }) } })
+  local ward = F.item({ slot = "FINGER", stats = { STA = 12, DEFENSE = 6 }, name = "Ward", link = "[Ward]" })
+  -- Records the Fang Need, then the ring Need, on a fresh run.
+  local function needs(d)
+    local fangV, wardV = eval(r53Fang(), { war, rog }, d), eval(ward, { war, grom }, d)
+    lu.assertFalse(R().IsExempt("w", fangV))
+    lu.assertFalse(R().IsExempt("w", wardV))
+    lu.assertEquals(R().FitSpecs(war, r53Fang(), d), specSet("WARRIOR_FURY"))
+    lu.assertEquals(R().FitSpecs(war, ward, d), specSet("WARRIOR_PROTECTION"))
+    local run = R().NewRun()
+    local first = run:RecordNeed(war, r53Fang(), fangV, d, CTX)
+    return first, run:RecordNeed(war, ward, wardV, d, CTX), run
+  end
+  -- no warrior guide weighs weapon DPS: the Fang Need stores nothing
+  local a, b, run = needs(F.data)
+  lu.assertNil(a)
+  lu.assertNil(b)
+  lu.assertEquals(#run.sets.w, 1)
+  -- ANY spec of the class is enough: Fury's guides weigh it, Protection's not
+  a, b, run = needs(dpsGuides(0.001, "WARRIOR_FURY"))
+  lu.assertNil(a)
+  lu.assertNil(b)
+  lu.assertEquals(#run.sets.w, 1)
+  -- control: once every warrior spec weighs it, the two Needs are two specs
+  a, b, run = needs(dpsGuides(0.001, "WARRIOR_FURY", "WARRIOR_PROTECTION"))
+  lu.assertNil(a)
+  lu.assertEquals(b and b.type, "TWO_SPECS")
+  lu.assertEquals(#run.sets.w, 2)
 end
 
 function TestReputation:test_r53_non_weapon_unchanged()
