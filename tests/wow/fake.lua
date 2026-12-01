@@ -44,6 +44,16 @@
 --   WOW.errors             Errors passed to the function geterrorhandler() returns.
 --   WOW.metadata           [addon][field] -> value for C_AddOns.GetAddOnMetadata and
 --                          GetAddOnMetadata. Reset to { NeedSense = { Version = "test" } }.
+--   WOW.items              [link] = { name=, quality=, minLevel=, equipLoc=, classID=,
+--                          subclassID=, bindType=, lines = { "text", ... },
+--                          cached = false (default true) } backing C_Item.GetItemInfo
+--                          (positional returns as the client: 1 name, 2 link,
+--                          3 quality, 5 minLevel, 9 equipLoc, 12 classID, 13 subclassID,
+--                          14 bindType) and C_TooltipInfo.GetHyperlink ({ lines = {
+--                          { leftText = text }, ... } }). Both return nil for an
+--                          unknown link or while cached == false. Reset to {}.
+--   WOW.cacheItem(link)    Marks WOW.items[link] cached and fires
+--                          GET_ITEM_INFO_RECEIVED(itemID, true) for it.
 --   WOW.realPrint          The real print, for debugging a test.
 --   (LuaUnit keeps the real print on its own; tests/run.lua's header explains,
 --   and documents RUNNER.tocFiles / RUNNER.listDir for test files.)
@@ -177,6 +187,28 @@ local function defineGlobals()
   }
   GetTime = function() return WOW.now end
 
+  local function item(link)
+    local it = WOW.items[link]
+    if it and it.cached ~= false then return it end
+  end
+  C_Item = {
+    GetItemInfo = function(link)
+      local it = item(link)
+      if not it then return nil end
+      return it.name, link, it.quality, nil, it.minLevel, nil, nil, nil, it.equipLoc,
+        nil, nil, it.classID, it.subclassID, it.bindType
+    end,
+  }
+  C_TooltipInfo = {
+    GetHyperlink = function(link)
+      local it = item(link)
+      if not it then return nil end
+      local lines = {}
+      for i, text in ipairs(it.lines or {}) do lines[i] = { leftText = text } end
+      return { lines = lines }
+    end,
+  }
+
   local function sendChat(msg, chatType, _, target)
     WOW.sent[#WOW.sent + 1] = { msg = msg, chatType = chatType, target = target }
   end
@@ -222,10 +254,16 @@ function WOW.reset()
   WOW.addonSent = {}
   WOW.printed = {}
   WOW.errors = {}
+  WOW.items = {}
   WOW.metadata = { NeedSense = { Version = "test" } }
   WOW.unknownEvents = {}
   NeedSenseDB = nil
   defineGlobals()
+end
+
+function WOW.cacheItem(link)
+  WOW.items[link].cached = true
+  WOW.fire("GET_ITEM_INFO_RECEIVED", tonumber(link:match("item:(%d+)")), true)
 end
 
 function WOW.boot()
