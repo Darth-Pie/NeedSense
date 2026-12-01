@@ -41,6 +41,8 @@
 --                          and C_ChatInfo.SendChatMessage.
 --   WOW.addonSent          { {prefix=, msg=, chatType=, target=}, ... } from
 --                          C_ChatInfo.SendAddonMessage.
+--   WOW.addonPrefixes      Prefixes passed to C_ChatInfo.RegisterAddonMessagePrefix, in
+--                          call order (repeats kept). Reset to {}.
 --   WOW.printed            Strings print() produced (args tostring'd, joined by " ").
 --   WOW.errors             Errors passed to the function geterrorhandler() returns.
 --   WOW.metadata           [addon][field] -> value for C_AddOns.GetAddOnMetadata and
@@ -55,9 +57,12 @@
 --                          unknown link or while cached == false. Reset to {}.
 --   WOW.cacheItem(link)    Marks WOW.items[link] cached and fires
 --                          GET_ITEM_INFO_RECEIVED(itemID, true) for it.
---   WOW.group              nil (solo) or { raid = bool, members = { { unit=, guid=, first=,
---                          last=, classToken=, level=, leader=bool }, ... } } backing
---                          IsInGroup (true when set), IsInRaid, GetNumGroupMembers (#members),
+--   WOW.group              nil (solo) or { raid = bool, instance = bool, members = { { unit=,
+--                          guid=, first=, last=, classToken=, level=, leader=bool }, ... } }
+--                          backing IsInGroup(category) (no category: true when set;
+--                          LE_PARTY_CATEGORY_INSTANCE: true when instance == true;
+--                          LE_PARTY_CATEGORY_HOME: true when set and instance ~= true),
+--                          IsInRaid, GetNumGroupMembers (#members),
 --                          UnitExists, UnitGUID, UnitName (first, last), UnitClass (token
 --                          as 1st and 2nd return), UnitLevel, UnitIsGroupLeader, and
 --                          UnitGroupRolesAssigned (the member's role = "TANK"|"HEALER"|
@@ -109,6 +114,10 @@
 --   C_ChatInfo.SendChatMessage(msg, chatType, language, target),
 --   SendChatMessage(msg, chatType, language, target),
 --   C_ChatInfo.SendAddonMessage(prefix, msg, chatType, target) -> 0
+--   C_ChatInfo.RegisterAddonMessagePrefix(prefix) -> true (recorded in WOW.addonPrefixes)
+--   LE_PARTY_CATEGORY_HOME = 1, LE_PARTY_CATEGORY_INSTANCE = 2 (see WOW.group)
+--   (Chat events are not faked: tests fire CHAT_MSG_ADDON / CHAT_MSG_PARTY ... with
+--   WOW.fire and the client's argument order. Sending never echoes an event.)
 --   print(...)              captured into WOW.printed
 --   geterrorhandler()       -> function(err) that appends err to WOW.errors
 --   SlashCmdList            {} (SLASH_* globals are cleared on reset)
@@ -254,7 +263,13 @@ local function defineGlobals()
       WOW.addonSent[#WOW.addonSent + 1] = { prefix = prefix, msg = msg, chatType = chatType, target = target }
       return 0
     end,
+    RegisterAddonMessagePrefix = function(prefix)
+      WOW.addonPrefixes[#WOW.addonPrefixes + 1] = prefix
+      return true
+    end,
   }
+  LE_PARTY_CATEGORY_HOME = 1
+  LE_PARTY_CATEGORY_INSTANCE = 2
 
   local function unitInfo(unit)
     if WOW.group then
@@ -264,7 +279,13 @@ local function defineGlobals()
     end
     if unit == "player" then return WOW.defaultPlayer end
   end
-  IsInGroup = function() return WOW.group ~= nil end
+  IsInGroup = function(category)
+    local g = WOW.group
+    if g == nil then return false end
+    if category == 2 then return g.instance == true end
+    if category == 1 then return g.instance ~= true end
+    return true
+  end
   IsInRaid = function() return WOW.group ~= nil and WOW.group.raid == true end
   GetNumGroupMembers = function() return WOW.group and #WOW.group.members or 1 end
   UnitExists = function(unit) return unitInfo(unit) ~= nil end
@@ -351,6 +372,7 @@ function WOW.reset()
   WOW.frames = {}
   WOW.sent = {}
   WOW.addonSent = {}
+  WOW.addonPrefixes = {}
   WOW.printed = {}
   WOW.errors = {}
   WOW.items = {}

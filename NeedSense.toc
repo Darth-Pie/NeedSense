@@ -25,3 +25,4 @@ Game\ItemReader.lua
 Game\Roster.lua
 Game\Inspect.lua
 Game\Players.lua
+Game\Announce.lua

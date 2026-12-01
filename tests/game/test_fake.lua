@@ -119,6 +119,21 @@ function TestFake:test_chat_capture()
   lu.assertEquals(WOW.printed, { "a 1 nil" })
 end
 
+function TestFake:test_addon_prefix_and_group_categories()
+  lu.assertTrue(C_ChatInfo.RegisterAddonMessagePrefix("NeedSense"))
+  lu.assertEquals(WOW.addonPrefixes, { "NeedSense" })
+  lu.assertFalse(IsInGroup())
+  lu.assertFalse(IsInGroup(LE_PARTY_CATEGORY_INSTANCE))
+  WOW.group = { raid = false, members = {} }
+  lu.assertTrue(IsInGroup())
+  lu.assertTrue(IsInGroup(LE_PARTY_CATEGORY_HOME))
+  lu.assertFalse(IsInGroup(LE_PARTY_CATEGORY_INSTANCE))
+  WOW.group.instance = true
+  lu.assertTrue(IsInGroup())
+  lu.assertFalse(IsInGroup(LE_PARTY_CATEGORY_HOME))
+  lu.assertTrue(IsInGroup(LE_PARTY_CATEGORY_INSTANCE))
+end
+
 function TestFake:test_slash_dispatch()
   local got = {}
   SLASH_NEEDSENSETEST1 = "/nstest"
