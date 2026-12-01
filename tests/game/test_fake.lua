@@ -134,6 +134,15 @@ function TestFake:test_addon_prefix_and_group_categories()
   lu.assertTrue(IsInGroup(LE_PARTY_CATEGORY_INSTANCE))
 end
 
+function TestFake:test_unit_is_connected()
+  lu.assertTrue(UnitIsConnected("player"))
+  lu.assertFalse(UnitIsConnected("party1"))
+  WOW.group = { raid = false, members = {
+    { unit = "party1", guid = "G-1" }, { unit = "party2", guid = "G-2", connected = false } } }
+  lu.assertTrue(UnitIsConnected("party1"))
+  lu.assertFalse(UnitIsConnected("party2"))
+end
+
 function TestFake:test_slash_dispatch()
   local got = {}
   SLASH_NEEDSENSETEST1 = "/nstest"

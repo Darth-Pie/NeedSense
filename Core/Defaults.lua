@@ -12,4 +12,5 @@ ns.Defaults = {
   inspectGapSec = 2, inspectStaleSec = 600, inspectRetrySec = 10, -- Game/Inspect.lua queue
   announce = true, announceNone = true, introLine = true, warnPublic = false,
   announceSeenSec = 30, introDelaySec = 3, -- Game/Announce.lua: seen-line window, intro delay
+  announceBackupSec = 2, -- Game/Announce.lua: backup poster's wait per rank (P30)
 }

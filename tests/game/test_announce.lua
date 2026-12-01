@@ -2,8 +2,9 @@ local lu = require("luaunit")
 
 TestAnnounce = {}
 
--- GUIDs compare as strings: LOW < SELF < HIGH.
+-- GUIDs compare as strings: LOW < MID < SELF < HIGH < OTHER.
 local SELF, LOW, HIGH, OTHER = "Player-1-0000B", "Player-1-0000A", "Player-1-0000C", "Player-1-0000D"
+local MID = "Player-1-0000A5"
 local LINK = "|cff0070dd|Hitem:12345::::::::60:::::|h[Gutgore Ripper]|h|r" -- holds pattern magic (-, [, ])
 
 local function member(unit, guid, first, leader)
@@ -33,15 +34,19 @@ end
 
 -- Another NeedSense user's message arriving as the client delivers it:
 -- kind "HELLO" (I'm here; who's here?) or "HERE" (the answer to a HELLO).
-local function peerSays(kind, guid, channel, prefix)
-  WOW.fire("CHAT_MSG_ADDON", prefix or "NeedSense", kind .. " 0.2.0 " .. guid, channel or "PARTY", "Peer-Realm")
+-- `tail` is appended after the GUID (a HERE's intro flag).
+local function peerSays(kind, guid, channel, prefix, tail)
+  local text = kind .. " 0.2.0 " .. guid .. (tail and (" " .. tail) or "")
+  WOW.fire("CHAT_MSG_ADDON", prefix or "NeedSense", text, channel or "PARTY", "Peer-Realm")
 end
 local function hello(guid, channel, prefix) peerSays("HELLO", guid, channel, prefix) end
-local function here(guid, channel) peerSays("HERE", guid, channel) end
+local function here(guid, channel, intro) peerSays("HERE", guid, channel, nil, intro) end
 
--- A group-chat line someone posted (arg 12 is the sender's GUID).
-local function chat(text, event)
-  WOW.fire(event or "CHAT_MSG_PARTY", text, "Peer-Realm", "", "", "", "", 0, 0, "", 0, 1, LOW)
+-- A group-chat line someone posted. Arg 12 is the sender's GUID: `sender`
+-- (default LOW), or no GUID at all when sender == false.
+local function chat(text, event, sender)
+  local guid = sender == nil and LOW or sender or nil
+  WOW.fire(event or "CHAT_MSG_PARTY", text, "Peer-Realm", "", "", "", "", 0, 0, "", 0, 1, guid)
 end
 
 -- Our NeedSense addon messages of one kind ("HELLO" or "HERE").
@@ -167,7 +172,7 @@ function TestAnnounce:test_hello_answered_with_here_never_ping_pongs()
   join(party({ LOW, HIGH }, SELF))
   lu.assertEquals(#comms("HELLO"), 1)
   hello(LOW)
-  lu.assertEquals(comms("HERE"), { { prefix = "NeedSense", msg = "HERE test " .. SELF, chatType = "PARTY" } })
+  lu.assertEquals(comms("HERE"), { { prefix = "NeedSense", msg = "HERE test " .. SELF .. " 0", chatType = "PARTY" } })
   hello(LOW) -- every HELLO gets exactly one HERE
   lu.assertEquals(#comms("HERE"), 2)
   here(LOW) -- a HERE is never answered
@@ -278,12 +283,128 @@ function TestAnnounce:test_seen_line_events_and_own_lines()
   end
   chat("Grom says [Plain Item]") -- not a NeedSense line
   lu.assertTrue(self.A.Post({ "[NeedSense] [Plain Item]" }, "[Plain Item]"))
-  -- our own line counts too: the same verdict twice within the window posts once
-  lu.assertFalse(self.A.Post({ "[NeedSense] [Plain Item]" }, "[Plain Item]"))
-  WOW.advance(self.ns.Defaults.announceSeenSec - 1)
-  lu.assertFalse(self.A.Post({ "[NeedSense] [Plain Item]" }, "[Plain Item]"))
-  self.ns.Defaults.announceSeenSec = 1 -- read at call time
+  chat("[NeedSense] [Plain Item] -> Self", nil, SELF) -- our own echo isn't remembered
   lu.assertTrue(self.A.Post({ "[NeedSense] [Plain Item]" }, "[Plain Item]"))
+  chat("[NeedSense] [No Guid]", nil, false) -- no sender GUID: someone else's
+  lu.assertFalse(self.A.Post({ "[NeedSense] [No Guid]" }, "[No Guid]"))
+  WOW.advance(self.ns.Defaults.announceSeenSec - 1)
+  lu.assertFalse(self.A.Post({ "[NeedSense] [No Guid]" }, "[No Guid]"))
+  self.ns.Defaults.announceSeenSec = 1 -- read at call time
+  lu.assertTrue(self.A.Post({ "[NeedSense] [No Guid]" }, "[No Guid]"))
+end
+
+function TestAnnounce:test_two_identical_drops_both_posted_by_announcer()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW }, SELF))
+  lu.assertTrue(self.A.Post({ "[NeedSense] " .. LINK .. " -> Self" }, LINK))
+  chat("[NeedSense] " .. LINK .. " -> Self", nil, SELF) -- the client echoes our line
+  lu.assertTrue(self.A.Post({ "[NeedSense] " .. LINK .. " -> Self" }, LINK))
+  lu.assertEquals(#WOW.sent, 2)
+end
+
+function TestAnnounce:test_other_senders_line_still_suppresses()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW }, SELF))
+  chat("[NeedSense] " .. LINK .. " -> Grom", nil, HIGH)
+  lu.assertFalse(self.A.Post({ "[NeedSense] " .. LINK .. " -> Self" }, LINK))
+  lu.assertEquals(WOW.sent, {})
+end
+
+function TestAnnounce:test_offline_lower_peer_does_not_stay_announcer()
+  join(party({ LOW }, HIGH))
+  hello(LOW)
+  lu.assertFalse(self.A.IsAnnouncer())
+  WOW.group.members[2].connected = false -- LOW disconnects but stays in the group
+  lu.assertTrue(self.A.IsAnnouncer())
+  WOW.group.members[2].connected = true
+  lu.assertFalse(self.A.IsAnnouncer())
+  UnitIsConnected = nil -- a client without the API: everyone counts as connected
+  lu.assertFalse(self.A.IsAnnouncer())
+end
+
+function TestAnnounce:test_offline_leader_with_addon_does_not_stay_announcer()
+  join(party({ LOW, HIGH }, HIGH))
+  hello(HIGH)
+  lu.assertFalse(self.A.IsAnnouncer())
+  WOW.group.members[3].connected = false -- the leader HIGH goes offline
+  lu.assertTrue(self.A.IsAnnouncer()) -- LOW never said HELLO: we're the lowest known
+  hello(LOW)
+  lu.assertFalse(self.A.IsAnnouncer())
+end
+
+function TestAnnounce:test_backup_posts_when_announcer_stays_silent()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW, HIGH }, OTHER))
+  hello(LOW)
+  hello(HIGH)
+  lu.assertFalse(self.A.Post({ "[NeedSense] " .. LINK .. " a", "[NeedSense] b" }, LINK))
+  local wait = self.ns.Defaults.announceBackupSec -- rank 1 among the non-announcers (SELF, HIGH)
+  WOW.advance(wait - 0.1)
+  lu.assertEquals(WOW.sent, {})
+  WOW.advance(0.1)
+  lu.assertEquals(sentTexts(), { "[NeedSense] " .. LINK .. " a", "[NeedSense] b" })
+  lu.assertEquals(WOW.sent[1].chatType, "PARTY")
+end
+
+function TestAnnounce:test_backup_cancelled_when_announcer_line_seen()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW }, OTHER))
+  hello(LOW)
+  lu.assertFalse(self.A.Post({ "[NeedSense] " .. LINK }, LINK))
+  WOW.advance(0.5)
+  chat("[NeedSense] " .. LINK .. " -> Grom", nil, LOW)
+  WOW.advance(60)
+  lu.assertEquals(WOW.sent, {})
+  -- announce switched off while waiting: nothing either
+  lu.assertFalse(self.A.Post({ "[NeedSense] [Other]" }, "[Other]"))
+  self.ns.Defaults.announce = false
+  WOW.advance(60)
+  lu.assertEquals(WOW.sent, {})
+end
+
+function TestAnnounce:test_backup_rank_staggers_two_backups()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW, MID, HIGH }, OTHER))
+  hello(LOW) -- the announcer
+  hello(MID) -- first backup (below us)
+  hello(HIGH)
+  lu.assertFalse(self.A.Post({ "[NeedSense] " .. LINK }, LINK))
+  local step = self.ns.Defaults.announceBackupSec
+  WOW.advance(2 * step - 0.1) -- we're rank 2: MID would post first
+  lu.assertEquals(WOW.sent, {})
+  WOW.advance(0.1)
+  lu.assertEquals(#WOW.sent, 1)
+  -- the first backup's line cancels ours
+  lu.assertFalse(self.A.Post({ "[NeedSense] [Second]" }, "[Second]"))
+  WOW.advance(step)
+  chat("[NeedSense] [Second] -> Grom", nil, MID)
+  WOW.advance(60)
+  lu.assertEquals(#WOW.sent, 1)
+  -- an offline MID doesn't count toward our rank
+  WOW.group.members[3].connected = false
+  lu.assertFalse(self.A.Post({ "[NeedSense] [Third]" }, "[Third]"))
+  WOW.advance(step)
+  lu.assertEquals(#WOW.sent, 2)
+end
+
+function TestAnnounce:test_backup_dropped_on_session_change()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW }, OTHER))
+  hello(LOW)
+  lu.assertFalse(self.A.Post({ "[NeedSense] " .. LINK }, LINK))
+  leave()
+  join(party({ HIGH }, OTHER))
+  WOW.advance(60)
+  lu.assertEquals(WOW.sent, {})
+end
+
+function TestAnnounce:test_no_backup_for_nil_key()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW }, OTHER))
+  hello(LOW)
+  lu.assertFalse(self.A.Post({ "[NeedSense] spec set" }, nil))
+  WOW.advance(60)
+  lu.assertEquals(WOW.sent, {})
 end
 
 function TestAnnounce:test_announce_off_setting_silences()
@@ -293,6 +414,34 @@ function TestAnnounce:test_announce_off_setting_silences()
   WOW.advance(self.ns.Defaults.introDelaySec)
   lu.assertEquals(WOW.sent, {})
   lu.assertFalse(self.ns.Roster.Session().introDone)
+end
+
+function TestAnnounce:test_announce_off_sends_no_hello_or_here()
+  self.ns.Defaults.announce = false
+  join(party({ LOW }, HIGH))
+  hello(LOW)
+  lu.assertEquals(WOW.addonSent, {})
+  lu.assertFalse(self.A.IsAnnouncer()) -- peers are still recorded
+  lu.assertFalse(self.A.Post({ "[NeedSense] x" }, LINK))
+  WOW.advance(60)
+  lu.assertEquals(WOW.sent, {})
+  self.ns.Defaults.announce = true -- switched back on: the next roster event says HELLO
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  lu.assertEquals(#comms("HELLO"), 1)
+end
+
+function TestAnnounce:test_here_intro_flag_marks_intro_done()
+  join(party({ HIGH }, SELF))
+  here(HIGH) -- no flag reads as 0
+  lu.assertFalse(self.ns.Roster.Session().introDone)
+  here(HIGH, nil, "0")
+  lu.assertFalse(self.ns.Roster.Session().introDone)
+  here(HIGH, nil, "1") -- HIGH's group already saw the intro
+  lu.assertTrue(self.ns.Roster.Session().introDone)
+  WOW.advance(self.ns.Defaults.introDelaySec)
+  lu.assertEquals(WOW.sent, {}) -- we'd be the announcer, but the intro isn't repeated
+  hello(HIGH)
+  lu.assertEquals(comms("HERE")[1].msg, "HERE test " .. SELF .. " 1")
 end
 
 function TestAnnounce:test_intro_once_per_session()
@@ -358,6 +507,19 @@ function TestAnnounce:test_send_falls_back_to_global()
   SendChatMessage = function(msg, chatType) got[#got + 1] = { msg, chatType } end
   lu.assertTrue(self.A.Post({ "[NeedSense] fallback" }, nil))
   lu.assertEquals(got, { { "[NeedSense] fallback", "PARTY" } })
+end
+
+function TestAnnounce:test_send_error_does_not_strand_other_lines()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW }, SELF))
+  local got = {}
+  C_ChatInfo.SendChatMessage = function(msg)
+    if msg == "bad" then error("boom") end
+    got[#got + 1] = msg
+  end
+  lu.assertTrue(self.A.Post({ "one", "bad", "three" }, nil))
+  lu.assertEquals(got, { "one", "three" })
+  lu.assertEquals(#WOW.errors, 1)
 end
 
 function TestAnnounce:test_loads_without_optional_apis()

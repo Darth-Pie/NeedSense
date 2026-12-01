@@ -18,6 +18,7 @@ function TestDefaults:test_values()
   lu.assertEquals(NS.Defaults.announce, true)
   lu.assertEquals(NS.Defaults.announceSeenSec, 30)
   lu.assertEquals(NS.Defaults.introDelaySec, 3)
+  lu.assertEquals(NS.Defaults.announceBackupSec, 2)
 end
 
 function TestDefaults:test_fixtures()

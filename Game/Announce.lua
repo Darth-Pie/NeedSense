@@ -1,27 +1,41 @@
 local _, ns = ...
 
 -- The announcer: picks the group chat channel, posts NeedSense's lines, and
--- makes sure only one NeedSense copy in the group posts (design §5.6).
+-- makes sure one NeedSense copy in the group posts (design §5.6).
 --
 -- Channel() -> "RAID"|"INSTANCE_CHAT"|"PARTY"|nil (nil when not in a group).
 -- IsAnnouncer() -> bool. The known NeedSense users are the player (always, P13)
---   plus peers heard this session (HELLO or HERE) that the roster lists now
---   (P26, P28: a peer heard before the roster lists it counts once it does).
---   The group leader announces if known; otherwise the lowest GUID string.
--- Post(lines, key) -> bool. Sends every line to Channel(), or none: only when
---   Defaults.announce is on, the player is the announcer, a group channel
---   exists and (key ~= nil) no "[NeedSense]" group-chat line containing key
---   (plain find) was seen in the last Defaults.announceSeenSec. true if sent.
+--   plus peers heard this session (HELLO or HERE) that the roster lists now and
+--   that are connected (P26, P28, P31). The group leader announces if it is a
+--   known user; otherwise the lowest GUID string does.
+-- Post(lines, key) -> bool. Needs Defaults.announce on and a group channel.
+--   As the announcer: sends every line now, unless another sender's
+--   "[NeedSense]" line containing key (plain find) was seen in the last
+--   Defaults.announceSeenSec (no check when key is nil).
+--   Otherwise, with a key (P30): a backup. After Defaults.announceBackupSec x
+--   rank (the player's 1-based place by GUID among the known users minus the
+--   announcer) it sends every line, unless the session changed, announce went
+--   off, there's no channel, or another sender's line with key was seen.
+--   With key nil and not the announcer: nothing. true only if sent in the call.
+--   Each line is sent under pcall; an error doesn't stop the other lines.
 -- IntroIfNeeded() -> bool. Posts Format.Intro() once per session (key nil)
 --   when Defaults.introLine is on; marks Session().introDone only when sent.
 --
--- Hidden comms (P27), prefix "NeedSense", accepted only on PARTY, RAID and
--- INSTANCE_CHAT (P28):
+-- Seen-line guard (P29): "[NeedSense]" lines in group chat from other senders
+-- (chat event arg 12, the sender GUID, isn't the player's; no GUID counts as
+-- someone else). Our own lines never suppress our own posts.
+--
+-- Hidden comms (P27, P28, P32), prefix "NeedSense", accepted only on PARTY,
+-- RAID and INSTANCE_CHAT:
 --   "HELLO <version> <guid>": I'm here, who's here? Sent on Channel() once per
 --     group session (on joining, and on the first roster event after a /reload).
---   "HERE <version> <guid>": the answer to a HELLO. Every HELLO from another
---     GUID gets exactly one HERE; a HERE is never answered, so no ping-pong.
--- Both add the sender to the session's peers (at most MAX_PEERS GUIDs).
+--   "HERE <version> <guid> <intro>": the answer to a HELLO, intro = 1 when our
+--     session already had its intro line (missing reads as 0; a 1 received marks
+--     our own session's intro done). Every HELLO from another GUID gets exactly
+--     one HERE; a HERE is never answered, so no ping-pong.
+-- Both add the sender to the session's peers (at most MAX_PEERS GUIDs). With
+-- Defaults.announce off nothing is sent (P31): a silent client is invisible to
+-- the others' election, so it can't be elected and then stay quiet.
 local Announce = {}
 ns.Announce = Announce
 
@@ -36,9 +50,10 @@ local CHAT_EVENTS = {
 
 local peers = {}    -- [guid] = true: heard this session (in the roster or not)
 local peerCount = 0
-local seen = {}     -- { { text=, at= }, ... } oldest first
+local seen = {}     -- { { text=, at= }, ... } other senders' lines, oldest first
 local sessionId = ns.Roster.Session().id -- the session peers belong to
 local loadSessionId = sessionId          -- a session already running at load wasn't "joined"
+local joinedSessionId                     -- the session the prefix/intro were set up for
 local helloSessionId                      -- the session our HELLO went out in
 
 local function myGuid() return UnitGUID("player") end
@@ -67,28 +82,47 @@ local function registerPrefix()
   end
 end
 
-local function sendComm(kind)
+-- Sends "<kind> <version> <guid>[ <tail>]" on the group channel; never while
+-- announcing is off (P31) or outside a group.
+local function sendComm(kind, tail)
+  if not ns.Defaults.announce then return end
   local channel = Announce.Channel()
   local guid = myGuid()
   if not channel or not guid then return end
   local version = tostring(ns.Addon.Version()):gsub("%s", "")
-  C_ChatInfo.SendAddonMessage(PREFIX, kind .. " " .. version .. " " .. guid, channel)
+  local text = kind .. " " .. version .. " " .. guid
+  if tail then text = text .. " " .. tail end
+  C_ChatInfo.SendAddonMessage(PREFIX, text, channel)
 end
 
-function Announce.IsAnnouncer()
+local function isConnected(member)
+  if not UnitIsConnected then return true end
+  return UnitIsConnected(member.unit) and true or false
+end
+
+-- The known users in the roster, sorted by GUID, and the elected announcer.
+local function election()
   syncSession()
   local me = myGuid()
   local members = ns.Roster.Members()
-  local leader
-  for guid, m in pairs(members) do
-    if m.leader then leader = guid end
-  end
-  if leader and (leader == me or peers[leader]) then return leader == me end
-  local lowest = me
+  local users = {}
+  if me then users[1] = me end
   for guid in pairs(peers) do
-    if members[guid] and (not lowest or guid < lowest) then lowest = guid end
+    local m = members[guid]
+    if guid ~= me and m and isConnected(m) then users[#users + 1] = guid end
   end
-  return lowest ~= nil and lowest == me
+  table.sort(users)
+  local announcer = users[1]
+  for _, guid in ipairs(users) do
+    local m = members[guid]
+    if m and m.leader then announcer = guid end
+  end
+  return users, announcer
+end
+
+function Announce.IsAnnouncer()
+  local _, announcer = election()
+  return announcer ~= nil and announcer == myGuid()
 end
 
 -- Drops entries older than the seen window (the list is oldest first).
@@ -103,12 +137,6 @@ local function pruneSeen(now)
   end
 end
 
-local function remember(text)
-  local now = GetTime()
-  pruneSeen(now)
-  seen[#seen + 1] = { text = text, at = now }
-end
-
 local function wasSeen(key)
   pruneSeen(GetTime())
   for _, entry in ipairs(seen) do
@@ -117,19 +145,51 @@ local function wasSeen(key)
   return false
 end
 
+local function sendLines(lines, channel)
+  local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+  local sent = false
+  for _, line in ipairs(lines) do
+    local ok, err = pcall(send, line, channel)
+    if ok then sent = true else geterrorhandler()(err) end
+  end
+  return sent
+end
+
+-- The player's 1-based place among the known users minus the announcer.
+local function backupRank(users, announcer)
+  local me, rank = myGuid(), 0
+  for _, guid in ipairs(users) do
+    if guid ~= announcer then
+      rank = rank + 1
+      if guid == me then return rank end
+    end
+  end
+  return rank + 1
+end
+
+local function scheduleBackup(lines, key, users, announcer)
+  local id = sessionId
+  local copy = {}
+  for i, line in ipairs(lines) do copy[i] = line end
+  local wait = ns.Defaults.announceBackupSec * backupRank(users, announcer)
+  C_Timer.After(wait, function()
+    if ns.Roster.Session().id ~= id or not ns.Defaults.announce then return end
+    local channel = Announce.Channel()
+    if not channel or wasSeen(key) then return end
+    sendLines(copy, channel)
+  end)
+end
+
 function Announce.Post(lines, key)
   if not ns.Defaults.announce then return false end
   local channel = Announce.Channel()
   if not channel then return false end
-  if not Announce.IsAnnouncer() then return false end
-  if key ~= nil and wasSeen(key) then return false end
   if type(lines) ~= "table" or #lines == 0 then return false end
-  local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-  for _, line in ipairs(lines) do
-    send(line, channel)
-    remember(line) -- our own lines count as seen, echo or not
-  end
-  return true
+  if key ~= nil and wasSeen(key) then return false end
+  local users, announcer = election()
+  if announcer == myGuid() then return sendLines(lines, channel) end
+  if key ~= nil then scheduleBackup(lines, key, users, announcer) end
+  return false
 end
 
 function Announce.IntroIfNeeded()
@@ -143,24 +203,40 @@ end
 
 local function onRosterChange()
   syncSession()
-  if not Announce.Channel() or helloSessionId == sessionId then return end
-  helloSessionId = sessionId
-  registerPrefix()
-  sendComm("HELLO")
-  if sessionId ~= loadSessionId then
-    -- joined a group: the intro waits for HELLO replies to settle, and only
-    -- if we're still in that same group when the timer fires
-    local id = sessionId
-    C_Timer.After(ns.Defaults.introDelaySec, function()
-      if ns.Roster.Session().id == id then Announce.IntroIfNeeded() end
-    end)
+  if not Announce.Channel() then return end
+  if joinedSessionId ~= sessionId then
+    joinedSessionId = sessionId
+    registerPrefix()
+    if sessionId ~= loadSessionId then
+      -- joined a group: the intro waits for HERE answers to settle, and only
+      -- if we're still in that same group when the timer fires
+      local id = sessionId
+      C_Timer.After(ns.Defaults.introDelaySec, function()
+        if ns.Roster.Session().id == id then Announce.IntroIfNeeded() end
+      end)
+    end
   end
+  if ns.Defaults.announce and helloSessionId ~= sessionId then
+    helloSessionId = sessionId
+    sendComm("HELLO")
+  end
+end
+
+-- "HELLO <version> <guid>" or "HERE <version> <guid> [<intro>]" -> kind, guid, intro
+local function parseComm(text)
+  local kind, _, guid, intro = text:match("^(%u+) (%S+) (%S+) ?(%S*)$")
+  if not kind then return nil end
+  if kind == "HELLO" and intro == "" then return kind, guid, false end
+  if kind == "HERE" and (intro == "" or intro == "0" or intro == "1") then
+    return kind, guid, intro == "1"
+  end
+  return nil
 end
 
 local function onAddonMessage(prefix, text, channel)
   if prefix ~= PREFIX or type(text) ~= "string" or not GROUP_CHANNELS[channel] then return end
-  local kind, guid = text:match("^(%u+) %S+ (%S+)$")
-  if (kind ~= "HELLO" and kind ~= "HERE") or guid == myGuid() then return end
+  local kind, guid, intro = parseComm(text)
+  if not kind or guid == myGuid() then return end
   syncSession()
   if not Announce.Channel() then return end
   if not peers[guid] then
@@ -168,11 +244,17 @@ local function onAddonMessage(prefix, text, channel)
     peers[guid] = true
     peerCount = peerCount + 1
   end
-  if kind == "HELLO" then sendComm("HERE") end
+  if intro then ns.Roster.Session().introDone = true end
+  if kind == "HELLO" then sendComm("HERE", ns.Roster.Session().introDone and "1" or "0") end
 end
 
-local function onGroupChat(text)
-  if type(text) == "string" and text:sub(1, #LINE_PREFIX) == LINE_PREFIX then remember(text) end
+local function onGroupChat(text, ...)
+  if type(text) ~= "string" or text:sub(1, #LINE_PREFIX) ~= LINE_PREFIX then return end
+  local senderGuid = select(11, ...) -- the event's 12th argument
+  if senderGuid ~= nil and senderGuid == myGuid() then return end -- our own line
+  local now = GetTime()
+  pruneSeen(now)
+  seen[#seen + 1] = { text = text, at = now }
 end
 
 registerPrefix()
