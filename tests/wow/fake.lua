@@ -59,7 +59,10 @@
 --                          last=, classToken=, level=, leader=bool }, ... } } backing
 --                          IsInGroup (true when set), IsInRaid, GetNumGroupMembers (#members),
 --                          UnitExists, UnitGUID, UnitName (first, last), UnitClass (token
---                          as 1st and 2nd return), UnitLevel, UnitIsGroupLeader. Units not
+--                          as 1st and 2nd return), UnitLevel, UnitIsGroupLeader, and
+--                          UnitGroupRolesAssigned (the member's role = "TANK"|"HEALER"|
+--                          "DAMAGER"|"NONE", default "NONE"; a test may nil the global
+--                          to model a client without it). Units not
 --                          listed don't exist (nil / false). With no group only "player"
 --                          exists: WOW.defaultPlayer (guid "Player-1-SELF", name "Self",
 --                          WARRIOR, level 60); a group without a "player" member still
@@ -273,6 +276,7 @@ local function defineGlobals()
   end
   UnitLevel = function(unit) local m = unitInfo(unit); return m and m.level end
   UnitIsGroupLeader = function(unit) local m = unitInfo(unit); return m and m.leader == true or false end
+  UnitGroupRolesAssigned = function(unit) local m = unitInfo(unit); return m and m.role or "NONE" end
 
   local function gear(unit)
     local m = unitInfo(unit)
