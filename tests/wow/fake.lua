@@ -54,6 +54,15 @@
 --                          unknown link or while cached == false. Reset to {}.
 --   WOW.cacheItem(link)    Marks WOW.items[link] cached and fires
 --                          GET_ITEM_INFO_RECEIVED(itemID, true) for it.
+--   WOW.group              nil (solo) or { raid = bool, members = { { unit=, guid=, first=,
+--                          last=, classToken=, level=, leader=bool }, ... } } backing
+--                          IsInGroup (true when set), IsInRaid, GetNumGroupMembers (#members),
+--                          UnitExists, UnitGUID, UnitName (first, last), UnitClass (token
+--                          as 1st and 2nd return), UnitLevel, UnitIsGroupLeader. Units not
+--                          listed don't exist (nil / false). With no group only "player"
+--                          exists: WOW.defaultPlayer (guid "Player-1-SELF", name "Self",
+--                          WARRIOR, level 60); a group without a "player" member still
+--                          has that default player. Reset to nil.
 --   WOW.realPrint          The real print, for debugging a test.
 --   (LuaUnit keeps the real print on its own; tests/run.lua's header explains,
 --   and documents RUNNER.tocFiles / RUNNER.listDir for test files.)
@@ -221,6 +230,27 @@ local function defineGlobals()
     end,
   }
 
+  local function unitInfo(unit)
+    if WOW.group then
+      for _, m in ipairs(WOW.group.members) do
+        if m.unit == unit then return m end
+      end
+    end
+    if unit == "player" then return WOW.defaultPlayer end
+  end
+  IsInGroup = function() return WOW.group ~= nil end
+  IsInRaid = function() return WOW.group ~= nil and WOW.group.raid == true end
+  GetNumGroupMembers = function() return WOW.group and #WOW.group.members or 1 end
+  UnitExists = function(unit) return unitInfo(unit) ~= nil end
+  UnitGUID = function(unit) local m = unitInfo(unit); return m and m.guid end
+  UnitName = function(unit) local m = unitInfo(unit); if m then return m.first, m.last end end
+  UnitClass = function(unit)
+    local m = unitInfo(unit)
+    if m then return m.classToken and m.classToken:sub(1, 1) .. m.classToken:sub(2):lower(), m.classToken end
+  end
+  UnitLevel = function(unit) local m = unitInfo(unit); return m and m.level end
+  UnitIsGroupLeader = function(unit) local m = unitInfo(unit); return m and m.leader == true or false end
+
   print = function(...)
     local parts = {}
     for i = 1, select("#", ...) do parts[i] = tostring((select(i, ...))) end
@@ -257,6 +287,8 @@ function WOW.reset()
   WOW.items = {}
   WOW.metadata = { NeedSense = { Version = "test" } }
   WOW.unknownEvents = {}
+  WOW.group = nil
+  WOW.defaultPlayer = { unit = "player", guid = "Player-1-SELF", first = "Self", classToken = "WARRIOR", level = 60 }
   NeedSenseDB = nil
   defineGlobals()
 end

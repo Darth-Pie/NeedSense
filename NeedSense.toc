@@ -22,3 +22,4 @@ Core\Reputation.lua
 Game\Addon.lua
 Game\TooltipParse.lua
 Game\ItemReader.lua
+Game\Roster.lua
