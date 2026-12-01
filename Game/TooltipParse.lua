@@ -1,0 +1,127 @@
+local _, ns = ...
+
+-- Pure tooltip parser (no WoW API): turns an item tooltip's left-side text
+-- lines into stats and flags. English only; every mapping lives in PATTERNS.
+-- R55: negative stat amounts count as 0, a shield's base block is intrinsic
+-- and ignored, and any `Equip:` line we can't read marks the item "has an
+-- effect not scored" (keeps reputation off it, R18).
+local TooltipParse = {}
+ns.TooltipParse = TooltipParse
+
+-- Each entry: { anchored pattern, stat key or false, sign }.
+--   stat = false: recognised and ignored.
+--   signed = true: the first capture is "+" or "-", the second the amount.
+--   Otherwise the single capture is the amount (decimals allowed).
+-- "armor" is resolved per slot by Parse (ARMOR vs ARMOR_BONUS).
+local PATTERNS = {
+  { "^([%+%-])(%d+) Strength$", "STR", true },
+  { "^([%+%-])(%d+) Agility$", "AGI", true },
+  { "^([%+%-])(%d+) Stamina$", "STA", true },
+  { "^([%+%-])(%d+) Intellect$", "INT", true },
+  { "^([%+%-])(%d+) Spirit$", "SPI", true },
+  { "^(%d+) Armor$", "armor" },
+  { "^(%d+) Block$", false },
+  { "^Equip: Improves your chance to hit by (%d+)%%%.$", "HIT" },
+  { "^Equip: Improves your chance to get a critical strike by (%d+)%%%.$", "CRIT" },
+  { "^Equip: Improves your chance to hit with spells by (%d+)%%%.$", "SPELL_HIT" },
+  { "^Equip: Improves your chance to get a critical strike with spells by (%d+)%%%.$", "SPELL_CRIT" },
+  { "^Equip: Increases damage and healing done by magical spells and effects by up to (%d+)%.$", "SPELL_DAMAGE" },
+  { "^Equip: Increases healing done by spells and effects by up to (%d+)%.$", "HEALING" },
+  { "^Equip: Increases damage done by Fire spells and effects by up to (%d+)%.$", "FIRE_SPELL_DAMAGE" },
+  { "^Equip: Increases damage done by Frost spells and effects by up to (%d+)%.$", "FROST_SPELL_DAMAGE" },
+  { "^Equip: Increases damage done by Arcane spells and effects by up to (%d+)%.$", "ARCANE_SPELL_DAMAGE" },
+  { "^Equip: Increases damage done by Shadow spells and effects by up to (%d+)%.$", "SHADOW_SPELL_DAMAGE" },
+  { "^Equip: Increases damage done by Nature spells and effects by up to (%d+)%.$", "NATURE_SPELL_DAMAGE" },
+  { "^Equip: Increases damage done by Holy spells and effects by up to (%d+)%.$", "HOLY_SPELL_DAMAGE" },
+  { "^Equip: %+(%d+) Attack Power%.$", "AP" },
+  { "^Equip: %+(%d+) ranged Attack Power%.$", "RAP" },
+  { "^Equip: Increased Defense %+(%d+)%.$", "DEFENSE" },
+  { "^Equip: Increases your chance to dodge an attack by (%d+)%%%.$", "DODGE" },
+  { "^Equip: Increases your chance to parry an attack by (%d+)%%%.$", "PARRY" },
+  { "^Equip: Increases your chance to block attacks with a shield by (%d+)%%%.$", "BLOCK" },
+  { "^Equip: Increases the block value of your shield by (%d+)%.$", "BLOCK_VALUE" },
+  { "^Equip: Restores (%d+) mana per 5 sec%.$", "MP5" },
+  { "^Equip: Restores (%d+) health per 5 sec%.$", "HP5" },
+  { "^Equip: Decreases the magical resistances of your spell targets by (%d+)%.$", "SPELL_PENETRATION" },
+  -- Generic weapon skill; must stay after Defense so "Increased Defense" wins.
+  { "^Equip: Increased [%a%s%-']+ %+(%d+)%.$", "WEAPON_SKILL" },
+  { "^%((%d+%.?%d*) damage per second%)$", "WEAPON_DPS" },
+}
+
+-- Lines that mark an effect NeedSense doesn't score.
+local UNSCORED_PREFIXES = { "^Use:", "^Chance on hit:", "^%(%d+%) Set:", "^Equip:" }
+
+local CLASSES_PATTERN = "^Classes: (.+)$"
+
+local function trim(s)
+  return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function parseClasses(list)
+  local classes
+  for name in list:gmatch("[^,]+") do
+    name = trim(name):lower()
+    for token, info in pairs(ns.Data.Classes) do
+      if info.name:lower() == name then
+        classes = classes or {}
+        classes[token] = true
+      end
+    end
+  end
+  return classes
+end
+
+-- lines: array of left-side tooltip strings.
+-- isArmorSlot: true for head, shoulder, back, chest, wrist, hands, waist,
+--   legs, feet and shield (the caller decides; base armor there is ARMOR,
+--   anywhere else it is a bonus, ARMOR_BONUS).
+-- Returns { stats = {[STAT]=number}, unscoredEffect = bool,
+--           classes = {[CLASS]=true}|nil, unknown = {string...} }.
+function TooltipParse.Parse(lines, isArmorSlot)
+  local result = { stats = {}, unscoredEffect = false, classes = nil, unknown = {} }
+  local stats = result.stats
+
+  for _, line in ipairs(lines or {}) do
+    if type(line) == "string" then
+      local handled = false
+      for _, p in ipairs(PATTERNS) do
+        local a, b = line:match(p[1])
+        if a then
+          handled = true
+          local stat = p[2]
+          if stat == "armor" then
+            stat = isArmorSlot and "ARMOR" or "ARMOR_BONUS"
+          end
+          if stat then
+            local amount
+            if p[3] then
+              amount = (a == "-") and 0 or tonumber(b)
+            else
+              amount = tonumber(a)
+            end
+            if amount > 0 then
+              stats[stat] = (stats[stat] or 0) + amount
+            end
+          end
+          break
+        end
+      end
+
+      if not handled then
+        local list = line:match(CLASSES_PATTERN)
+        if list then
+          result.classes = parseClasses(list)
+        else
+          for _, prefix in ipairs(UNSCORED_PREFIXES) do
+            if line:find(prefix) then
+              result.unscoredEffect = true
+              result.unknown[#result.unknown + 1] = line
+              break
+            end
+          end
+        end
+      end
+    end
+  end
+  return result
+end

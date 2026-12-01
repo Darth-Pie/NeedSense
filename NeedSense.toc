@@ -20,3 +20,4 @@ Core\Rank.lua
 Core\Format.lua
 Core\Reputation.lua
 Game\Addon.lua
+Game\TooltipParse.lua
