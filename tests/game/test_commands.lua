@@ -1,0 +1,207 @@
+local lu = require("luaunit")
+
+TestCommands = {}
+
+local SELF, GROM, THRALL, GROM2 = "G-self", "G-grom", "G-thrall", "G-grom2"
+
+local function member(unit, guid, first, class, last)
+  return { unit = unit, guid = guid, first = first, last = last, classToken = class, level = 60,
+    leader = unit == "player" }
+end
+
+local function chat(text, event, guid)
+  WOW.fire(event or "CHAT_MSG_PARTY", text, "Peer-Realm", "", "", "", "", 0, 0, "", 0, 1, guid)
+end
+
+function TestCommands:setUp()
+  self.ns = WOW.boot()
+  self.posted, self.postResult = nil, nil
+  local specs = self.ns.Data.Specs
+  specs.SHAMAN_ENHANCEMENT.specIds = { 9001 }
+  WOW.group = { raid = false, members = {
+    member("player", SELF, "Self", "WARRIOR"),
+    member("party1", GROM, "Grom", "SHAMAN", "Hellscream"),
+    member("party2", THRALL, "Thrall", "SHAMAN"),
+  } }
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  self.ns.Announce.Post = function(lines, key)
+    self.posted = self.posted or {}
+    self.posted[#self.posted + 1] = { lines = lines, key = key }
+    return self.postResult ~= false
+  end
+end
+
+function TestCommands:test_help()
+  WOW.slash("/ns help")
+  lu.assertTrue(#WOW.printed > 1)
+  lu.assertStrContains(WOW.printed[1], "NeedSense")
+  local n = #WOW.printed
+  WOW.slash("/ns bogus")
+  lu.assertTrue(#WOW.printed > n)
+  n = #WOW.printed
+  WOW.slash("/needsense")
+  lu.assertTrue(#WOW.printed > n)
+end
+
+function TestCommands:test_no_args_toggles_hub()
+  local toggled = 0
+  self.ns.Hub = { Toggle = function() toggled = toggled + 1 end }
+  WOW.slash("/ns")
+  lu.assertEquals(toggled, 1)
+  lu.assertEquals(#WOW.printed, 0)
+end
+
+function TestCommands:test_slash_test_prints_never_posts()
+  local seen
+  self.ns.Players.Snapshot = function() return { "P" } end
+  self.ns.Rolls.Judge = function(link, players, cb)
+    seen = { link = link, players = players }
+    cb({ "[NeedSense] a", "[NeedSense] b" }, "v")
+  end
+  WOW.slash("/ns test |cff0070dd|Hitem:1:::|h[Thing]|h|r")
+  lu.assertEquals(seen.link, "|cff0070dd|Hitem:1:::|h[Thing]|h|r")
+  lu.assertEquals(seen.players, { "P" })
+  lu.assertEquals(WOW.printed, { "[NeedSense] a", "[NeedSense] b" })
+  lu.assertNil(self.posted)
+  lu.assertEquals(#WOW.sent, 0)
+end
+
+function TestCommands:test_slash_test_usage_and_reasons()
+  WOW.slash("/ns test")
+  lu.assertEquals(WOW.printed, { "Usage: /ns test <shift-click an item>" })
+  self.ns.Rolls.Judge = function(_, _, cb) cb(nil, "notgear") end
+  WOW.slash("/ns test |Hitem:1:::|h[T]|h")
+  lu.assertEquals(WOW.printed[2], "NeedSense: that isn't equippable gear")
+  self.ns.Rolls.Judge = function(_, _, cb) cb(nil, "uncached") end
+  WOW.slash("/ns test |Hitem:1:::|h[T]|h")
+  lu.assertEquals(WOW.printed[3], "NeedSense: couldn't read that item")
+end
+
+function TestCommands:test_slash_test_engine_error_is_contained()
+  self.ns.Rolls.Judge = function() error("boom") end
+  WOW.slash("/ns test |Hitem:1:::|h[T]|h")
+  lu.assertEquals(WOW.printed, { "NeedSense: couldn't judge that item" })
+  lu.assertEquals(#WOW.errors, 1)
+  lu.assertStrContains(WOW.errors[1], "boom")
+end
+
+function TestCommands:test_slash_test_works_solo()
+  WOW.group = nil
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  local n
+  self.ns.Rolls.Judge = function(_, players, cb) n = #players cb({}, "v") end
+  self.ns.Players.Snapshot = function() return { "me" } end
+  WOW.slash("/ns test |Hitem:1:::|h[T]|h")
+  lu.assertEquals(n, 1)
+end
+
+function TestCommands:test_slash_set_by_first_name()
+  WOW.slash("/ns set grom ENH")
+  lu.assertEquals(self.ns.Roster.Declaration(GROM), "SHAMAN_ENHANCEMENT")
+  lu.assertEquals(select(2, self.ns.Roster.Declaration(GROM)), "user")
+  lu.assertEquals(#self.posted, 1)
+  lu.assertNil(self.posted[1].key)
+  lu.assertEquals(self.posted[1].lines,
+    { self.ns.Format.LootSpecSet("Grom Hellscream", "SHAMAN_ENHANCEMENT", self.ns.Data) })
+  lu.assertEquals(#WOW.printed, 0)
+end
+
+function TestCommands:test_slash_set_full_name()
+  WOW.slash("/ns set Grom Hellscream enh")
+  lu.assertEquals(self.ns.Roster.Declaration(GROM), "SHAMAN_ENHANCEMENT")
+end
+
+function TestCommands:test_slash_set_prints_when_not_posted()
+  self.postResult = false
+  WOW.slash("/ns set thrall enh")
+  lu.assertEquals(WOW.printed,
+    { self.ns.Format.LootSpecSet("Thrall", "SHAMAN_ENHANCEMENT", self.ns.Data) })
+end
+
+function TestCommands:test_slash_set_unchanged_is_silent()
+  WOW.slash("/ns set thrall enh")
+  WOW.printed = {}
+  self.posted = nil
+  WOW.slash("/ns set thrall enh")
+  lu.assertNil(self.posted)
+  lu.assertEquals(#WOW.printed, 0)
+end
+
+function TestCommands:test_slash_set_ambiguous_first_name_fails()
+  WOW.group.members[#WOW.group.members + 1] = member("party3", GROM2, "Grom", "SHAMAN", "Other")
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  WOW.slash("/ns set grom enh")
+  lu.assertEquals(WOW.printed, { "NeedSense: no group member named grom" })
+  lu.assertNil(self.ns.Roster.Declaration(GROM))
+  WOW.slash("/ns set Grom Other enh")
+  lu.assertEquals(self.ns.Roster.Declaration(GROM2), "SHAMAN_ENHANCEMENT")
+end
+
+function TestCommands:test_slash_set_unknown_member_and_usage()
+  WOW.slash("/ns set nobody enh")
+  lu.assertEquals(WOW.printed[1], "NeedSense: no group member named nobody")
+  WOW.slash("/ns set grom")
+  lu.assertEquals(WOW.printed[2], "Usage: /ns set <name> <spec>")
+  WOW.slash("/ns set")
+  lu.assertEquals(WOW.printed[3], "Usage: /ns set <name> <spec>")
+end
+
+function TestCommands:test_slash_set_wrong_class_alias()
+  WOW.slash("/ns set grom arms")
+  lu.assertEquals(WOW.printed, { "NeedSense: arms isn't a Shaman spec" })
+  lu.assertNil(self.posted)
+end
+
+function TestCommands:test_bang_ns_declares_and_announces()
+  chat("!ns enh", "CHAT_MSG_PARTY", GROM)
+  lu.assertEquals(self.ns.Roster.Declaration(GROM), "SHAMAN_ENHANCEMENT")
+  lu.assertEquals(select(2, self.ns.Roster.Declaration(GROM)), "declared")
+  lu.assertEquals(#self.posted, 1)
+  lu.assertNil(self.posted[1].key)
+  lu.assertEquals(#WOW.printed, 0)
+  chat("!ns enh", "CHAT_MSG_PARTY", GROM) -- unchanged: silent
+  lu.assertEquals(#self.posted, 1)
+end
+
+function TestCommands:test_bang_ns_all_group_events_and_own()
+  for _, e in ipairs({ "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER",
+    "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER" }) do
+    self.ns.Roster.Declare(THRALL, nil, nil)
+    chat("!ns enh", e, THRALL)
+    lu.assertEquals(self.ns.Roster.Declaration(THRALL), "SHAMAN_ENHANCEMENT", e)
+  end
+  chat("!ns arms", "CHAT_MSG_PARTY", SELF)
+  lu.assertEquals(self.ns.Roster.Declaration(SELF), "WARRIOR_ARMS")
+end
+
+function TestCommands:test_bang_ns_from_non_member_ignored()
+  chat("!ns enh", "CHAT_MSG_PARTY", "G-stranger")
+  chat("!ns enh", "CHAT_MSG_PARTY", nil)
+  lu.assertNil(self.posted)
+  lu.assertEquals(#WOW.printed, 0)
+end
+
+function TestCommands:test_bang_ns_wrong_class_alias_ignored()
+  chat("!ns arms", "CHAT_MSG_PARTY", GROM)
+  lu.assertNil(self.ns.Roster.Declaration(GROM))
+  lu.assertNil(self.posted)
+  lu.assertEquals(#WOW.printed, 0)
+end
+
+function TestCommands:test_bang_ns_whisper_ignored()
+  chat("!ns enh", "CHAT_MSG_WHISPER", GROM)
+  chat("!ns enh", "CHAT_MSG_SAY", GROM)
+  lu.assertNil(self.ns.Roster.Declaration(GROM))
+  lu.assertNil(self.posted)
+end
+
+function TestCommands:test_bang_ns_other_text_ignored()
+  chat("hello !ns enh", "CHAT_MSG_PARTY", GROM)
+  chat("!ns", "CHAT_MSG_PARTY", GROM)
+  lu.assertNil(self.posted)
+end
+
+function TestCommands:test_unknown_chat_event_does_not_break_load()
+  WOW.boot(function() WOW.unknownEvents.CHAT_MSG_RAID_LEADER = true end)
+  lu.assertNotNil(SlashCmdList["NEEDSENSE"])
+end

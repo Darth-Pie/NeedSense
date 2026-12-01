@@ -27,3 +27,4 @@ Game\Inspect.lua
 Game\Players.lua
 Game\Announce.lua
 Game\Rolls.lua
+Game\Commands.lua
