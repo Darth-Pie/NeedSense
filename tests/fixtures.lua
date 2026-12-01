@@ -186,6 +186,15 @@ specWithSources("PALADIN_RETRIBUTION", "PALADIN", "Retribution", "Ret", "DPS", 3
 spec("PALADIN_HOLY", "PALADIN", "Holy", "Holy", "HEALER", 1, { "holy" },
   { HEALING = 1.0, SPELL_DAMAGE = 0.5, INT = 0.6, MP5 = 0.6, SPELL_CRIT = 0.4 }, "MP5", 2)
 
+-- Forever specialization IDs (values are test-only). Every spec gets a
+-- specIds list (empty by default, like the generated data before the probe);
+-- the two feral specs share 1484 as bear and cat do in game.
+for _, sp in pairs(Specs) do sp.specIds = {} end
+Specs["SHAMAN_ENHANCEMENT"].specIds = { 263 }
+Specs["SHAMAN_RESTORATION"].specIds = { 264 }
+Specs["DRUID_FERAL_TANK"].specIds = { 1484 }
+Specs["DRUID_FERAL_DPS"].specIds = { 1484 }
+
 F.data = { Stats = Stats, Classes = Classes, Specs = Specs }
 
 -- Replaces a spec's sources in `data` (a clone, never F.data) with one source

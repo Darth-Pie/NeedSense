@@ -88,6 +88,35 @@ function LootSpec.Default(class, treePoints, assignedRole, data)
   return nil, true, normalize(c)
 end
 
+local function hasSpecID(spec, specID)
+  for _, v in ipairs(spec.specIds or {}) do
+    if v == specID then return true end
+  end
+  return false
+end
+
+-- Maps Forever's specialization ID to a spec of `class`. Returns
+-- specId|nil, roleUnclear, candidates (sorted). A shared ID (bear and cat
+-- both report Feral) is settled by assignedRole when exactly one match has it.
+function LootSpec.FromSpecID(class, specID, assignedRole, data)
+  local matches = {}
+  if specID and specID ~= 0 then
+    matches = classSpecs(class, data, function(s) return hasSpecID(s, specID) end)
+  end
+  if #matches == 1 then return matches[1], false, { matches[1] } end
+  if #matches > 1 then
+    local byAssigned = {}
+    for _, id in ipairs(matches) do
+      if assignedRole ~= nil and data.Specs[id].role == assignedRole then
+        byAssigned[#byAssigned + 1] = id
+      end
+    end
+    if #byAssigned == 1 then return byAssigned[1], false, { byAssigned[1] } end
+    return nil, true, matches
+  end
+  return roleFallback(class, assignedRole, data)
+end
+
 function LootSpec.FromAlias(class, text, data)
   if type(text) ~= "string" then return nil end
   text = text:lower():match("^%s*(.-)%s*$")

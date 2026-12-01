@@ -10,6 +10,7 @@ short = "Arms"
 role = "DPS"
 tree = 1
 aliases = ["arms"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.WARRIOR_FURY]
 class = "WARRIOR"
@@ -18,6 +19,7 @@ short = "Fury"
 role = "DPS"
 tree = 2
 aliases = ["fury"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.WARRIOR_PROTECTION]
 class = "WARRIOR"
@@ -26,6 +28,7 @@ short = "Prot"
 role = "TANK"
 tree = 3
 aliases = ["prot", "protection", "tank"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.PALADIN_HOLY]
 class = "PALADIN"
@@ -34,6 +37,7 @@ short = "Holy"
 role = "HEALER"
 tree = 1
 aliases = ["holy", "heal", "healer"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.PALADIN_PROTECTION]
 class = "PALADIN"
@@ -42,6 +46,7 @@ short = "Prot"
 role = "TANK"
 tree = 2
 aliases = ["prot", "protection", "tank"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.PALADIN_RETRIBUTION]
 class = "PALADIN"
@@ -50,6 +55,7 @@ short = "Ret"
 role = "DPS"
 tree = 3
 aliases = ["ret", "retri", "retribution"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.HUNTER_BEAST_MASTERY]
 class = "HUNTER"
@@ -60,6 +66,7 @@ tree = 1
 # No "beast mastery": `!ns` reads one word (LootSpec.ParseChat), so an
 # alias with a space can never be typed.
 aliases = ["bm", "beast", "beastmastery"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.HUNTER_MARKSMANSHIP]
 class = "HUNTER"
@@ -68,6 +75,7 @@ short = "MM"
 role = "DPS"
 tree = 2
 aliases = ["mm", "marks", "marksmanship"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.HUNTER_SURVIVAL]
 class = "HUNTER"
@@ -76,6 +84,7 @@ short = "Surv"
 role = "DPS"
 tree = 3
 aliases = ["surv", "survival"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.ROGUE_ASSASSINATION]
 class = "ROGUE"
@@ -84,6 +93,7 @@ short = "Assn"
 role = "DPS"
 tree = 1
 aliases = ["assn", "assa", "assassination", "mutilate"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.ROGUE_COMBAT]
 class = "ROGUE"
@@ -92,6 +102,7 @@ short = "Combat"
 role = "DPS"
 tree = 2
 aliases = ["combat", "swords", "daggers"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.ROGUE_SUBTLETY]
 class = "ROGUE"
@@ -100,6 +111,7 @@ short = "Sub"
 role = "DPS"
 tree = 3
 aliases = ["sub", "subtlety"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.PRIEST_DISCIPLINE]
 class = "PRIEST"
@@ -108,6 +120,7 @@ short = "Disc"
 role = "HEALER"
 tree = 1
 aliases = ["disc", "discipline"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.PRIEST_HOLY]
 class = "PRIEST"
@@ -116,6 +129,7 @@ short = "Holy"
 role = "HEALER"
 tree = 2
 aliases = ["holy", "heal", "healer"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.PRIEST_SHADOW]
 class = "PRIEST"
@@ -124,6 +138,7 @@ short = "Shadow"
 role = "DPS"
 tree = 3
 aliases = ["shadow", "sp"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.SHAMAN_ELEMENTAL]
 class = "SHAMAN"
@@ -132,6 +147,7 @@ short = "Ele"
 role = "DPS"
 tree = 1
 aliases = ["ele", "elemental", "elem"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.SHAMAN_ENHANCEMENT]
 class = "SHAMAN"
@@ -140,6 +156,7 @@ short = "Enh"
 role = "DPS"
 tree = 2
 aliases = ["enh", "enhance", "enhancement"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.SHAMAN_RESTORATION]
 class = "SHAMAN"
@@ -148,6 +165,7 @@ short = "Resto"
 role = "HEALER"
 tree = 3
 aliases = ["resto", "restoration", "heal", "healer"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.MAGE_ARCANE]
 class = "MAGE"
@@ -156,6 +174,7 @@ short = "Arcane"
 role = "DPS"
 tree = 1
 aliases = ["arcane"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.MAGE_FIRE]
 class = "MAGE"
@@ -164,6 +183,7 @@ short = "Fire"
 role = "DPS"
 tree = 2
 aliases = ["fire"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.MAGE_FROST]
 class = "MAGE"
@@ -172,6 +192,7 @@ short = "Frost"
 role = "DPS"
 tree = 3
 aliases = ["frost"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.WARLOCK_AFFLICTION]
 class = "WARLOCK"
@@ -180,6 +201,7 @@ short = "Affl"
 role = "DPS"
 tree = 1
 aliases = ["affl", "aff", "affliction"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.WARLOCK_DEMONOLOGY]
 class = "WARLOCK"
@@ -188,6 +210,7 @@ short = "Demo"
 role = "DPS"
 tree = 2
 aliases = ["demo", "demonology"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.WARLOCK_DESTRUCTION]
 class = "WARLOCK"
@@ -196,6 +219,7 @@ short = "Destro"
 role = "DPS"
 tree = 3
 aliases = ["destro", "destruction"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.DRUID_BALANCE]
 class = "DRUID"
@@ -204,6 +228,7 @@ short = "Balance"
 role = "DPS"
 tree = 1
 aliases = ["balance", "boomkin", "boomy", "moonkin"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.DRUID_FERAL_TANK]
 class = "DRUID"
@@ -212,6 +237,7 @@ short = "Bear"
 role = "TANK"
 tree = 2
 aliases = ["bear", "tank", "feraltank"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.DRUID_FERAL_DPS]
 class = "DRUID"
@@ -220,6 +246,7 @@ short = "Cat"
 role = "DPS"
 tree = 2
 aliases = ["cat", "feral", "feraldps"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
 
 [specs.DRUID_RESTORATION]
 class = "DRUID"
@@ -228,3 +255,4 @@ short = "Resto"
 role = "HEALER"
 tree = 3
 aliases = ["resto", "restoration", "heal", "healer"]
+spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)

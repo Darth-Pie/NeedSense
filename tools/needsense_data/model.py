@@ -35,6 +35,7 @@ class Spec:
     tree: int
     aliases: list[str]
     conversions: dict[str, dict[str, float]] | None
+    spec_ids: list[int]
 
 
 @dataclass(frozen=True)

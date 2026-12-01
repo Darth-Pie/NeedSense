@@ -101,3 +101,69 @@ function TestLootSpec:test_parse_chat()
   lu.assertNil(L().ParseChat(nil))
   lu.assertNil(L().ParseChat(42))
 end
+
+function TestLootSpec:test_fromspecid_unique()
+  local id, unclear, c = L().FromSpecID("SHAMAN", 263, nil, F.data)
+  lu.assertEquals(id, "SHAMAN_ENHANCEMENT")
+  lu.assertFalse(unclear)
+  lu.assertEquals(c, { "SHAMAN_ENHANCEMENT" })
+  -- a unique match wins even over a conflicting assigned role
+  id, unclear, c = L().FromSpecID("SHAMAN", 263, "HEALER", F.data)
+  lu.assertEquals(id, "SHAMAN_ENHANCEMENT")
+  lu.assertFalse(unclear)
+end
+
+function TestLootSpec:test_fromspecid_feral_shared_by_role()
+  local id, unclear, c = L().FromSpecID("DRUID", 1484, "TANK", F.data)
+  lu.assertEquals(id, "DRUID_FERAL_TANK")
+  lu.assertFalse(unclear)
+  lu.assertEquals(c, { "DRUID_FERAL_TANK" })
+  id, unclear, c = L().FromSpecID("DRUID", 1484, "DPS", F.data)
+  lu.assertEquals(id, "DRUID_FERAL_DPS")
+  lu.assertFalse(unclear)
+  lu.assertEquals(c, { "DRUID_FERAL_DPS" })
+end
+
+function TestLootSpec:test_fromspecid_feral_shared_no_role_unclear()
+  local id, unclear, c = L().FromSpecID("DRUID", 1484, nil, F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "DRUID_FERAL_DPS", "DRUID_FERAL_TANK" })
+  -- a role neither match has is just as unclear
+  id, unclear, c = L().FromSpecID("DRUID", 1484, "HEALER", F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "DRUID_FERAL_DPS", "DRUID_FERAL_TANK" })
+end
+
+function TestLootSpec:test_fromspecid_zero_unclear_by_role()
+  local id, unclear, c = L().FromSpecID("SHAMAN", 0, "HEALER", F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "SHAMAN_RESTORATION" })
+  id, unclear, c = L().FromSpecID("SHAMAN", nil, "DPS", F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "SHAMAN_ENHANCEMENT" })
+end
+
+function TestLootSpec:test_fromspecid_unknown_all_class_specs()
+  local id, unclear, c = L().FromSpecID("SHAMAN", 9999, nil, F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "SHAMAN_ENHANCEMENT", "SHAMAN_RESTORATION" })
+  -- no class spec has the assigned role: all class specs
+  id, unclear, c = L().FromSpecID("SHAMAN", 9999, "TANK", F.data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "SHAMAN_ENHANCEMENT", "SHAMAN_RESTORATION" })
+end
+
+function TestLootSpec:test_fromspecid_tolerates_missing_spec_ids_field()
+  local data = F.clone(F.data)
+  for _, s in pairs(data.Specs) do s.specIds = nil end
+  local id, unclear, c = L().FromSpecID("SHAMAN", 263, "DPS", data)
+  lu.assertNil(id)
+  lu.assertTrue(unclear)
+  lu.assertEquals(c, { "SHAMAN_ENHANCEMENT" })
+end

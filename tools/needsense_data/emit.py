@@ -81,6 +81,7 @@ def emit(ds: Dataset) -> dict[str, str]:
             ("role", sp.role),
             ("tree", sp.tree),
             ("aliases", sp.aliases),
+            ("specIds", sorted(sp.spec_ids)),
             ("scores", r.scores),
             ("weights", r.weights),
             ("sourceWeights", [{"name": n, "weights": w} for n, w in r.source_weights]),

@@ -11,6 +11,8 @@ def test_loads_fixture(fixture_root):
     assert ds.specs["HUNTER_MARKSMANSHIP"].short == "MM"
     assert ds.specs["HUNTER_MARKSMANSHIP"].cls == "HUNTER"
     assert ds.specs["HUNTER_MARKSMANSHIP"].conversions is None
+    assert ds.specs["HUNTER_MARKSMANSHIP"].spec_ids == [1484]
+    assert ds.specs["MAGE_FROST"].spec_ids == []
     assert ds.sources["HUNTER_MARKSMANSHIP"][0].order[0] == ["AGI"]
     assert ds.sources["HUNTER_MARKSMANSHIP"][0].caps == {"HIT": 9}
     frost = ds.sources["MAGE_FROST"][0]
@@ -50,6 +52,27 @@ def _m_alias(r):
     _edit(r, "specs.toml", 'aliases = ["frost"]', 'aliases = ["mm"]')
 
 
+def _m_spec_ids_negative(r):
+    _edit(r, "specs.toml", "spec_ids = [1484]", "spec_ids = [-1]")
+
+
+def _m_spec_ids_string(r):
+    _edit(r, "specs.toml", "spec_ids = [1484]", 'spec_ids = ["x"]')
+
+
+def _m_spec_ids_bool(r):
+    _edit(r, "specs.toml", "spec_ids = [1484]", "spec_ids = [true]")
+
+
+def _m_spec_ids_dup_in_spec(r):
+    _edit(r, "specs.toml", "spec_ids = [1484]", "spec_ids = [1484, 1484]")
+
+
+def _m_spec_ids_dup_in_class(r):
+    _edit(r, "specs.toml", 'class = "MAGE"', 'class = "HUNTER"')
+    _edit(r, "specs.toml", 'aliases = ["frost"]', 'aliases = ["frost"]\nspec_ids = [1484]')
+
+
 def _m_tree(r):
     _edit(r, "specs.toml", "tree = 3", "tree = 4")
 
@@ -86,6 +109,11 @@ def _m_unknown_source_key(r):
     (_m_bad_date, "read_on must be YYYY-MM-DD"),
     (_m_empty_weights, "weights must not be empty"),
     (_m_alias, "alias 'mm' used twice"),
+    (_m_spec_ids_negative, "spec_ids must be a list of positive ints"),
+    (_m_spec_ids_string, "spec_ids must be a list of positive ints"),
+    (_m_spec_ids_bool, "spec_ids must be a list of positive ints"),
+    (_m_spec_ids_dup_in_spec, "spec id 1484 used twice"),
+    (_m_spec_ids_dup_in_class, "spec id 1484 used twice"),
     (_m_tree, "tree must be 1, 2 or 3"),
     (_m_budget, "budget must be > 0"),
     (_m_unknown_class, "unknown class 'BARD'"),
@@ -100,3 +128,9 @@ def test_validation_errors(fixture_copy, mutate, needle):
         load_dataset(fixture_copy)
     assert needle in str(e.value)
     assert str(e.value).startswith("statdata/")
+
+
+def test_same_spec_id_in_different_classes_is_allowed(fixture_copy):
+    _edit(fixture_copy, "specs.toml", 'aliases = ["frost"]', 'aliases = ["frost"]\nspec_ids = [1484]')
+    ds = load_dataset(fixture_copy)
+    assert ds.specs["MAGE_FROST"].spec_ids == [1484]

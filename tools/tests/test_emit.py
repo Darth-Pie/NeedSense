@@ -70,3 +70,12 @@ def test_golden_is_valid_lua(tmp_path):
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == "ok"
+
+
+def test_spec_ids_emitted_sorted_and_empty(fixture_copy, tmp_path):
+    p = fixture_copy / "statdata" / "specs.toml"
+    p.write_text(p.read_text().replace("spec_ids = [1484]", "spec_ids = [1500, 1484]"))
+    run_build(fixture_copy, tmp_path)
+    text = (tmp_path / "Specs.lua").read_text()
+    assert "  specIds = { 1484, 1500 },\n" in text
+    assert "  specIds = {},\n" in text

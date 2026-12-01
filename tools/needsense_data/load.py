@@ -100,6 +100,7 @@ def _load_specs(root, stats, classes):
     rel = "statdata/specs.toml"
     out = {}
     aliases = {}  # (class, alias) -> spec id
+    spec_ids = {}  # (class, Forever specialization id) -> spec id
     for sid, t in _read(root, rel).get("specs", {}).items():
         w = f"spec {sid}: "
         cls = _req(rel, t, "class", str, w)
@@ -117,11 +118,20 @@ def _load_specs(root, stats, classes):
                 raise DataError(f"{rel}: {w}alias '{a}' used twice in class {cls} "
                                 f"(also {aliases[(cls, a)]})")
             aliases[(cls, a)] = sid
+        ids = t.get("spec_ids", [])
+        if not isinstance(ids, list) or any(
+                not isinstance(i, int) or isinstance(i, bool) or i <= 0 for i in ids):
+            raise DataError(f"{rel}: {w}spec_ids must be a list of positive ints")
+        for i in ids:
+            if (cls, i) in spec_ids:
+                raise DataError(f"{rel}: {w}spec id {i} used twice in class {cls} "
+                                f"(also {spec_ids[(cls, i)]})")
+            spec_ids[(cls, i)] = sid
         conv = t.get("conversions")
         if conv is not None:
             conv = _conversions(rel, conv, stats, f"spec {sid}")
         out[sid] = Spec(sid, cls, _req(rel, t, "name", str, w), _req(rel, t, "short", str, w),
-                        role, tree, al, conv)
+                        role, tree, al, conv, list(ids))
     return out
 
 

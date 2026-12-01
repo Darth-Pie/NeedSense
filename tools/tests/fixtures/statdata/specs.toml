@@ -5,6 +5,7 @@ short = "MM"
 role = "DPS"
 tree = 2
 aliases = ["mm", "marks", "marksmanship"]
+spec_ids = [1484]
 
 [specs.MAGE_FROST]
 class = "MAGE"
