@@ -165,6 +165,7 @@ Findings from the live Forever client, one section per design section 8 row. Fil
 
 You need: the addon linked into the AddOns folder (see the README), a dungeon group with Group Loot, and ideally a second NeedSense user for checks 5, 9 and 15.
 Any failure becomes a follow-up task before Plan 3.
+The announcer is the group leader if the leader runs NeedSense, otherwise the NeedSense user whose line shows up in check 5. The simplest way to control it is to make one NeedSense user the leader.
 
 For each check, write what happened under **Finding** and what shows it under **Evidence**.
 
@@ -177,25 +178,25 @@ For each check, write what happened under **Finding** and what shows it under **
 3. **Action:** type `/ns test ` and shift-click an item. **Expected:** a verdict prints locally and nothing is posted to chat.
    - **Finding:**
    - **Evidence:**
-4. **Action:** in a dungeon group with Group Loot, let items drop. **Expected:** a BoP drop gets exactly one `[NeedSense]` line in party chat within about 2 seconds. A BoE drop gets none.
+4. **Action:** in a dungeon group with Group Loot, let items drop. **Expected:** a BoP drop gets one verdict in party chat within about 2 seconds. A verdict is one `[NeedSense]` line, or a group of up to three lines for a close call or a split by spec and build. A BoE drop gets none.
    - **Finding:**
    - **Evidence:**
-5. **Action:** two NeedSense users in one group, then a BoP drop. **Expected:** only one of them posts.
+5. **Action:** two NeedSense users in one group, then a BoP drop. **Expected:** only one of them posts each verdict. Note which one it is: that is the announcer.
    - **Finding:**
    - **Evidence:**
-6. **Action:** a friend types `!ns <their spec>`. **Expected:** the group sees `… is rolling for <Spec> this run.` and the Group page shows "declared".
+6. **Action:** a friend types `!ns <their spec>`. **Expected:** the group sees `… is rolling for <Spec> this run.` and the member's Loot spec button on the Group page shows the declared spec's short name in the accent colour.
    - **Finding:**
    - **Evidence:**
-7. **Action:** leave the group and rejoin. **Expected:** the declarations are reset and the intro line posts again.
+7. **Action:** leave the group and rejoin. **Expected:** the declarations are reset and the announcer posts the intro line again, about 3 seconds after joining.
    - **Finding:**
    - **Evidence:**
 8. **Action:** type `/run NeedSenseDB.settings.announce=false`, then `/reload`, then let a BoP item drop. **Expected:** nothing is posted.
    - **Finding:**
    - **Evidence:**
-9. **Action:** with two NeedSense users grouped, the one who is NOT the announcer goes out of range or offline before a BoP drop. **Expected:** the other posts the verdict about 2 seconds after the roll opens, once.
+9. **Action:** with two NeedSense users grouped, the announcer goes out of loot range, or turns the addon off, before a BoP drop. **Expected:** the other user posts the verdict about 2 seconds after the roll opens, once. Repeat with the announcer going offline: the remaining user becomes the announcer and posts at once, with no 2-second wait.
    - **Finding:**
    - **Evidence:**
-10. **Action:** two copies of the same BoP item drop together. **Expected:** two verdict lines are posted.
+10. **Action:** two copies of the same BoP item drop together. **Expected:** two verdicts are posted.
     - **Finding:**
     - **Evidence:**
 11. **Action:** `/reload` while in a group, then log out and back in while in a group. **Expected:** the intro line is not posted again. This is expected by design after `/reload`; a relog may re-post, so record what happens.
@@ -204,7 +205,7 @@ For each check, write what happened under **Finding** and what shows it under **
 12. **Action:** on the Group page, look at the loot-spec button and use its menu. **Expected:** the button shows a "▾" after the spec name (not a box or question mark). Its menu opens under the button, an item can be clicked, and clicking elsewhere or pressing Escape closes it.
     - **Finding:**
     - **Evidence:**
-13. **Action:** `/ns test` on an item with ordinary stats and an "Equip:" line, then on a trinket with a "Use:" effect. **Expected:** the first prints a verdict without "(has an effect not scored)". The trinket prints the note.
+13. **Action:** `/ns test` on an item with ordinary stats and an "Equip:" line, then on a trinket with a "Use:" effect. **Expected:** the first prints a verdict without "(has an effect not scored)" (pick an item whose Equip line is one NeedSense reads, such as "Equip: +N Attack Power." or "Equip: Improves your chance to hit by N%."). The trinket prints the note.
     - **Finding:**
     - **Evidence:**
 14. **Action:** `/ns test` on a recipe or a quest item. **Expected:** it prints "NeedSense: that isn't equippable gear".
@@ -216,7 +217,7 @@ For each check, write what happened under **Finding** and what shows it under **
 16. **Action:** after a long fight, a member swaps a piece of gear, then an item drops. **Expected:** the new item's effect shows in the next verdict (the inspect cache refreshed when combat ended).
     - **Finding:**
     - **Evidence:**
-17. **Action:** type `/run print(UnitIsConnected and "ok" or "missing", UnitGroupRolesAssigned and "ok" or "missing", GetInventoryItemID and "ok" or "missing", C_ChatInfo.RegisterAddonMessagePrefix and "ok" or "missing")`. **Expected:** record the four results. The addon works without these APIs, with reduced behaviour.
+17. **Action:** type `/run print(UnitIsConnected and "ok" or "missing", UnitGroupRolesAssigned and "ok" or "missing", GetInventoryItemID and "ok" or "missing", (C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix) and "ok" or "missing")`. **Expected:** record the four results. The addon runs without the first three, with reduced behaviour. It needs the fourth for the "only one copy posts" election.
     - **Finding:**
     - **Evidence:**
 18. **Action:** probe pass 2: type `/nsprobe specs`. **Expected:** record the spec IDs. They go into `statdata/specs.toml` (`spec_ids`) in a follow-up.
