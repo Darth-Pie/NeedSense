@@ -119,6 +119,20 @@ function TestFake:test_chat_capture()
   lu.assertEquals(WOW.printed, { "a 1 nil" })
 end
 
+function TestFake:test_loot_roll_apis()
+  lu.assertNil(GetLootRollItemInfo(1))
+  lu.assertNil(GetLootRollItemLink(1))
+  WOW.rolls[1] = { link = "|Hitem:5:0|h[Lash]|h", name = "Lash", quality = 3, bop = true }
+  WOW.rolls[2] = { name = "Bag", quality = 2 }
+  local _, name, count, quality, bop = GetLootRollItemInfo(1)
+  lu.assertEquals({ name, count, quality, bop }, { "Lash", 1, 3, true })
+  lu.assertEquals(GetLootRollItemLink(1), "|Hitem:5:0|h[Lash]|h")
+  lu.assertFalse(select(5, GetLootRollItemInfo(2)))
+  lu.assertNil(GetLootRollItemLink(2))
+  WOW.reset()
+  lu.assertEquals(WOW.rolls, {})
+end
+
 function TestFake:test_addon_prefix_and_group_categories()
   lu.assertTrue(C_ChatInfo.RegisterAddonMessagePrefix("NeedSense"))
   lu.assertEquals(WOW.addonPrefixes, { "NeedSense" })

@@ -1,0 +1,94 @@
+local _, ns = ...
+
+-- Group rolls: from START_LOOT_ROLL to a judged verdict in group chat.
+--
+-- Judge(link, players, callback): reads the item, runs Core on `players` and
+--   calls callback(lines, verdict) (lines from Format.Verdict; may be empty when
+--   there is nothing to say), or callback(nil, reason) with ItemReader's reason
+--   ("badlink", "uncached") or "notgear" for an item that isn't equippable gear
+--   (P35: its slot is nil, empty or an untranslated "INVTYPE_..." string:
+--   recipes, quest items, mounts, tabards). No posting, no group state: /ns test
+--   uses it too. Synchronous when the item is cached. Errors raised by Core or
+--   Format are not caught here: the caller (or ItemReader, after an async read)
+--   hands them to geterrorhandler().
+--
+-- On START_LOOT_ROLL(rollID, rollTimeMs, lootHandle), synchronously: a rollID
+-- already seen is ignored (P36), as is a roll that isn't Bind-on-Pickup
+-- (GetLootRollItemInfo's 5th return) or has no item link. Otherwise the group is
+-- snapshotted at once (Players.Snapshot, Review Focus 3) and the roll queued.
+-- Only the BoP check happens here; every rule stays in Core.
+--
+-- Queue (Review Focus 2, P34): one roll judged per frame (C_Timer.After(0)) in
+-- rollID order. A roll whose item is still loading doesn't hold up later rolls:
+-- it posts when its read completes, if that's within the roll's own time
+-- (rollTimeMs from opening, P36). Non-empty lines go to Announce.Post with the
+-- link as key. An item that never reads posts nothing (Review Focus 1). An
+-- error judging one roll goes to geterrorhandler() and the queue goes on.
+local Rolls = {}
+ns.Rolls = Rolls
+
+local queue = {}    -- { { rollID=, link=, players=, deadline= }, ... } sorted by rollID
+local seen = {}     -- [rollID] = true: already taken (judged once)
+local frameArmed = false
+
+local function report(err) geterrorhandler()(err) end
+
+local function isGear(slot)
+  return type(slot) == "string" and slot ~= "" and slot:sub(1, 8) ~= "INVTYPE_"
+end
+
+function Rolls.Judge(link, players, callback)
+  ns.ItemReader.Read(link, function(item, reason)
+    if not item then return callback(nil, reason) end
+    if not isGear(item.slot) then return callback(nil, "notgear") end
+    local verdict = ns.Rank.Evaluate(item, players, ns.Data)
+    callback(ns.Format.Verdict(verdict, ns.Data), verdict)
+  end)
+end
+
+local function judge(roll)
+  Rolls.Judge(roll.link, roll.players, function(lines)
+    if not lines or #lines == 0 then return end
+    if GetTime() > roll.deadline then return end -- the roll is over
+    ns.Announce.Post(lines, roll.link)
+  end)
+end
+
+local armFrame
+
+local function step()
+  frameArmed = false
+  local roll = table.remove(queue, 1)
+  if not roll then return end
+  if #queue > 0 then armFrame() end -- before judging: an error can't stall the queue
+  local ok, err = pcall(judge, roll)
+  if not ok then report(err) end
+end
+
+armFrame = function()
+  if frameArmed then return end
+  frameArmed = true
+  C_Timer.After(0, step)
+end
+
+local function enqueue(roll)
+  local i = #queue + 1
+  while i > 1 and queue[i - 1].rollID > roll.rollID do i = i - 1 end
+  table.insert(queue, i, roll)
+  armFrame()
+end
+
+ns.Addon.On("START_LOOT_ROLL", function(rollID, rollTimeMs)
+  if rollID == nil or seen[rollID] then return end
+  seen[rollID] = true
+  local bindOnPickUp = select(5, GetLootRollItemInfo(rollID))
+  if not bindOnPickUp then return end
+  local link = GetLootRollItemLink(rollID)
+  if not link then return end
+  local players = ns.Players.Snapshot()
+  local ms = tonumber(rollTimeMs)
+  enqueue({
+    rollID = rollID, link = link, players = players,
+    deadline = ms and GetTime() + ms / 1000 or math.huge, -- no time given: no limit
+  })
+end)

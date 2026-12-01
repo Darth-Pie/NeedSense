@@ -55,6 +55,14 @@
 --                          14 bindType) and C_TooltipInfo.GetHyperlink ({ lines = {
 --                          { leftText = text }, ... } }). Both return nil for an
 --                          unknown link or while cached == false. Reset to {}.
+--   WOW.rolls              [rollID] = { link=, name=, quality=, bop=bool, count=1 } backing
+--                          GetLootRollItemInfo(rollID) (texture, name, count, quality,
+--                          bindOnPickUp = bop == true, canNeed, canGreed, canDisenchant,
+--                          as the client's first 8 returns; nil for an unknown rollID)
+--                          and GetLootRollItemLink(rollID) (link; nil if unknown or
+--                          unset). START_LOOT_ROLL is not faked: tests fire it with
+--                          WOW.fire("START_LOOT_ROLL", rollID, rollTimeMs, lootHandle).
+--                          Reset to {}.
 --   WOW.cacheItem(link)    Marks WOW.items[link] cached and fires
 --                          GET_ITEM_INFO_RECEIVED(itemID, true) for it.
 --   WOW.group              nil (solo) or { raid = bool, instance = bool, members = { { unit=,
@@ -109,6 +117,7 @@
 --     Widgets are empty tables (state lives in a weak-keyed side table), so addon
 --     code may set any field on them (row.name = fs) without breaking the fake.
 --   C_Timer.After(sec, fn), GetTime()
+--   GetLootRollItemInfo, GetLootRollItemLink (see WOW.rolls above)
 --   NotifyInspect, ClearInspectPlayer, CanInspect, CheckInteractDistance,
 --   InCombatLockdown, GetInventoryItemLink, GetInventoryItemID,
 --   GetInspectSpecialization, GetSpecialization, GetSpecializationInfo
@@ -255,6 +264,17 @@ local function defineGlobals()
     end,
   }
 
+  GetLootRollItemInfo = function(rollID)
+    local r = WOW.rolls[rollID]
+    if not r then return nil end
+    return "Interface\\Icons\\INV_Misc_QuestionMark", r.name, r.count or 1, r.quality,
+      r.bop == true, true, true, false
+  end
+  GetLootRollItemLink = function(rollID)
+    local r = WOW.rolls[rollID]
+    return r and r.link
+  end
+
   local function sendChat(msg, chatType, _, target)
     WOW.sent[#WOW.sent + 1] = { msg = msg, chatType = chatType, target = target }
   end
@@ -379,6 +399,7 @@ function WOW.reset()
   WOW.printed = {}
   WOW.errors = {}
   WOW.items = {}
+  WOW.rolls = {}
   WOW.metadata = { NeedSense = { Version = "test" } }
   WOW.unknownEvents = {}
   WOW.group = nil
