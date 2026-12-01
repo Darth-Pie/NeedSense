@@ -160,3 +160,65 @@ Findings from the live Forever client, one section per design section 8 row. Fil
 - **Evidence:** `GetInspectSpecialization` results under #4. Every item link carries the viewer's spec ID (`…:48:1484:…`: level 48, spec 1484, a druid).
 - **Decision for Plan 2:** spec = specialization ID. Plan 2 needs a table from Forever spec IDs to class and tree. Probe pass 2: `GetSpecializationInfoByID` over a range of IDs (`/nsprobe specs` scans 1400 to 1600) and the player's own `GetSpecialization` / `GetSpecializationInfo`.
 
+
+## Plan 2 in-game checks
+
+You need: the addon linked into the AddOns folder (see the README), a dungeon group with Group Loot, and ideally a second NeedSense user for checks 5, 9 and 15.
+Any failure becomes a follow-up task before Plan 3.
+
+For each check, write what happened under **Finding** and what shows it under **Evidence**.
+
+1. **Action:** start the game with the addon linked in. Open the AddOns list, then type `/ns`. **Expected:** the addon is listed as **NeedSense** and is not flagged out of date; `/ns` opens the hub.
+   - **Finding:**
+   - **Evidence:**
+2. **Action:** group up and open the Group page. **Expected:** each member is listed with a two-part name. The Inspect column moves from `?` to `ok` within about 30 seconds of being near them, out of combat.
+   - **Finding:**
+   - **Evidence:**
+3. **Action:** type `/ns test ` and shift-click an item. **Expected:** a verdict prints locally and nothing is posted to chat.
+   - **Finding:**
+   - **Evidence:**
+4. **Action:** in a dungeon group with Group Loot, let items drop. **Expected:** a BoP drop gets exactly one `[NeedSense]` line in party chat within about 2 seconds. A BoE drop gets none.
+   - **Finding:**
+   - **Evidence:**
+5. **Action:** two NeedSense users in one group, then a BoP drop. **Expected:** only one of them posts.
+   - **Finding:**
+   - **Evidence:**
+6. **Action:** a friend types `!ns <their spec>`. **Expected:** the group sees `… is rolling for <Spec> this run.` and the Group page shows "declared".
+   - **Finding:**
+   - **Evidence:**
+7. **Action:** leave the group and rejoin. **Expected:** the declarations are reset and the intro line posts again.
+   - **Finding:**
+   - **Evidence:**
+8. **Action:** type `/run NeedSenseDB.settings.announce=false`, then `/reload`, then let a BoP item drop. **Expected:** nothing is posted.
+   - **Finding:**
+   - **Evidence:**
+9. **Action:** with two NeedSense users grouped, the one who is NOT the announcer goes out of range or offline before a BoP drop. **Expected:** the other posts the verdict about 2 seconds after the roll opens, once.
+   - **Finding:**
+   - **Evidence:**
+10. **Action:** two copies of the same BoP item drop together. **Expected:** two verdict lines are posted.
+    - **Finding:**
+    - **Evidence:**
+11. **Action:** `/reload` while in a group, then log out and back in while in a group. **Expected:** the intro line is not posted again. This is expected by design after `/reload`; a relog may re-post, so record what happens.
+    - **Finding:**
+    - **Evidence:**
+12. **Action:** on the Group page, look at the loot-spec button and use its menu. **Expected:** the button shows a "▾" after the spec name (not a box or question mark). Its menu opens under the button, an item can be clicked, and clicking elsewhere or pressing Escape closes it.
+    - **Finding:**
+    - **Evidence:**
+13. **Action:** `/ns test` on an item with ordinary stats and an "Equip:" line, then on a trinket with a "Use:" effect. **Expected:** the first prints a verdict without "(has an effect not scored)". The trinket prints the note.
+    - **Finding:**
+    - **Evidence:**
+14. **Action:** `/ns test` on a recipe or a quest item. **Expected:** it prints "NeedSense: that isn't equippable gear".
+    - **Finding:**
+    - **Evidence:**
+15. **Action:** a player who also runs NeedSense joins the group mid-run. **Expected:** no second intro line, and still only one verdict per drop.
+    - **Finding:**
+    - **Evidence:**
+16. **Action:** after a long fight, a member swaps a piece of gear, then an item drops. **Expected:** the new item's effect shows in the next verdict (the inspect cache refreshed when combat ended).
+    - **Finding:**
+    - **Evidence:**
+17. **Action:** type `/run print(UnitIsConnected and "ok" or "missing", UnitGroupRolesAssigned and "ok" or "missing", GetInventoryItemID and "ok" or "missing", C_ChatInfo.RegisterAddonMessagePrefix and "ok" or "missing")`. **Expected:** record the four results. The addon works without these APIs, with reduced behaviour.
+    - **Finding:**
+    - **Evidence:**
+18. **Action:** probe pass 2: type `/nsprobe specs`. **Expected:** record the spec IDs. They go into `statdata/specs.toml` (`spec_ids`) in a follow-up.
+    - **Finding:**
+    - **Evidence:**

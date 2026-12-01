@@ -10,7 +10,7 @@ again. Its stat values are an average of published Forever stat guides,
 built into `Data/` by a Python generator. The repository root is the
 shipped addon folder.
 
-**Status:** Plan 1 is done: the offline decision engine (`Core/`), the stat-data generator and data, and the in-game probe (`probe/`). The in-game addon (roll detection, chat posting, windows) is Plan 2, so nothing posts to chat yet.
+**Status:** Plans 1 and 2 are done: the offline decision engine (`Core/`), the stat-data generator and data, the in-game probe (`probe/`), and the in-game advisor (roll detection, chat posting, the hub window). The in-game checks in [docs/forever-client-notes.md](docs/forever-client-notes.md) are still to be run. Reputation tracking is Plan 3, so it is not live yet.
 
 - Design: [docs/superpowers/specs/2026-11-30-needsense-design.md](docs/superpowers/specs/2026-11-30-needsense-design.md)
 - Adding Icy Veins and Wowhead sources by hand: [docs/adding-sources.md](docs/adding-sources.md)
@@ -28,6 +28,12 @@ or in PowerShell:
     New-Item -ItemType Junction -Path "<Forever>\_forever_\Interface\AddOns\NeedSense" -Target "<repo>"
 
 On Linux or macOS use a symlink: `ln -s "<repo>" "<Forever>/_forever_/Interface/AddOns/NeedSense"`.
+
+Then, in game, type `/reload` and then `/ns` to open the hub.
+
+### What works now
+
+NeedSense posts its advice in party or raid chat when a Bind-on-Pickup item comes up for a group roll. Players can say which spec they are rolling for with `!ns <spec>`. `/ns` opens the hub, and its Group page shows each member's class, spec and inspect state. `/ns test <item>` judges an item and prints the result to you only. `/ns set <name> <spec>` declares a player's spec. Reputation is not live yet.
 
 ## Development
 
