@@ -1,7 +1,7 @@
 # NeedSense
 
-NeedSense is a World of Warcraft: Forever addon (Lua 5.1). When a
-Bind-on-Pickup item comes up for a group roll, it works out who the item is
+NeedSense is a World of Warcraft: Forever addon (Lua 5.1), in development.
+The goal: when a Bind-on-Pickup item comes up for a group roll, it works out who the item is
 the biggest upgrade for, by loot spec and by gear build, and posts a short,
 neutral recommendation in party or raid chat ("close call" when the guides
 disagree). It also remembers players who rolled Need on items that were far
@@ -9,6 +9,8 @@ better for someone else, and warns you privately when you group with them
 again. Its stat values are an average of published Forever stat guides,
 built into `Data/` by a Python generator. The repository root is the
 shipped addon folder.
+
+**Status:** Plan 1 is done: the offline decision engine (`Core/`), the stat-data generator and data, and the in-game probe (`probe/`). The in-game addon (roll detection, chat posting, windows) is Plan 2, so nothing posts to chat yet.
 
 - Design: [docs/superpowers/specs/2026-11-30-needsense-design.md](docs/superpowers/specs/2026-11-30-needsense-design.md)
 - Adding Icy Veins and Wowhead sources by hand: [docs/adding-sources.md](docs/adding-sources.md)
