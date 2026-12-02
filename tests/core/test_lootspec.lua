@@ -102,6 +102,33 @@ function TestLootSpec:test_parse_chat()
   lu.assertNil(L().ParseChat(42))
 end
 
+-- ChatRequest(message) -> kind, word: what a group-chat line starting with the word !ns asks for.
+function TestLootSpec:test_chat_request()
+  local function req(m) return { L().ChatRequest(m) } end
+  lu.assertEquals(req("!ns"), { "help" })
+  lu.assertEquals(req("  !ns  "), { "help" })
+  lu.assertEquals(req("!ns help"), { "help" })
+  lu.assertEquals(req("!NS Help"), { "help" })
+  lu.assertEquals(req("!ns ?"), { "help" })
+  lu.assertEquals(req("!ns feral bear"), { "help" })
+  lu.assertEquals(req("!ns auto"), { "auto" })
+  lu.assertEquals(req(" !NS AUTO "), { "auto" })
+  lu.assertEquals(req("!ns Resto"), { "spec", "resto" })
+  lu.assertEquals(req("!ns bogus"), { "spec", "bogus" })
+  lu.assertEquals(req("!nsfoo"), {})
+  lu.assertEquals(req("hello !ns"), {})
+  lu.assertEquals(req(nil), {})
+  lu.assertEquals(req(42), {})
+end
+
+-- ClassWords(class, data): each spec's first alias, specs in tree order, ties by spec name.
+function TestLootSpec:test_class_words()
+  lu.assertEquals(L().ClassWords("PRIEST", F.data), { "disc", "holy", "shadow" })
+  lu.assertEquals(L().ClassWords("DRUID", F.data), { "bear", "cat" })
+  lu.assertEquals(L().ClassWords("SHAMAN", F.data), { "enh", "resto" })
+  lu.assertEquals(L().ClassWords("NOBODY", F.data), {})
+end
+
 function TestLootSpec:test_fromspecid_unique()
   local id, unclear, c = L().FromSpecID("SHAMAN", 263, nil, F.data)
   lu.assertEquals(id, "SHAMAN_ENHANCEMENT")

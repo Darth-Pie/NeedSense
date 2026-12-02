@@ -150,6 +150,7 @@
 --   WOW.fire and the client's argument order. Sending never echoes an event.)
 --   print(...)              captured into WOW.printed
 --   geterrorhandler()       -> function(err) that appends err to WOW.errors
+--   issecretvalue(v)        -> true for a string listed in WOW.secrets ([s] = true; reset to {})
 --   SlashCmdList            {} (SLASH_* globals are cleared on reset)
 --   C_AddOns.GetAddOnMetadata(addon, field), GetAddOnMetadata(addon, field)
 --   NeedSenseDB             nil after reset; tests set it before ADDON_LOADED.
@@ -421,6 +422,11 @@ local function defineGlobals()
   local function recordError(err) WOW.errors[#WOW.errors + 1] = err end
   geterrorhandler = function() return recordError end
 
+  -- The client hides some event values from addons (party chat during a boss
+  -- fight): such a value is still a string to type(), but indexing it raises.
+  -- Lua can't build one, so tests list stand-in strings in WOW.secrets.
+  issecretvalue = function(v) return WOW.secrets[v] == true end
+
   SlashCmdList = {}
 
   local function metadata(addon, field)
@@ -446,6 +452,7 @@ function WOW.reset()
   WOW.addonPrefixes = {}
   WOW.printed = {}
   WOW.errors = {}
+  WOW.secrets = {}
   WOW.items = {}
   WOW.rolls = {}
   WOW.metadata = { NeedSense = { Version = "test" } }

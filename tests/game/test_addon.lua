@@ -170,6 +170,21 @@ function TestAddon:test_version_falls_back_to_global()
   lu.assertEquals(self.ns.Addon.Version(), "4.5")
 end
 
+-- Readable(v): a string NeedSense may index. The client marks some event values
+-- secret (party chat in a boss fight); type() still says "string" for them.
+function TestAddon:test_readable()
+  local R = self.ns.Addon.Readable
+  lu.assertTrue(R("!ns enh"))
+  lu.assertTrue(R(""))
+  lu.assertFalse(R(nil))
+  lu.assertFalse(R(12))
+  lu.assertFalse(R({}))
+  WOW.secrets["locked"] = true
+  lu.assertFalse(R("locked"))
+  issecretvalue = nil -- a client without the function: plain strings still read
+  lu.assertTrue(R("locked"))
+end
+
 function TestAddon:test_version_dev_without_api()
   C_AddOns = nil
   GetAddOnMetadata = nil

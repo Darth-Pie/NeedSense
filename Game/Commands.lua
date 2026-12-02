@@ -12,8 +12,15 @@ local _, ns = ...
 --                          first, then a unique first name (case-insensitive).
 -- !ns <spec>               typed in party/raid/instance chat by a group member: honoured only
 --                          when the sender GUID (event arg 12) is in the roster and the
---                          alias is valid for the sender's own class. Rejected ones are
---                          ignored silently (Review Focus 4).
+--                          alias is valid for the sender's own class. A word that isn't
+--                          one of their class's gets the help whisper below.
+-- !ns, !ns help, !ns ?     the sender gets a whisper: the spec NeedSense has them down as
+--                          (and why), their class's spec words, and how to change it.
+-- !ns auto                 clears the sender's declaration and whispers that it did.
+--                          Whispers go to event arg 2, from the announcer only (never
+--                          with announcing off), at most one per member and kind per
+--                          Defaults.helpReplySec; the player's own request prints
+--                          locally when this client is the announcer.
 -- A declaration that changes nothing posts and prints nothing. A successful one posts the
 -- LootSpecSet line with key nil (announcer only, P10), at most once per player per
 -- Defaults.announceSeenSec (P48: the declaration is always recorded); /ns set prints it
@@ -36,7 +43,8 @@ local L = {
     "  /ns test <item link> - see what NeedSense would say about an item (shown only to you)",
     "  /ns set <name> <spec> - set the spec a group member is rolling for",
     "  /ns help - show this list",
-    "Group members can type !ns <spec> in group chat to say which spec they are rolling for.",
+    "Group members can type !ns <spec> in group chat to say which spec they are rolling for,",
+    "!ns to be whispered what NeedSense has them down as, or !ns auto to clear it.",
   },
   usageTest = "Usage: /ns test <shift-click an item>",
   usageSet = "Usage: /ns set <name> <spec>",
@@ -147,16 +155,60 @@ SLASH_NEEDSENSE1 = "/ns"
 SLASH_NEEDSENSE2 = "/needsense"
 SlashCmdList["NEEDSENSE"] = onSlash
 
-local function onGroupChat(text, ...)
-  local alias = ns.LootSpec.ParseChat(text)
-  if not alias then return end
-  local guid = select(11, ...)
-  if not guid then return end
+local repliedAt = {} -- [guid .. " " .. kind] = GetTime() of the last !ns whisper of that kind
+
+-- The answer to a member's !ns ("help") or !ns auto ("auto"), from the announcer
+-- only. The player's own request prints locally when this client is the
+-- announcer (another announcer whispers it to them instead). Anyone else's is
+-- whispered to the sender (event arg 2), at most once per member and kind per
+-- Defaults.helpReplySec, and not at all with announcing off: such a client is
+-- left out of the others' election (P31) and may wrongly count itself announcer.
+local function reply(guid, sender, kind, lines)
+  if not ns.Announce.IsAnnouncer() then return end
+  if guid == UnitGUID("player") then
+    for _, line in ipairs(lines) do print(line) end
+    return
+  end
+  if not ns.Defaults.announce or not ns.Addon.Readable(sender) then return end
+  local key, now = guid .. " " .. kind, GetTime()
+  local last = repliedAt[key]
+  if last ~= nil and now - last < ns.Defaults.helpReplySec then return end
+  if ns.Announce.Whisper(lines, sender) then repliedAt[key] = now end
+end
+
+-- What NeedSense has the member down as, in Format.HelpReply's info shape.
+local function specInfo(guid)
+  local p = ns.Players.Build(guid)
+  if not p then return { guessed = true } end
+  return { specId = p.lootSpec, source = p.lootSpecSource, guessed = p.roleUnclear or not p.lootSpec }
+end
+
+local function onGroupChat(text, sender, ...)
+  if not ns.Addon.Readable(text) then return end -- locked during a boss fight (run 2)
+  local kind, word = ns.LootSpec.ChatRequest(text)
+  if not kind then return end
+  local guid = select(10, ...) -- event arg 12
+  if not ns.Addon.Readable(guid) then return end
   local member = ns.Roster.Members()[guid]
   if not member or not member.class then return end
-  local specId = ns.LootSpec.FromAlias(member.class, alias, ns.Data)
-  if not specId then return end
-  Commands.SetLootSpec(guid, specId, "declared")
+  if kind == "spec" then
+    local specId = ns.LootSpec.FromAlias(member.class, word, ns.Data)
+    if specId then
+      Commands.SetLootSpec(guid, specId, "declared")
+      return
+    end
+    kind = "help" -- not a word for their class: show them the words
+  end
+  if kind == "auto" then
+    if ns.Roster.Declaration(guid) ~= nil then
+      ns.Roster.Clear(guid)
+      postedAt[guid] = nil -- a new declaration is announced again (P48 window restarts)
+      if ns.Hub and ns.Hub.Refresh then ns.Hub.Refresh() end
+    end
+    reply(guid, sender, "auto", ns.Format.AutoReply(specInfo(guid), ns.Data))
+  else
+    reply(guid, sender, "help", ns.Format.HelpReply(specInfo(guid), member.class, ns.Data))
+  end
 end
 
 for _, event in ipairs(CHAT_EVENTS) do

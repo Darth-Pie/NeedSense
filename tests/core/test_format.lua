@@ -124,6 +124,47 @@ function TestFormat:test_intro_and_lootspec_exact()
     "[NeedSense] Grok is rolling for Enhancement this run.")
 end
 
+-- HelpReply / AutoReply: the whisper answering !ns and !ns auto (spec 2026-12-02).
+function TestFormat:test_help_reply_declared()
+  lu.assertEquals(ns.Format.HelpReply({ specId = "SHAMAN_ENHANCEMENT", source = "declared", guessed = false },
+    "SHAMAN", F.data), {
+    "[NeedSense] You're down as Enhancement (from your !ns).",
+    "[NeedSense] Spec words for Shaman: enh, resto",
+    "[NeedSense] Type !ns <word> in group chat to set it, or !ns auto to clear it.",
+  })
+end
+
+function TestFormat:test_help_reply_sources()
+  local function first(source)
+    return ns.Format.HelpReply({ specId = "DRUID_FERAL_DPS", source = source, guessed = false }, "DRUID", F.data)[1]
+  end
+  lu.assertEquals(first("user"), "[NeedSense] You're down as Feral (Cat) (set on the NeedSense window).")
+  lu.assertEquals(first("talents"), "[NeedSense] You're down as Feral (Cat) (from your talents).")
+end
+
+function TestFormat:test_help_reply_guessed()
+  local lines = ns.Format.HelpReply({ specId = "SHAMAN_ENHANCEMENT", source = "talents", guessed = true },
+    "SHAMAN", F.data)
+  lu.assertEquals(lines[1], "[NeedSense] No spec set, so NeedSense guesses yours from your class (marked ?).")
+  -- no spec at all (an empty guess) reads the same
+  lu.assertEquals(ns.Format.HelpReply({ guessed = true }, "SHAMAN", F.data)[1], lines[1])
+  lu.assertEquals(#lines, 3)
+end
+
+function TestFormat:test_help_reply_druid_words_tree_then_name()
+  -- both ferals are tree 2: Feral (Bear) sorts before Feral (Cat)
+  lu.assertEquals(ns.Format.HelpReply({ guessed = true }, "DRUID", F.data)[2],
+    "[NeedSense] Spec words for Druid: bear, cat")
+end
+
+function TestFormat:test_auto_reply()
+  local guessed = { "[NeedSense] Cleared. NeedSense guesses your spec from your class now (marked ?)." }
+  lu.assertEquals(ns.Format.AutoReply({ guessed = true }, F.data), guessed)
+  lu.assertEquals(ns.Format.AutoReply({ specId = "SHAMAN_ENHANCEMENT", guessed = true }, F.data), guessed)
+  lu.assertEquals(ns.Format.AutoReply({ specId = "SHAMAN_ENHANCEMENT", source = "talents", guessed = false }, F.data),
+    { "[NeedSense] Cleared. You're down as Enhancement (from your talents) now." })
+end
+
 local DAY = 86400
 local function dateFn(t) return t == 1000 * DAY and "Nov 12" or "other" end
 

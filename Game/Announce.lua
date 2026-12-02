@@ -182,6 +182,21 @@ local function sendLines(lines, channel)
   return sent
 end
 
+-- Whisper(lines, target) -> bool: sends each line to one player, through the same
+-- send function as group lines. A send error goes to the error handler (one per
+-- line) and never raises. Ignores the announce setting: a whisper answers a member
+-- who asked (the !ns reply). True when at least one line went out.
+function Announce.Whisper(lines, target)
+  if type(lines) ~= "table" or type(target) ~= "string" or target == "" then return false end
+  local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+  local sent = false
+  for _, line in ipairs(lines) do
+    local ok, err = pcall(send, line, "WHISPER", nil, target)
+    if ok then sent = true else geterrorhandler()(err) end
+  end
+  return sent
+end
+
 -- The player's 1-based place among the known users minus the announcer.
 local function backupRank(users, announcer)
   local me, rank = myGuid(), 0
@@ -273,7 +288,9 @@ local function addPeer(guid)
 end
 
 local function onAddonMessage(prefix, text, channel)
-  if prefix ~= PREFIX or type(text) ~= "string" or not GROUP_CHANNELS[channel] then return end
+  -- addon messages may be locked during a boss fight like group chat (run 2): skip them
+  if not ns.Addon.Readable(prefix) or not ns.Addon.Readable(text) then return end
+  if prefix ~= PREFIX or not GROUP_CHANNELS[channel] then return end
   local kind, guid, intro = parseComm(text)
   if not kind or guid == myGuid() then return end
   syncSession()
@@ -284,8 +301,10 @@ local function onAddonMessage(prefix, text, channel)
 end
 
 local function onGroupChat(text, ...)
-  if type(text) ~= "string" or text:sub(1, #LINE_PREFIX) ~= LINE_PREFIX then return end
+  -- a locked line (boss fight) can't be read at all: skip it, sender included
+  if not ns.Addon.Readable(text) or text:sub(1, #LINE_PREFIX) ~= LINE_PREFIX then return end
   local senderGuid = select(11, ...) -- the event's 12th argument
+  if senderGuid ~= nil and not ns.Addon.Readable(senderGuid) then return end
   if senderGuid ~= nil and senderGuid == myGuid() then return end -- our own line
   if text == ns.Format.Intro() then ns.Roster.Session().introDone = true end
   local now = GetTime()

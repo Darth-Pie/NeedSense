@@ -654,6 +654,38 @@ function TestAnnounce:test_line_from_unknown_roster_user_makes_peer_and_says_hel
   lu.assertEquals(#comms("HELLO"), 2)
 end
 
+-- Run 2: during a boss fight the client hands addons party chat as secret
+-- values (text, sender name and GUID). A locked line is skipped: no error, and
+-- it can't make a peer, since nothing in it can be read.
+function TestAnnounce:test_locked_chat_line_is_skipped()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW, MID }, OTHER))
+  local line = "[NeedSense] " .. LINK .. " -> Grom"
+  WOW.secrets[line] = true
+  chat(line, nil, LOW)
+  lu.assertTrue(self.A.IsAnnouncer()) -- LOW was not made a peer
+  lu.assertEquals(#comms("HELLO"), 1)
+  -- readable text, locked sender GUID: skipped too
+  WOW.secrets[line], WOW.secrets[LOW] = nil, true
+  chat(line, nil, LOW)
+  lu.assertTrue(self.A.IsAnnouncer())
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+-- Review finding 7: addon messages may be locked during a boss fight too.
+function TestAnnounce:test_locked_addon_message_is_skipped()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW, MID }, OTHER))
+  local heres = #comms("HERE")
+  WOW.secrets["HELLO 0.2.0 " .. LOW] = true
+  hello(LOW)
+  WOW.secrets = { NeedSense = true } -- a locked prefix
+  hello(LOW)
+  lu.assertTrue(self.A.IsAnnouncer()) -- LOW was not made a peer
+  lu.assertEquals(#comms("HERE"), heres)
+  lu.assertEquals(#WOW.errors, 0)
+end
+
 function TestAnnounce:test_heal_hello_once_per_window()
   self.ns.Defaults.introLine = false
   join(party({ LOW, MID, HIGH }, OTHER))

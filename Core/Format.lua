@@ -180,6 +180,39 @@ function Format.LootSpecSet(name, specId, data)
   return PREFIX .. " " .. name .. " is rolling for " .. data.Specs[specId].name .. " this run."
 end
 
+-- HelpReply(info, class, data) -> lines: the whisper answering a member's !ns.
+-- info = { specId =, source = "declared"|"user"|"talents", guessed = bool }.
+local SOURCE_TEXT = {
+  declared = "from your !ns", user = "set on the NeedSense window", talents = "from your talents",
+}
+
+function Format.HelpReply(info, class, data)
+  local first
+  if info.guessed or not info.specId or not data.Specs[info.specId] then
+    first = PREFIX .. " No spec set, so NeedSense guesses yours from your class (marked ?)."
+  else
+    first = PREFIX .. " You're down as " .. data.Specs[info.specId].name
+      .. " (" .. (SOURCE_TEXT[info.source] or SOURCE_TEXT.talents) .. ")."
+  end
+  local c = data.Classes[class]
+  local words = ns.LootSpec.ClassWords(class, data)
+  return {
+    first,
+    PREFIX .. " Spec words for " .. (c and c.name or tostring(class)) .. ": " .. table.concat(words, ", "),
+    PREFIX .. " Type !ns <word> in group chat to set it, or !ns auto to clear it.",
+  }
+end
+
+-- AutoReply(info, data) -> lines: the whisper answering !ns auto, after the clear.
+-- info as for HelpReply: when the talents settle the spec, it names it.
+function Format.AutoReply(info, data)
+  if info.guessed or not info.specId or not data.Specs[info.specId] then
+    return { PREFIX .. " Cleared. NeedSense guesses your spec from your class now (marked ?)." }
+  end
+  return { PREFIX .. " Cleared. You're down as " .. data.Specs[info.specId].name
+    .. " (" .. (SOURCE_TEXT[info.source] or SOURCE_TEXT.talents) .. ") now." }
+end
+
 function Format.Intro()
   return PREFIX .. " Loot advice on. Rolling for a different spec than you're playing? Type !ns <spec> (e.g. !ns enh)"
 end

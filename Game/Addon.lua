@@ -51,6 +51,19 @@ function Addon.Rejected()
   return out
 end
 
+-- Readable(v) -> bool: v is a string NeedSense may index. During a boss fight
+-- the client hands addons party chat (text, sender name, GUID) as secret
+-- values: type() still says "string", but indexing one raises (run 2). Checked
+-- with issecretvalue when the client has it, else by indexing it once (a
+-- method call, the operation that raised in run 2).
+local function indexOnce(v) return v:byte(1) end
+
+function Addon.Readable(v)
+  if type(v) ~= "string" then return false end
+  if type(issecretvalue) == "function" and issecretvalue(v) then return false end
+  return (pcall(indexOnce, v))
+end
+
 -- The TOC's ## Version, or "dev" when the client offers no metadata API.
 function Addon.Version()
   local getMetadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata

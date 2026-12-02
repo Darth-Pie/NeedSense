@@ -274,5 +274,25 @@ The announcer is the group leader if the leader runs NeedSense, otherwise the Ne
 - **Evidence:**
 
 **21.** **Action:** during a boss fight, have people talk in party or raid chat, and type `!ns <spec>` once. **Expected:** no Lua errors appear (newer clients may hide chat text from addons during encounters).
+- **Finding:** (run 2, 2026-12-02) Fail. During boss fights this client hands addons party chat as secret values: the text, the sender's name and the sender's GUID (arg 12). `type()` still says "string", but reading one raises. Announce's chat reader errored on it. Fixed: both chat readers (Announce and Commands) now skip a line whose text or GUID they can't read (`Addon.Readable`, using `issecretvalue` when the client has it). Retest in run 3.
+- **Evidence:** `Announce.lua:287: attempt to index a secret string value`, 11:17:52, count 2. The probe log shows `secret value` for CHAT_MSG_PARTY / CHAT_MSG_PARTY_LEADER only inside encounters; loot messages read normally.
+
+### Run 3 checks
+
+Before the run: turn **NeedSenseProbe** off in the AddOns list (it posts on every roll), and keep BugSack on so any Lua error's full text is kept.
+
+**25.** **Action:** a friend types `!ns` in group chat, then `!ns help` straight after. Then you type `!ns` yourself. **Expected:** the friend gets one whisper of three `[NeedSense]` lines from the announcer: what NeedSense has them down as (or that it is guessing, marked ?), the spec words for their class, and how to change it. The second request within 10 seconds gets nothing. Nobody else sees anything in group chat. Your own `!ns` prints the same three lines only to you (when your NeedSense is the announcer). No whispers while announcing is off.
+- **Finding:**
+- **Evidence:**
+
+**26.** **Action:** repeat 25 with a friend whose character name has two words (as names on this client do). **Expected:** the whisper arrives. If it doesn't, note any system message ("No player named …") word for word: the whisper target is the sender name the chat event gives.
+- **Finding:**
+- **Evidence:**
+
+**27.** **Action:** a friend who has declared with `!ns <spec>` types `!ns auto`, then `!ns bogus` a little later. **Expected:** after `!ns auto` they get "Cleared. NeedSense guesses your spec from your class now (marked ?)." and their Loot spec on the Group page goes back to Auto. `!ns bogus` gets the three-line help whisper and declares nothing.
+- **Finding:**
+- **Evidence:**
+
+**28.** **Action:** type `/ns test item:9447` (Electrocutioner Lagnut, which got no verdict in run 2). **Expected:** a verdict or a reason prints. Copy every line, including any `NeedSense: not scored:` lines.
 - **Finding:**
 - **Evidence:**

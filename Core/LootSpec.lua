@@ -184,3 +184,33 @@ function LootSpec.ParseChat(message)
   if type(message) ~= "string" then return nil end
   return message:lower():match("^%s*!ns%s+(%S+)%s*$")
 end
+
+-- ChatRequest(message) -> kind, word. nil unless the line starts with the word !ns.
+-- "help" for !ns, !ns help, !ns ? and anything of two or more words; "auto" for
+-- !ns auto; otherwise "spec" and the word, lowercased (not checked against a class).
+function LootSpec.ChatRequest(message)
+  if type(message) ~= "string" then return nil end
+  local rest = message:lower():match("^%s*!ns(.*)$")
+  if not rest or (rest ~= "" and not rest:match("^%s")) then return nil end
+  local word = rest:match("^%s*(%S+)%s*$")
+  if not word then return "help" end -- nothing after !ns, or two or more words
+  if word == "help" or word == "?" then return "help" end
+  if word == "auto" then return "auto" end
+  return "spec", word
+end
+
+-- ClassWords(class, data) -> { word, ... }: each spec's first alias, specs in
+-- talent-tree order, ties by spec name.
+function LootSpec.ClassWords(class, data)
+  local specs = {}
+  for _, s in pairs(data.Specs) do
+    if s.class == class and s.aliases and s.aliases[1] then specs[#specs + 1] = s end
+  end
+  table.sort(specs, function(a, b)
+    if (a.tree or 0) ~= (b.tree or 0) then return (a.tree or 0) < (b.tree or 0) end
+    return a.name < b.name
+  end)
+  local words = {}
+  for i, s in ipairs(specs) do words[i] = s.aliases[1] end
+  return words
+end

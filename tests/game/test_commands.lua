@@ -9,8 +9,8 @@ local function member(unit, guid, first, class, last)
     leader = unit == "player" }
 end
 
-local function chat(text, event, guid)
-  WOW.fire(event or "CHAT_MSG_PARTY", text, "Peer-Realm", "", "", "", "", 0, 0, "", 0, 1, guid)
+local function chat(text, event, guid, sender)
+  WOW.fire(event or "CHAT_MSG_PARTY", text, sender or "Peer-Realm", "", "", "", "", 0, 0, "", 0, 1, guid)
 end
 
 function TestCommands:setUp()
@@ -202,6 +202,19 @@ function TestCommands:test_bang_ns_other_text_ignored()
   lu.assertNil(self.posted)
 end
 
+-- Run 2: party chat during a boss fight arrives locked (secret text, name, GUID).
+function TestCommands:test_bang_ns_locked_text_or_sender_skipped()
+  WOW.secrets["!ns enh"] = true
+  chat("!ns enh", "CHAT_MSG_PARTY", GROM)
+  lu.assertNil(self.ns.Roster.Declaration(GROM))
+  WOW.secrets = { [GROM] = true }
+  chat("!ns enh", "CHAT_MSG_PARTY", GROM)
+  lu.assertNil(self.ns.Roster.Declaration(GROM))
+  lu.assertNil(self.posted)
+  lu.assertEquals(#WOW.sent, 0)
+  lu.assertEquals(#WOW.errors, 0)
+end
+
 function TestCommands:test_unknown_chat_event_does_not_break_load()
   WOW.boot(function() WOW.unknownEvents.CHAT_MSG_RAID_LEADER = true end)
   lu.assertNotNil(SlashCmdList["NEEDSENSE"])
@@ -311,4 +324,180 @@ function TestCommands:test_slash_test_end_to_end_unread_line()
   lu.assertEquals(WOW.printed[#WOW.printed],
     "NeedSense: not scored: Equip: Reduces the chance to be dodged or parried by 1%.")
   lu.assertEquals(#WOW.sent, 0)
+end
+
+-- !ns / !ns help / !ns auto: the announcer whispers the member (event arg 2) what
+-- NeedSense has them down as (spec 2026-12-02-ns-help-reply).
+
+local function whispers()
+  local out = {}
+  for _, s in ipairs(WOW.sent) do
+    lu.assertEquals(s.chatType, "WHISPER")
+    lu.assertEquals(s.target, "Peer-Realm")
+    out[#out + 1] = s.msg
+  end
+  return out
+end
+
+local TAIL = {
+  "[NeedSense] Spec words for Shaman: ele, enh, resto",
+  "[NeedSense] Type !ns <word> in group chat to set it, or !ns auto to clear it.",
+}
+local GUESSED = "[NeedSense] No spec set, so NeedSense guesses yours from your class (marked ?)."
+
+function TestCommands:test_bang_ns_help_whispers_guess()
+  lu.assertTrue(self.ns.Announce.IsAnnouncer())
+  chat("!ns", "CHAT_MSG_PARTY", GROM)
+  lu.assertEquals(whispers(), { GUESSED, TAIL[1], TAIL[2] })
+  lu.assertNil(self.posted) -- a whisper, never a group line
+  lu.assertEquals(#WOW.printed, 0)
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestCommands:test_bang_ns_help_whispers_declared_spec()
+  self.ns.Roster.Declare(GROM, "SHAMAN_ENHANCEMENT", "declared")
+  chat("!NS Help", "CHAT_MSG_RAID", GROM)
+  lu.assertEquals(whispers(), { "[NeedSense] You're down as Enhancement (from your !ns).", TAIL[1], TAIL[2] })
+end
+
+function TestCommands:test_bang_ns_bad_word_gets_help()
+  chat("!ns bogus", "CHAT_MSG_PARTY", GROM)
+  chat("!ns arms", "CHAT_MSG_PARTY", THRALL) -- a warrior word from a shaman
+  lu.assertNil(self.ns.Roster.Declaration(GROM))
+  lu.assertNil(self.ns.Roster.Declaration(THRALL))
+  lu.assertEquals(whispers(), { GUESSED, TAIL[1], TAIL[2], GUESSED, TAIL[1], TAIL[2] })
+end
+
+function TestCommands:test_bang_ns_valid_word_declares_without_whisper()
+  chat("!ns enh", "CHAT_MSG_PARTY", GROM)
+  lu.assertEquals(self.ns.Roster.Declaration(GROM), "SHAMAN_ENHANCEMENT")
+  lu.assertEquals(#WOW.sent, 0)
+end
+
+function TestCommands:test_bang_ns_auto_clears_and_whispers()
+  local refreshed = 0
+  self.ns.Hub.Refresh = function() refreshed = refreshed + 1 end
+  self.ns.Roster.Declare(GROM, "SHAMAN_ENHANCEMENT", "user")
+  chat("!ns auto", "CHAT_MSG_PARTY", GROM)
+  lu.assertNil(self.ns.Roster.Declaration(GROM))
+  lu.assertEquals(refreshed, 1)
+  lu.assertEquals(whispers(), { "[NeedSense] Cleared. NeedSense guesses your spec from your class now (marked ?)." })
+  -- then !ns says it is a guess again
+  WOW.advance(10)
+  chat("!ns", "CHAT_MSG_PARTY", GROM)
+  lu.assertEquals(WOW.sent[2].msg, GUESSED)
+end
+
+function TestCommands:test_bang_ns_whisper_rate_limited_per_member()
+  chat("!ns", "CHAT_MSG_PARTY", GROM)
+  chat("!ns help", "CHAT_MSG_PARTY", GROM)
+  lu.assertEquals(#WOW.sent, 3)
+  chat("!ns", "CHAT_MSG_PARTY", THRALL) -- another member has their own window
+  lu.assertEquals(#WOW.sent, 6)
+  WOW.advance(9)
+  chat("!ns", "CHAT_MSG_PARTY", GROM)
+  lu.assertEquals(#WOW.sent, 6)
+  WOW.advance(1)
+  chat("!ns", "CHAT_MSG_PARTY", GROM)
+  lu.assertEquals(#WOW.sent, 9)
+end
+
+function TestCommands:test_bang_ns_not_announcer_no_whisper_but_auto_clears()
+  self.ns.Announce.IsAnnouncer = function() return false end
+  self.ns.Roster.Declare(GROM, "SHAMAN_ENHANCEMENT", "declared")
+  chat("!ns auto", "CHAT_MSG_PARTY", GROM)
+  lu.assertNil(self.ns.Roster.Declaration(GROM))
+  chat("!ns", "CHAT_MSG_PARTY", THRALL)
+  lu.assertEquals(#WOW.sent, 0)
+  lu.assertEquals(#WOW.printed, 0)
+end
+
+-- Review finding 2: a client with announcing off is left out of the others'
+-- election (P31) but may count itself as announcer; it must not whisper too.
+function TestCommands:test_bang_ns_no_whisper_when_announce_off()
+  self.ns.Defaults.announce = false
+  self.ns.Roster.Declare(GROM, "SHAMAN_ENHANCEMENT", "declared")
+  chat("!ns", "CHAT_MSG_PARTY", GROM)
+  chat("!ns auto", "CHAT_MSG_PARTY", THRALL)
+  lu.assertEquals(#WOW.sent, 0)
+end
+
+function TestCommands:test_bang_ns_own_request_prints_locally_when_announcer()
+  chat("!ns", "CHAT_MSG_PARTY", SELF)
+  lu.assertEquals(#WOW.sent, 0)
+  lu.assertEquals(#WOW.printed, 3)
+  lu.assertStrContains(WOW.printed[2], "Spec words for Warrior:")
+end
+
+-- Review finding 3: when another NeedSense is the announcer it whispers the
+-- player, so the player's own client stays quiet (no answer twice).
+function TestCommands:test_bang_ns_own_request_silent_when_not_announcer()
+  self.ns.Announce.IsAnnouncer = function() return false end
+  chat("!ns", "CHAT_MSG_PARTY", SELF)
+  lu.assertEquals(#WOW.sent, 0)
+  lu.assertEquals(#WOW.printed, 0)
+end
+
+-- Review finding 1: help and auto have separate windows, so the confirmation
+-- of an !ns auto typed right after reading the help still arrives.
+function TestCommands:test_bang_ns_auto_right_after_help_still_confirms()
+  self.ns.Roster.Declare(GROM, "SHAMAN_ENHANCEMENT", "declared")
+  chat("!ns", "CHAT_MSG_PARTY", GROM)
+  chat("!ns auto", "CHAT_MSG_PARTY", GROM)
+  lu.assertEquals(#WOW.sent, 4)
+  lu.assertStrContains(WOW.sent[4].msg, "Cleared.")
+end
+
+-- Review finding 4: a declaration right after !ns auto is announced again.
+function TestCommands:test_bang_ns_redeclare_after_auto_posts()
+  chat("!ns enh", "CHAT_MSG_PARTY", GROM)
+  chat("!ns auto", "CHAT_MSG_PARTY", GROM)
+  chat("!ns enh", "CHAT_MSG_PARTY", GROM)
+  lu.assertEquals(self.ns.Roster.Declaration(GROM), "SHAMAN_ENHANCEMENT")
+  lu.assertEquals(#self.posted, 2)
+end
+
+-- Review finding 5: when the talents settle the spec, the auto reply says so.
+function TestCommands:test_bang_ns_auto_reply_names_settled_spec()
+  self.ns.Players.Build = function(guid)
+    return { guid = guid, lootSpec = "SHAMAN_ENHANCEMENT", lootSpecSource = "talents", roleUnclear = false }
+  end
+  chat("!ns auto", "CHAT_MSG_PARTY", GROM)
+  lu.assertEquals(whispers(), { "[NeedSense] Cleared. You're down as Enhancement (from your talents) now." })
+end
+
+-- The whisper goes to the sender's name as the event gives it, space included.
+function TestCommands:test_bang_ns_whisper_targets_event_sender_name()
+  chat("!ns", "CHAT_MSG_PARTY", GROM, "Grom Hellscream")
+  lu.assertEquals(#WOW.sent, 3)
+  lu.assertEquals(WOW.sent[1].target, "Grom Hellscream")
+end
+
+function TestCommands:test_bang_ns_help_from_stranger_or_classless_member_is_silent()
+  chat("!ns", "CHAT_MSG_PARTY", "G-stranger")
+  chat("!ns auto", "CHAT_MSG_PARTY", nil)
+  WOW.group.members[#WOW.group.members + 1] = member("party3", GROM2, "Grom", nil, "Other")
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  chat("!ns", "CHAT_MSG_PARTY", GROM2)
+  lu.assertEquals(#WOW.sent, 0)
+  lu.assertEquals(#WOW.printed, 0)
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestCommands:test_bang_ns_locked_sender_name_no_whisper()
+  WOW.secrets["Peer-Realm"] = true
+  self.ns.Roster.Declare(GROM, "SHAMAN_ENHANCEMENT", "declared")
+  chat("!ns auto", "CHAT_MSG_PARTY", GROM)
+  lu.assertNil(self.ns.Roster.Declaration(GROM)) -- the GUID is readable: the clear still happens
+  chat("!ns", "CHAT_MSG_PARTY", THRALL)
+  lu.assertEquals(#WOW.sent, 0)
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestCommands:test_whisper_send_error_is_contained()
+  C_ChatInfo.SendChatMessage = function() error("throttled") end
+  SendChatMessage = C_ChatInfo.SendChatMessage
+  chat("!ns", "CHAT_MSG_PARTY", GROM)
+  lu.assertEquals(#WOW.errors, 3) -- reported once per line, never raised out of the handler
+  lu.assertStrContains(tostring(WOW.errors[1]), "throttled")
 end
