@@ -36,6 +36,20 @@ function TestTooltipParse:test_spell_power_and_healing()
   self:stat("Equip: Increases healing done by spells and effects by up to 22.", "HEALING", 22)
 end
 
+-- Run 3, check 28 (Electrocutioner Lagnut): healing N and damage M in one line.
+-- Spell Power (SPELL_DAMAGE) counts for damage and healing, and every healer
+-- weighs it the same as Healing Power (R36), so M is SPELL_DAMAGE and N - M is
+-- HEALING: a healer counts N, a damage caster M.
+function TestTooltipParse:test_healing_and_damage_line()
+  local r = self:parse({ "Equip: Increases healing done by up to 9 and damage done by up to 3 for all magical spells and effects." })
+  lu.assertEquals(r.stats, { SPELL_DAMAGE = 3, HEALING = 6 })
+  lu.assertFalse(r.unscoredEffect)
+  lu.assertEquals(r.unknown, {})
+  -- equal figures: all of it is Spell Power
+  r = self:parse({ "Equip: Increases healing done by up to 5 and damage done by up to 5 for all magical spells and effects." })
+  lu.assertEquals(r.stats, { SPELL_DAMAGE = 5 })
+end
+
 function TestTooltipParse:test_school_damage()
   for _, school in ipairs({ "Fire", "Frost", "Arcane", "Shadow", "Nature", "Holy" }) do
     self:stat("Equip: Increases damage done by " .. school .. " spells and effects by up to 15.",

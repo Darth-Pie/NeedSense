@@ -339,16 +339,14 @@ local function whispers()
   return out
 end
 
-local TAIL = {
-  "[NeedSense] Spec words for Shaman: ele, enh, resto",
-  "[NeedSense] Type !ns <word> in group chat to set it, or !ns auto to clear it.",
-}
-local GUESSED = "[NeedSense] No spec set, so NeedSense guesses yours from your class (marked ?)."
+-- One whisper line: run 3 showed a multi-line whisper arriving out of order.
+local TAIL = " Spec words for Shaman: ele, enh, resto. Type !ns <word> in group chat to set it, or !ns auto to clear it."
+local GUESSED = "[NeedSense] No spec set, so NeedSense guesses yours from your class (marked ?)." .. TAIL
 
 function TestCommands:test_bang_ns_help_whispers_guess()
   lu.assertTrue(self.ns.Announce.IsAnnouncer())
   chat("!ns", "CHAT_MSG_PARTY", GROM)
-  lu.assertEquals(whispers(), { GUESSED, TAIL[1], TAIL[2] })
+  lu.assertEquals(whispers(), { GUESSED })
   lu.assertNil(self.posted) -- a whisper, never a group line
   lu.assertEquals(#WOW.printed, 0)
   lu.assertEquals(#WOW.errors, 0)
@@ -357,7 +355,7 @@ end
 function TestCommands:test_bang_ns_help_whispers_declared_spec()
   self.ns.Roster.Declare(GROM, "SHAMAN_ENHANCEMENT", "declared")
   chat("!NS Help", "CHAT_MSG_RAID", GROM)
-  lu.assertEquals(whispers(), { "[NeedSense] You're down as Enhancement (from your !ns).", TAIL[1], TAIL[2] })
+  lu.assertEquals(whispers(), { "[NeedSense] You're down as Enhancement (from your !ns)." .. TAIL })
 end
 
 function TestCommands:test_bang_ns_bad_word_gets_help()
@@ -365,7 +363,7 @@ function TestCommands:test_bang_ns_bad_word_gets_help()
   chat("!ns arms", "CHAT_MSG_PARTY", THRALL) -- a warrior word from a shaman
   lu.assertNil(self.ns.Roster.Declaration(GROM))
   lu.assertNil(self.ns.Roster.Declaration(THRALL))
-  lu.assertEquals(whispers(), { GUESSED, TAIL[1], TAIL[2], GUESSED, TAIL[1], TAIL[2] })
+  lu.assertEquals(whispers(), { GUESSED, GUESSED })
 end
 
 function TestCommands:test_bang_ns_valid_word_declares_without_whisper()
@@ -391,15 +389,15 @@ end
 function TestCommands:test_bang_ns_whisper_rate_limited_per_member()
   chat("!ns", "CHAT_MSG_PARTY", GROM)
   chat("!ns help", "CHAT_MSG_PARTY", GROM)
-  lu.assertEquals(#WOW.sent, 3)
+  lu.assertEquals(#WOW.sent, 1)
   chat("!ns", "CHAT_MSG_PARTY", THRALL) -- another member has their own window
-  lu.assertEquals(#WOW.sent, 6)
+  lu.assertEquals(#WOW.sent, 2)
   WOW.advance(9)
   chat("!ns", "CHAT_MSG_PARTY", GROM)
-  lu.assertEquals(#WOW.sent, 6)
+  lu.assertEquals(#WOW.sent, 2)
   WOW.advance(1)
   chat("!ns", "CHAT_MSG_PARTY", GROM)
-  lu.assertEquals(#WOW.sent, 9)
+  lu.assertEquals(#WOW.sent, 3)
 end
 
 function TestCommands:test_bang_ns_not_announcer_no_whisper_but_auto_clears()
@@ -425,8 +423,8 @@ end
 function TestCommands:test_bang_ns_own_request_prints_locally_when_announcer()
   chat("!ns", "CHAT_MSG_PARTY", SELF)
   lu.assertEquals(#WOW.sent, 0)
-  lu.assertEquals(#WOW.printed, 3)
-  lu.assertStrContains(WOW.printed[2], "Spec words for Warrior:")
+  lu.assertEquals(#WOW.printed, 1)
+  lu.assertStrContains(WOW.printed[1], "Spec words for Warrior:")
 end
 
 -- Review finding 3: when another NeedSense is the announcer it whispers the
@@ -444,8 +442,8 @@ function TestCommands:test_bang_ns_auto_right_after_help_still_confirms()
   self.ns.Roster.Declare(GROM, "SHAMAN_ENHANCEMENT", "declared")
   chat("!ns", "CHAT_MSG_PARTY", GROM)
   chat("!ns auto", "CHAT_MSG_PARTY", GROM)
-  lu.assertEquals(#WOW.sent, 4)
-  lu.assertStrContains(WOW.sent[4].msg, "Cleared.")
+  lu.assertEquals(#WOW.sent, 2)
+  lu.assertStrContains(WOW.sent[2].msg, "Cleared.")
 end
 
 -- Review finding 4: a declaration right after !ns auto is announced again.
@@ -469,7 +467,7 @@ end
 -- The whisper goes to the sender's name as the event gives it, space included.
 function TestCommands:test_bang_ns_whisper_targets_event_sender_name()
   chat("!ns", "CHAT_MSG_PARTY", GROM, "Grom Hellscream")
-  lu.assertEquals(#WOW.sent, 3)
+  lu.assertEquals(#WOW.sent, 1)
   lu.assertEquals(WOW.sent[1].target, "Grom Hellscream")
 end
 
@@ -498,6 +496,6 @@ function TestCommands:test_whisper_send_error_is_contained()
   C_ChatInfo.SendChatMessage = function() error("throttled") end
   SendChatMessage = C_ChatInfo.SendChatMessage
   chat("!ns", "CHAT_MSG_PARTY", GROM)
-  lu.assertEquals(#WOW.errors, 3) -- reported once per line, never raised out of the handler
+  lu.assertEquals(#WOW.errors, 1) -- reported, never raised out of the handler
   lu.assertStrContains(tostring(WOW.errors[1]), "throttled")
 end

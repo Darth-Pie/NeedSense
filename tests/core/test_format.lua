@@ -125,36 +125,38 @@ function TestFormat:test_intro_and_lootspec_exact()
 end
 
 -- HelpReply / AutoReply: the whisper answering !ns and !ns auto (spec 2026-12-02).
+-- One line: run 3 showed this client delivers a multi-line whisper out of order.
+local HOW = " Type !ns <word> in group chat to set it, or !ns auto to clear it."
+
 function TestFormat:test_help_reply_declared()
   lu.assertEquals(ns.Format.HelpReply({ specId = "SHAMAN_ENHANCEMENT", source = "declared", guessed = false },
     "SHAMAN", F.data), {
-    "[NeedSense] You're down as Enhancement (from your !ns).",
-    "[NeedSense] Spec words for Shaman: enh, resto",
-    "[NeedSense] Type !ns <word> in group chat to set it, or !ns auto to clear it.",
+    "[NeedSense] You're down as Enhancement (from your !ns). Spec words for Shaman: enh, resto." .. HOW,
   })
 end
 
 function TestFormat:test_help_reply_sources()
-  local function first(source)
+  local function line(source)
     return ns.Format.HelpReply({ specId = "DRUID_FERAL_DPS", source = source, guessed = false }, "DRUID", F.data)[1]
   end
-  lu.assertEquals(first("user"), "[NeedSense] You're down as Feral (Cat) (set on the NeedSense window).")
-  lu.assertEquals(first("talents"), "[NeedSense] You're down as Feral (Cat) (from your talents).")
+  lu.assertEquals(line("user"),
+    "[NeedSense] You're down as Feral (Cat) (set on the NeedSense window). Spec words for Druid: bear, cat." .. HOW)
+  lu.assertEquals(line("talents"),
+    "[NeedSense] You're down as Feral (Cat) (from your talents). Spec words for Druid: bear, cat." .. HOW)
 end
 
 function TestFormat:test_help_reply_guessed()
   local lines = ns.Format.HelpReply({ specId = "SHAMAN_ENHANCEMENT", source = "talents", guessed = true },
     "SHAMAN", F.data)
-  lu.assertEquals(lines[1], "[NeedSense] No spec set, so NeedSense guesses yours from your class (marked ?).")
+  lu.assertEquals(lines, { "[NeedSense] No spec set, so NeedSense guesses yours from your class (marked ?)."
+    .. " Spec words for Shaman: enh, resto." .. HOW })
   -- no spec at all (an empty guess) reads the same
-  lu.assertEquals(ns.Format.HelpReply({ guessed = true }, "SHAMAN", F.data)[1], lines[1])
-  lu.assertEquals(#lines, 3)
+  lu.assertEquals(ns.Format.HelpReply({ guessed = true }, "SHAMAN", F.data), lines)
 end
 
 function TestFormat:test_help_reply_druid_words_tree_then_name()
   -- both ferals are tree 2: Feral (Bear) sorts before Feral (Cat)
-  lu.assertEquals(ns.Format.HelpReply({ guessed = true }, "DRUID", F.data)[2],
-    "[NeedSense] Spec words for Druid: bear, cat")
+  lu.assertStrContains(ns.Format.HelpReply({ guessed = true }, "DRUID", F.data)[1], " Spec words for Druid: bear, cat. ")
 end
 
 function TestFormat:test_auto_reply()

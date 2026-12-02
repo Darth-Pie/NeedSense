@@ -258,8 +258,8 @@ The announcer is the group leader if the leader runs NeedSense, otherwise the Ne
 - **Evidence:**
 
 **11.** **Action:** `/reload` while in a group, then log out and back in while in a group. **Expected:** the intro line is not posted again. This is expected by design after `/reload`; a relog may re-post, so record what happens.
-- **Finding:**
-- **Evidence:**
+- **Finding:** (run 3, 2026-12-02) After a full relog the intro line posted again. Known: the session (intro done, declarations) isn't saved across a relog; parked with saving loot specs for Plan 3.
+- **Evidence:** probe/18.png (01:14 intro after relog).
 
 **12.** **Action:** on the Group page, look at the loot-spec button and use its menu. **Expected:** the button shows a "▾" after the spec name (not a box or question mark). Its menu opens under the button, an item can be clicked, and clicking elsewhere or pressing Escape closes it. Then open the About page: if this client rejected any event NeedSense asked for, it lists them as `Not available on this client: …`. Record the line, or that there is none.
 - **Finding:**
@@ -282,17 +282,21 @@ The announcer is the group leader if the leader runs NeedSense, otherwise the Ne
 Before the run: keep **NeedSenseProbe** on for one more run, but type `/nsprobe autopost off` (it posted on every roll) and `/nsprobe clear`. Its log shows whether CHAT_MSG_ADDON and loot messages arrive as secret values during boss fights. Keep BugSack on so any Lua error's full text is kept. After run 3 the probe can go.
 
 **25.** **Action:** a friend types `!ns` in group chat, then `!ns help` straight after. Then you type `!ns` yourself. **Expected:** the friend gets one whisper of three `[NeedSense]` lines from the announcer: what NeedSense has them down as (or that it is guessing, marked ?), the spec words for their class, and how to change it. The second request within 10 seconds gets nothing. Nobody else sees anything in group chat. Your own `!ns` prints the same three lines only to you (when your NeedSense is the announcer). No whispers while announcing is off.
-- **Finding:**
-- **Evidence:**
+- **Finding:** (run 3, outside a dungeon) Pass, with one problem: the whisper arrives, but its three lines came in a different order each time (spec words first, then the guess; another time the "Type !ns" line first). The client doesn't keep a multi-line whisper in order. Fixed: the reply is now one line (the longest class still fits 255 bytes). Recheck in the dungeon run.
+- **Evidence:** probe/17.png, 19.png (out of order), 20.png (in order).
 
 **26.** **Action:** repeat 25 with a friend whose character name has two words (as names on this client do). **Expected:** the whisper arrives. If it doesn't, note any system message ("No player named …") word for word: the whisper target is the sender name the chat event gives.
-- **Finding:**
-- **Evidence:**
+- **Finding:** (run 3) Pass: whispers reach a two-word name ("Tricnic Alamode") using the sender name from the chat event.
+- **Evidence:** probe/17.png.
 
 **27.** **Action:** a friend who has declared with `!ns <spec>` types `!ns auto`, then `!ns bogus` a little later. **Expected:** after `!ns auto` they get "Cleared. NeedSense guesses your spec from your class now (marked ?)." and their Loot spec on the Group page goes back to Auto. `!ns bogus` gets the three-line help whisper and declares nothing.
-- **Finding:**
-- **Evidence:**
+- **Finding:** (run 3) Pass. `!ns enh` posted the "is rolling for" line, `!ns auto` whispered "Cleared. …", and `!ns pie` got the help whisper and declared nothing.
+- **Evidence:** probe/19.png, 20.png.
 
 **28.** **Action:** type `/ns test item:9447` (Electrocutioner Lagnut, which got no verdict in run 2). **Expected:** a verdict or a reason prints. Copy every line, including any `NeedSense: not scored:` lines.
+- **Finding:** (run 3) "no clear upgrade for anyone — greed away (has an effect not scored)", because "Equip: Increases healing done by up to 9 and damage done by up to 3 for all magical spells and effects." wasn't read. That explains run 2's silence: NeedSense stays quiet on "no clear upgrade" when the item's value is an effect it can't score. Fixed: the line now reads as Spell Power M plus Healing Power N − M (healers weigh both the same, R36), so a healer counts N and a damage caster M. Recheck the verdict.
+- **Evidence:** probe/16.png.
+
+**30.** **Action:** in the dungeon, watch any verdict of two or three lines (a close call `1. … 2. …`, or "by spec … / by build …"). **Expected:** the lines show in order. Run 3 showed this client reordering a multi-line whisper; group-chat posts go through the same send call, so a reordered verdict needs the same one-line fix.
 - **Finding:**
 - **Evidence:**

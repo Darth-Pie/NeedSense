@@ -23,8 +23,8 @@ end
 -- and every line within the chat limit.
 function TestRealData:test_help_reply_every_class()
   local data = NS.Data
-  lu.assertEquals(NS.Format.HelpReply({ guessed = true }, "DRUID", data)[2],
-    "[NeedSense] Spec words for Druid: balance, bear, cat, resto")
+  lu.assertStrContains(NS.Format.HelpReply({ guessed = true }, "DRUID", data)[1],
+    " Spec words for Druid: balance, bear, cat, resto. ")
   for class in pairs(data.Classes) do
     local words = NS.LootSpec.ClassWords(class, data)
     lu.assertTrue(#words >= 1, class .. " has no spec words")

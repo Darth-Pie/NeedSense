@@ -59,6 +59,17 @@ for _, name in ipairs(WEAPON_SKILLS) do
   PATTERNS[#PATTERNS + 1] = { "^Equip: Increased " .. name:gsub("%-", "%%-") .. " %+(%d+)%.$", "WEAPON_SKILL" }
 end
 
+-- "Equip: Increases healing done by up to N and damage done by up to M for all
+-- magical spells and effects." Spell Power (SPELL_DAMAGE) counts for damage and
+-- healing, and every healer weighs it the same as Healing Power (R36), so M is
+-- SPELL_DAMAGE and N - M is HEALING: a healer counts N, a damage caster M.
+local HEALING_AND_DAMAGE =
+  "^Equip: Increases healing done by up to (%d+) and damage done by up to (%d+) for all magical spells and effects%.$"
+
+local function addStat(stats, stat, amount)
+  if amount > 0 then stats[stat] = (stats[stat] or 0) + amount end
+end
+
 -- Lines that mark an effect NeedSense doesn't score.
 local UNSCORED_PREFIXES = { "^Use:", "^Chance on hit:", "^%(%d+%) Set:", "^Equip:" }
 
@@ -106,7 +117,14 @@ function TooltipParse.Parse(lines, isArmorSlot)
     if type(line) == "string" then
       local handled = false
       local text = stripSeparators(line)
-      for _, p in ipairs(PATTERNS) do
+      local heal, damage = text:match(HEALING_AND_DAMAGE)
+      if heal then
+        handled = true
+        heal, damage = tonumber(heal), tonumber(damage)
+        addStat(stats, "SPELL_DAMAGE", damage)
+        addStat(stats, "HEALING", heal - damage)
+      end
+      for _, p in ipairs(handled and {} or PATTERNS) do
         local a, b = text:match(p[1])
         if a then
           handled = true

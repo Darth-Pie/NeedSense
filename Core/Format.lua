@@ -196,10 +196,10 @@ function Format.HelpReply(info, class, data)
   end
   local c = data.Classes[class]
   local words = ns.LootSpec.ClassWords(class, data)
+  -- one line: run 3 showed this client delivers a multi-line whisper out of order
   return {
-    first,
-    PREFIX .. " Spec words for " .. (c and c.name or tostring(class)) .. ": " .. table.concat(words, ", "),
-    PREFIX .. " Type !ns <word> in group chat to set it, or !ns auto to clear it.",
+    first .. " Spec words for " .. (c and c.name or tostring(class)) .. ": " .. table.concat(words, ", ")
+      .. ". Type !ns <word> in group chat to set it, or !ns auto to clear it.",
   }
 end
 
