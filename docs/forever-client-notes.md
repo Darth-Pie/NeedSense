@@ -279,7 +279,7 @@ The announcer is the group leader if the leader runs NeedSense, otherwise the Ne
 
 ### Run 3 checks
 
-Before the run: turn **NeedSenseProbe** off in the AddOns list (it posts on every roll), and keep BugSack on so any Lua error's full text is kept.
+Before the run: keep **NeedSenseProbe** on for one more run, but type `/nsprobe autopost off` (it posted on every roll) and `/nsprobe clear`. Its log shows whether CHAT_MSG_ADDON and loot messages arrive as secret values during boss fights. Keep BugSack on so any Lua error's full text is kept. After run 3 the probe can go.
 
 **25.** **Action:** a friend types `!ns` in group chat, then `!ns help` straight after. Then you type `!ns` yourself. **Expected:** the friend gets one whisper of three `[NeedSense]` lines from the announcer: what NeedSense has them down as (or that it is guessing, marked ?), the spec words for their class, and how to change it. The second request within 10 seconds gets nothing. Nobody else sees anything in group chat. Your own `!ns` prints the same three lines only to you (when your NeedSense is the announcer). No whispers while announcing is off.
 - **Finding:**
