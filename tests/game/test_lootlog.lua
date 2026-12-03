@@ -124,7 +124,7 @@ end
 
 local KNOWN_RECORD_FIELDS = {
   handle = true, itemLink = true, bop = true, encounterID = true, openedAt = true, choices = true,
-  winner = true, done = true, gains = true, marks = true, shared = true,
+  winner = true, done = true, gains = true, said = true, marks = true, shared = true,
 }
 
 function TestLootLog:setUp()

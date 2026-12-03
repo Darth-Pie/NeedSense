@@ -202,15 +202,145 @@ function TestRolls:test_bop_roll_posts_one_verdict()
   lu.assertEquals(WOW.errors, {})
 end
 
-function TestRolls:test_boe_roll_ignored()
-  local evaluated = 0
-  local evaluate = self.ns.Rank.Evaluate
-  self.ns.Rank.Evaluate = function(...) evaluated = evaluated + 1; return evaluate(...) end
-  openRoll(1, helm(), false)
+-- The loot log decides whether it is active after ADDON_LOADED and a roster event.
+local function logOn()
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  WOW.fire("GROUP_ROSTER_UPDATE")
+end
+
+local function savedRolls() return NeedSenseDB.loot.runs[1].rolls end
+
+local function boeHelm(cached)
+  return makeItem({ name = "Boots of Ease", equipLoc = "INVTYPE_HEAD", armor = "MAIL",
+    stats = { AGI = 20, STR = 12, STA = 10 }, bindType = 2, cached = cached })
+end
+
+-- Review Focus 3: a Bind-on-Equip roll is judged for the recap, never posted.
+function TestRolls:test_boe_roll_judged_not_posted()
+  local ns = self.ns
+  logOn()
+  local posted = 0
+  local post = ns.Announce.Post
+  ns.Announce.Post = function(...) posted = posted + 1; return post(...) end
+  local link = boeHelm()
+  local lines = expectedLines(ns, link)
+  lu.assertTrue(#lines > 0) -- there is advice to withhold
+  openRoll(1, link, false)
+  local record = savedRolls()[1]
+  lu.assertNil(record.gains) -- not judged yet
   WOW.advance(0)
   WOW.advance(200)
   lu.assertEquals(WOW.sent, {})
+  lu.assertEquals(posted, 0)
+  lu.assertEquals(WOW.errors, {})
+  lu.assertFalse(record.bop)
+  lu.assertEquals(#record.gains, 5)
+  local gain
+  for _, row in ipairs(record.gains) do
+    if row.guid == SHAM then gain = row.gainPct end
+  end
+  lu.assertTrue(gain ~= nil and gain > 0)
+  -- what NeedSense would have said, as plain text with no prefix and no marks
+  lu.assertEquals(record.said, (table.concat(lines, " / "):gsub("^%[NeedSense%] ", "")))
+  lu.assertStrContains(record.said, "Sham (Shaman-Enh)")
+  lu.assertNil(record.said:find("[NeedSense]", 1, true))
+end
+
+function TestRolls:test_bop_roll_saves_said_and_posts()
+  local ns = self.ns
+  logOn()
+  local link = helm()
+  local lines = expectedLines(ns, link)
+  openRoll(1, link, true)
+  WOW.advance(0)
+  lu.assertEquals(WOW.sent, party(lines))
+  local record = savedRolls()[1]
+  lu.assertTrue(record.bop)
+  lu.assertEquals(record.said, (table.concat(lines, " / "):gsub("^%[NeedSense%] ", "")))
+  lu.assertEquals(#record.gains, 5)
+end
+
+function TestRolls:test_boe_and_bop_together_post_bop()
+  local ns = self.ns
+  logOn()
+  local boe, bop = clothHelm(), helm()
+  local bopLines = expectedLines(ns, bop)
+  local posted = {}
+  local post = ns.Announce.Post
+  ns.Announce.Post = function(lines, key, deadline)
+    posted[#posted + 1] = key
+    return post(lines, key, deadline)
+  end
+  -- the BoE's rollID is the lower one, so it is judged first
+  local frames = {}
+  local after = C_Timer.After
+  C_Timer.After = function(sec, fn)
+    if sec == 0 then frames[#frames + 1] = fn else after(sec, fn) end
+  end
+  openRoll(1, boe, false, 2000)
+  openRoll(2, bop, true, 2000)
+  table.remove(frames, 1)() -- the BoE's frame
+  lu.assertEquals(WOW.sent, {})
+  lu.assertEquals(#frames, 1)
+  table.remove(frames, 1)() -- the BoP's frame, no time has passed: well before its 2 s deadline
+  C_Timer.After = after
+  lu.assertEquals(WOW.sent, party(bopLines))
+  WOW.advance(200)
+  lu.assertEquals(WOW.sent, party(bopLines)) -- no backup, no BoE line later
+  lu.assertEquals(posted, { bop })
+  lu.assertEquals(WOW.errors, {})
+  local rolls = savedRolls()
+  lu.assertEquals(#rolls, 2)
+  lu.assertFalse(rolls[1].bop)
+  lu.assertTrue(rolls[2].bop)
+  lu.assertNotNil(rolls[1].gains)
+  lu.assertNotNil(rolls[2].gains)
+end
+
+function TestRolls:test_non_gear_roll_recorded_without_gains()
+  local ns = self.ns
+  logOn()
+  local recipe = makeItem({ name = "Recipe: Elixir of Brute Force", equipLoc = "", classID = 9, subclassID = 6 })
+  local evaluated = 0
+  local evaluate = ns.Rank.Evaluate
+  ns.Rank.Evaluate = function(...) evaluated = evaluated + 1; return evaluate(...) end
+  openRoll(1, recipe, false)
+  WOW.advance(0)
+  WOW.advance(200)
   lu.assertEquals(evaluated, 0)
+  local record = savedRolls()[1]
+  lu.assertNotNil(record)
+  lu.assertNil(record.gains)
+  lu.assertNil(record.said)
+  lu.assertEquals(WOW.sent, {})
+  lu.assertEquals(WOW.errors, {})
+end
+
+function TestRolls:test_judged_called_with_snapshot_taken_at_open()
+  local ns, link = self.ns, boeHelm(false)
+  logOn()
+  local atOpen = ns.Players.Snapshot()
+  openRoll(1, link, false)
+  -- the shaman leaves before the roll is judged or read
+  table.remove(WOW.group.members, 2)
+  for i = 2, #WOW.group.members do WOW.group.members[i].unit = "party" .. (i - 1) end
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  lu.assertNil(ns.Inspect.Get(SHAM))
+  WOW.advance(0)
+  lu.assertNil(savedRolls()[1].gains) -- still loading
+  WOW.cacheItem(link)
+  local read
+  ns.ItemReader.Read(link, function(it) read = it end)
+  local expected = ns.LootMarks.Gains(read, atOpen, ns.Data)
+  local gains = savedRolls()[1].gains
+  lu.assertEquals(#gains, 5)
+  lu.assertEquals(gains, expected)
+  local sham
+  for _, row in ipairs(gains) do
+    if row.guid == SHAM then sham = row end
+  end
+  lu.assertTrue(sham ~= nil and sham.gainPct ~= nil and sham.gainPct > 0)
+  lu.assertEquals(WOW.sent, {})
 end
 
 function TestRolls:test_bop_non_gear_roll_ignored()

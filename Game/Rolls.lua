@@ -14,10 +14,13 @@ local _, ns = ...
 --
 -- On START_LOOT_ROLL(rollID, rollTimeMs, lootHandle), synchronously: a rollID
 -- already seen is ignored (P36) until that roll's time is up (then its mark is
--- dropped), as is a roll that isn't Bind-on-Pickup
--- (GetLootRollItemInfo's 5th return) or has no item link. Otherwise the group is
--- snapshotted at once (Players.Snapshot, Review Focus 3) and the roll queued.
--- Only the BoP check happens here; every rule stays in Core.
+-- dropped), as is a roll with no item link. Every other roll, Bind-on-Pickup or
+-- not (GetLootRollItemInfo's 5th return, kept as roll.bop), has the group
+-- snapshotted at once (Players.Snapshot, Review Focus 3) and is queued with the
+-- loot handle. Every roll is judged and its verdict goes to LootLog.Judged for
+-- the loot recap; only a Bind-on-Pickup roll's advice is posted to the group
+-- (a BoE roll is never posted, takes no part in the announcer election or the
+-- backup timers, and costs the queue one frame). Every rule stays in Core.
 --
 -- Queue (Review Focus 2, P34): one roll judged per frame (C_Timer.After(0)) in
 -- rollID order. A roll whose item is still loading doesn't hold up later rolls:
@@ -30,7 +33,7 @@ local _, ns = ...
 local Rolls = {}
 ns.Rolls = Rolls
 
-local queue = {}    -- { { rollID=, link=, players=, deadline= }, ... } sorted by rollID
+local queue = {}    -- { { rollID=, link=, players=, deadline=, bop=, handle= }, ... } sorted by rollID
 local seen = {}     -- [rollID] = deadline: already taken (judged once) until its time is up
 local frameArmed = false
 
@@ -63,6 +66,13 @@ end
 
 local function judge(roll)
   Rolls.Judge(roll.link, roll.players, function(lines, verdict)
+    -- the loot recap keeps a verdict for every roll (a failure here must not
+    -- keep a Bind-on-Pickup verdict from being posted)
+    if type(verdict) == "table" and ns.LootLog then
+      local ok, err = pcall(ns.LootLog.Judged, roll.handle, verdict, roll.players)
+      if not ok then report(err) end
+    end
+    if not roll.bop then return end -- only Bind-on-Pickup advice goes to the group
     if not lines or #lines == 0 then return end
     if not worthPosting(verdict, #roll.players) then return end
     if GetTime() > roll.deadline then return end -- the roll is over
@@ -102,7 +112,7 @@ local function expireSeen(now)
   end
 end
 
-ns.Addon.On("START_LOOT_ROLL", function(rollID, rollTimeMs)
+ns.Addon.On("START_LOOT_ROLL", function(rollID, rollTimeMs, lootHandle)
   if rollID == nil then return end
   local now = GetTime()
   expireSeen(now)
@@ -110,10 +120,10 @@ ns.Addon.On("START_LOOT_ROLL", function(rollID, rollTimeMs)
   local ms = tonumber(rollTimeMs)
   local deadline = ms and now + ms / 1000 or math.huge -- no time given: no limit
   seen[rollID] = deadline
-  local bindOnPickUp = select(5, GetLootRollItemInfo(rollID))
-  if not bindOnPickUp then return end
+  local bindOnPickUp = select(5, GetLootRollItemInfo(rollID)) and true or false
   local link = GetLootRollItemLink(rollID)
   if not link then return end
   local players = ns.Players.Snapshot()
-  enqueue({ rollID = rollID, link = link, players = players, deadline = deadline })
+  enqueue({ rollID = rollID, link = link, players = players, deadline = deadline,
+    bop = bindOnPickUp, handle = lootHandle })
 end)

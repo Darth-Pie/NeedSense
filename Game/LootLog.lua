@@ -8,11 +8,14 @@ local addonName, ns = ...
 --            (runs oldest first, rolls in opening order)
 --   record = { handle, itemLink, bop, encounterID, openedAt, choices = { [guid] =
 --              { name, class, choice = "need"|"greed"|"pass"|nil, roll } },
---              winner = guid|nil, done, gains, marks, shared }
+--              winner = guid|nil, done, gains, said, marks, shared }
 -- startedAt and openedAt are time() (wall clock, they outlive a reload).
 -- gains: LootMarks.Gains' rows for the roll's snapshot. marks: [guid] =
 -- LootMarks.For's result ({ kind, guess, best }) for each player who chose
--- Need; display only (design 4), never posted or shared.
+-- Need; display only (design 4), never posted or shared. said: NeedSense's
+-- advice for the roll as plain text (the verdict's lines joined with " / ",
+-- no "[NeedSense] " prefix, no marks), for the Loot page's "NeedSense said";
+-- nil when the verdict had nothing to say.
 --
 -- The key. A record is keyed by lootHandle, kept as a NUMBER: START_LOOT_ROLL
 -- and LOOT_HISTORY_UPDATE_DROP give numbers, LootChat.Parse a string ("100").
@@ -397,6 +400,18 @@ end
 -- "uncached"), which writes nothing. Sets gains once and the mark of every
 -- player whose choice is already Need; the verdict and snapshot stay in memory
 -- by handle until the roll is done, so a later Need choice gets its mark then.
+-- Also sets `said` once (the first verdict wins, like gains): NeedSense's advice
+-- as plain text, Format.Verdict's lines joined with " / ", each without its
+-- leading "[NeedSense] ", no marks; left unset when there is nothing to say.
+local function saidOf(verdict)
+  local parts = {}
+  for _, line in ipairs(ns.Format.Verdict(verdict, ns.Data)) do
+    parts[#parts + 1] = (tostring(line):gsub("^%[NeedSense%] ", ""))
+  end
+  if #parts == 0 then return nil end
+  return table.concat(parts, " / ")
+end
+
 function LootLog.Judged(handle, verdict, players)
   if not ready() then return end
   local k = keyOf(handle)
@@ -406,6 +421,7 @@ function LootLog.Judged(handle, verdict, players)
   if not judged[k] then judged[k] = { verdict = verdict, players = players or {} } end
   local j = judged[k]
   if record.gains == nil then record.gains = ns.LootMarks.Gains(j.verdict.item, j.players, ns.Data) end
+  if record.said == nil then record.said = saidOf(j.verdict) end
   for guid, c in pairs(record.choices) do
     if c.choice == "need" then mark(record, guid) end
   end
