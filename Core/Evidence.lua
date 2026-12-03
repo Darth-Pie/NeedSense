@@ -9,13 +9,13 @@ ns.Evidence = Evidence
 -- reaches minStatFit under the spec's consensus profile or under any one of
 -- its sources' profiles: more evidence means fewer accusations. An item with
 -- no fit (no budgeted stats) is no evidence. Tolerance favours the player.
-local function builtFor(item, spec, data)
+local function builtFor(item, spec, data, level)
   local D = ns.Defaults
   local function fits(weights)
     local fit = ns.Fit.StatFit(item.stats, { weights = weights, caps = spec.caps }, data)
     return fit ~= nil and fit >= D.minStatFit - D.tolerance
   end
-  if fits(spec.weights) then return true end
+  if fits((ns.Build.Weights(spec, level))) then return true end
   for _, source in ipairs(spec.sourceWeights or {}) do
     if fits(source.weights) then return true end
   end
@@ -36,7 +36,7 @@ function Evidence.Supports(player, specId, data)
   if not spec then return false end
   local count = 0
   for _, item in pairs(player.equipped or {}) do
-    if ns.Build.Qualifies(player, item) and builtFor(item, spec, data) then count = count + 1 end
+    if ns.Build.Qualifies(player, item) and builtFor(item, spec, data, player.level) then count = count + 1 end
   end
   return count >= ns.Defaults.buildMinItems
 end

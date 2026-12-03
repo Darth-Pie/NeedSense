@@ -195,6 +195,11 @@ Specs["SHAMAN_RESTORATION"].specIds = { 264 }
 Specs["DRUID_FERAL_TANK"].specIds = { 1484 }
 Specs["DRUID_FERAL_DPS"].specIds = { 1484 }
 
+-- Pawn Forever's below-60 band: Frost mage levels on INT and haste and rates
+-- crit low, where the level-60 band wants spell damage and crit.
+Specs["MAGE_FROST"].levelingScores = { SPELL_DAMAGE = 0.2, SPELL_HIT = 0.8, SPELL_CRIT = 0.1, INT = 0.9, HASTE = 0.6 }
+Specs["MAGE_FROST"].levelingWeights = weightsOf(Specs["MAGE_FROST"].levelingScores)
+
 F.data = { Stats = Stats, Classes = Classes, Specs = Specs }
 
 -- Replaces a spec's sources in `data` (a clone, never F.data) with one source

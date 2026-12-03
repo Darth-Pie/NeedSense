@@ -200,3 +200,51 @@ function TestBuild:test_a_real_build_stat_still_wins_beside_stamina()
     CHEST = { AGI = 20, ARMOR = 170, ARMOR_BONUS = 50 }, LEGS = { AGI = 18, ARMOR = 150, ARMOR_BONUS = 50 } })
   lu.assertEquals(NS.Build.Detect(tank, "ROGUE_COMBAT", F.data).stat, "ARMOR_BONUS")
 end
+
+-- ===== Pawn Forever bands: which weight table a level reads =====
+
+function TestBuild:test_weights_band_edges()
+  local spec = F.data.Specs["MAGE_FROST"]
+  local w, s = NS.Build.Weights(spec, 59)
+  lu.assertIs(w, spec.levelingWeights)
+  lu.assertIs(s, spec.levelingScores)
+  w, s = NS.Build.Weights(spec, 60)
+  lu.assertIs(w, spec.weights)
+  lu.assertIs(s, spec.scores)
+  w, s = NS.Build.Weights(spec, nil)
+  lu.assertIs(w, spec.weights)
+  lu.assertIs(s, spec.scores)
+  -- a spec with no leveling band reads its one table at any level
+  local plain = F.data.Specs["WARLOCK_AFFLICTION"]
+  lu.assertIs(NS.Build.Weights(plain, 20), plain.weights)
+  -- a leveling band without its own scores falls back to the spec's scores
+  local half = { weights = { a = 1 }, scores = { a = 2 }, levelingWeights = { b = 1 } }
+  local hw, hs = NS.Build.Weights(half, 30)
+  lu.assertIs(hw, half.levelingWeights)
+  lu.assertIs(hs, half.scores)
+end
+
+function TestBuild:test_profile_uses_player_level()
+  local p59 = NS.Build.Profile("MAGE_FROST", nil, F.data, 59)
+  lu.assertEquals(p59.weights.INT, 0.9)
+  local p60 = NS.Build.Profile("MAGE_FROST", nil, F.data, 60)
+  lu.assertEquals(p60.weights.INT, 0.3)
+  lu.assertEquals(NS.Build.Profile("MAGE_FROST", nil, F.data).weights.INT, 0.3)
+end
+
+-- Level-`level` mage with 4 blue items that all carry SPELL_CRIT.
+local function critMage(level)
+  local slots = { "HEAD", "NECK", "SHOULDER", "BACK" }
+  local equipped = {}
+  for _, slot in ipairs(slots) do
+    equipped[slot] = F.item({ slot = slot, stats = { INT = 10, SPELL_CRIT = 5 }, quality = 3, reqLevel = level - 2 })
+  end
+  return F.player({ level = level, equipped = equipped })
+end
+
+function TestBuild:test_detect_uses_band_scores()
+  -- SPELL_CRIT is scored 0.5 at 60 but 0.1 below it
+  lu.assertNil(NS.Build.Detect(critMage(60), "MAGE_FROST", F.data))
+  local b = NS.Build.Detect(critMage(50), "MAGE_FROST", F.data)
+  lu.assertEquals(b.stat, "SPELL_CRIT")
+end

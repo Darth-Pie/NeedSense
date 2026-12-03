@@ -24,13 +24,24 @@ end
 -- from its stat budget (R34).
 local NEVER_BUILD = { STA = true, ARMOR = true, WEAPON_DPS = true }
 
+-- Pawn Forever bands: the weight and score tables a player of `level` reads.
+-- Below Defaults.maxLevel a spec that has a leveling band reads it; at the
+-- cap, with no level, or with no leveling band, the spec's own tables.
+function Build.Weights(spec, level)
+  if level ~= nil and level < ns.Defaults.maxLevel and spec.levelingWeights ~= nil then
+    return spec.levelingWeights, spec.levelingScores or spec.scores
+  end
+  return spec.weights, spec.scores
+end
+
 -- Detects a stat the player's gear stacks although the spec scores it
 -- (nearly) not at all. Returns { stat = STAT, share = number } or nil.
 function Build.Detect(player, specId, data)
   local D = ns.Defaults
   local spec = data.Specs[specId]
   if not spec then return nil end
-  local scores = spec.scores or {}
+  local _, bandScores = Build.Weights(spec, player.level)
+  local scores = bandScores or {}
 
   local qualifying = 0
   local counts, totals = {}, {}
@@ -77,8 +88,10 @@ function Build.ProfileFrom(weights, caps, scores, build, data)
   return profile
 end
 
--- Spec (consensus) profile, boosted for the detected build stat.
-function Build.Profile(specId, build, data)
+-- Spec (consensus) profile for a player of `level`, boosted for the detected
+-- build stat.
+function Build.Profile(specId, build, data, level)
   local spec = data.Specs[specId]
-  return Build.ProfileFrom(spec.weights, spec.caps, spec.scores, build, data)
+  local weights, scores = Build.Weights(spec, level)
+  return Build.ProfileFrom(weights, spec.caps, scores, build, data)
 end

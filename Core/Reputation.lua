@@ -33,6 +33,7 @@ local function measuresWeaponDps(specId, data)
   local spec = data.Specs[specId]
   if not spec then return false end
   if (spec.weights.WEAPON_DPS or 0) > D.tolerance then return true end
+  if ((spec.levelingWeights or {}).WEAPON_DPS or 0) > D.tolerance then return true end
   for _, source in ipairs(spec.sourceWeights or {}) do
     if (source.weights.WEAPON_DPS or 0) > D.tolerance then return true end
   end

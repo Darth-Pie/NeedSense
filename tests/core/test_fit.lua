@@ -275,3 +275,12 @@ function TestFit:test_class_values_any()
   lu.assertTrue(any({ SPI = 5 }, "MAGE", { SPI = 0.5 }))
   lu.assertFalse(any({ SPI = 5 }, "MAGE"))
 end
+
+-- Pawn Forever bands: the class rule counts a stat either band weighs. The
+-- fixture's Frost mage weighs HASTE only in its below-60 band.
+function TestFit:test_class_rule_counts_either_band()
+  near(classFit({ HASTE = 10 }, "MAGE"), 1)
+  near(classFit({ HASTE = 10, SPELL_DAMAGE = 10 }, "MAGE"), 1)
+  -- a stat in neither band stays unvalued
+  near(classFit({ AGI = 10 }, "MAGE"), 0)
+end

@@ -57,6 +57,7 @@ local function classValuer(class, data, weights)
   for _, spec in pairs((data and data.Specs) or {}) do
     if spec.class == class then
       if spec.weights then tables[#tables + 1] = spec.weights end
+      if spec.levelingWeights then tables[#tables + 1] = spec.levelingWeights end
       for _, source in ipairs(spec.sourceWeights or {}) do tables[#tables + 1] = source.weights end
     end
   end

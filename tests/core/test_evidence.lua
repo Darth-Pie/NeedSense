@@ -209,3 +209,24 @@ function TestEvidence:test_missing_inputs_back_nothing()
   lu.assertFalse(supports(p, "PALADIN_HOLY"))
   lu.assertFalse(supports(pal(5), "PALADIN_NOPE"))
 end
+
+-- Pawn Forever bands: gear counts as built for a spec by the band of the
+-- player's level. Fixture Frost levels on INT/haste, not on spell damage.
+function TestEvidence:test_built_for_reads_the_players_band()
+  local function mage(level)
+    local equipped = {}
+    for _, slot in ipairs({ "HEAD", "NECK", "SHOULDER", "BACK" }) do
+      equipped[slot] = F.item({ slot = slot, stats = { HASTE = 10 }, quality = 3, reqLevel = level })
+    end
+    return F.player({ level = level, class = "MAGE", lootSpec = "MAGE_FROST", equipped = equipped })
+  end
+  -- haste is valued only below 60: Frost is backed at 59 (as a non-loot spec
+  -- by gear) and not at 60
+  local function viaGear(level)
+    local p = mage(level)
+    p.lootSpec = "SOMETHING_ELSE"
+    return supports(p, "MAGE_FROST")
+  end
+  lu.assertTrue(viaGear(59))
+  lu.assertFalse(viaGear(60))
+end

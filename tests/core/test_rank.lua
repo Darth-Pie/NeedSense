@@ -924,3 +924,15 @@ function TestRank:test_build_only_upgrade_is_a_split()
     CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 100 / 1.02 } }) } })
   lu.assertEquals(NS.Rank.Evaluate(item, { plain }, F.data).outcome, "none")
 end
+
+-- Pawn Forever bands: Rank values the item by the band of the player's level.
+function TestRank:test_profile_uses_player_level()
+  local old = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 10 } })
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { INT = 10 } })
+  -- level 60: INT 0.3 x 10 = 3 against SPELL_DAMAGE 1.0 x 10 = 10, a loss
+  local p60 = F.player({ level = 60, equipped = { CHEST = old } })
+  lu.assertTrue(NS.Rank.GainRange(p60, item, "MAGE_FROST", nil, F.data).consensus.gainPct < 0)
+  -- level 59: INT 0.9 x 10 = 9 against SPELL_DAMAGE 0.2 x 10 = 2, a gain
+  local p59 = F.player({ level = 59, equipped = { CHEST = old } })
+  lu.assertTrue(NS.Rank.GainRange(p59, item, "MAGE_FROST", nil, F.data).consensus.gainPct > 0)
+end

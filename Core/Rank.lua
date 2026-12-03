@@ -89,7 +89,7 @@ end
 -- profile = p }.
 function Rank.GainRange(player, item, specId, build, data, classFit)
   local spec = data.Specs[specId]
-  local profile = ns.Build.Profile(specId, build, data)
+  local profile = ns.Build.Profile(specId, build, data, player.level)
   local g, fit, value, real = readingUnder(player, item, profile, spec, data, classFit)
   local low, high
   local anyReal, allReal = false, true

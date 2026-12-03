@@ -8,6 +8,7 @@ ns.Defaults = {
   winWeight = 1.0, lossWeight = 0.5, fadeDays = 90, warnPoints = 2.0,
   buildMinItems = 4, buildLevelWindow = 10, buildMinQuality = 3, buildLowScore = 0.25,
   tolerance = 1e-6,
+  maxLevel = 60, -- Pawn Forever bands: below this level a spec reads its leveling weights
   maxLines = 3, maxLineBytes = 255,
   inspectGapSec = 2, inspectStaleSec = 600, inspectRetrySec = 10, -- Game/Inspect.lua queue
   announce = true, announceNone = true, introLine = true, warnPublic = false,
