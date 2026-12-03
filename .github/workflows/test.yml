@@ -37,5 +37,5 @@ jobs:
       - name: Python tests
         run: cd tools && python -m pytest -q
       - name: Check generated data
-        if: hashFiles('statdata/sources/*.toml') != ''
+        if: hashFiles('statdata/pawn-forever/Weights.lua') != ''
         run: cd tools && python -m needsense_data build --root .. --check

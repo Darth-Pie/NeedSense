@@ -6,8 +6,8 @@
 # upstream_spec_id: Pawn Forever's specID within the class (statdata/pawn-forever/Weights.lua).
 # spell_ratings: hit and crit rating count as spell hit and spell crit (casters and healers).
 # weapon_dps_from: which upstream DPS key is WEAPON_DPS; "MeleeDps" unless set, hunters use ranged.
-# caps: stat caps (optional; none means no cap). Copied from the last guide-consensus build
-# (2026-12-02); they are now maintained by hand here.
+# caps: stat caps (optional; none means no cap). Fixed per-spec entries, carried over from the
+# retired guide-consensus data (2026-12-02); they are maintained by hand here.
 
 [specs.WARRIOR_ARMS]
 class = "WARRIOR"

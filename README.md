@@ -13,7 +13,7 @@ shipped addon folder.
 **Status:** Plans 1 and 2 are done: the offline decision engine (`Core/`), the stat-data generator and data, the in-game probe (`probe/`), and the in-game advisor (roll detection, chat posting, the hub window). The in-game checks in [docs/forever-client-notes.md](docs/forever-client-notes.md) are still to be run. Reputation tracking is Plan 3, so it is not live yet.
 
 - Design: [docs/superpowers/specs/2026-11-30-needsense-design.md](docs/superpowers/specs/2026-11-30-needsense-design.md)
-- Adding Icy Veins and Wowhead sources by hand: [docs/adding-sources.md](docs/adding-sources.md)
+- Updating the stat weights (Pawn Forever): [docs/updating-weights.md](docs/updating-weights.md)
 - What the Forever client really does (probe findings): [docs/forever-client-notes.md](docs/forever-client-notes.md)
 
 ## Install (development)
@@ -59,13 +59,15 @@ Data generator (rebuilds `Data/` from `statdata/`; `--check` only compares):
     cd tools && python -m needsense_data build --root ..
     cd tools && python -m needsense_data build --root .. --check
 
-Source change detector (fetches every transcribed guide page and compares
-against `statdata/source-hashes.json`; add `--update` to record the new hashes):
+Stat weights come from a pinned copy of Pawn Forever's `Weights.lua`. Check
+whether upstream has a newer one (exit 3 means yes), then pull it and rebuild
+`Data/`; see [docs/updating-weights.md](docs/updating-weights.md) before pulling:
 
-    cd tools && python -m needsense_data check-sources --root ..
+    cd tools && python -m needsense_data check-pawn-forever --root ..
+    cd tools && python -m needsense_data pull-pawn-forever --root ..
 
-A `CHANGED` result is a hint to re-read the page, not proof that its stat order
-changed: page chrome (menus, ads, comments) changes too.
+A weekly GitHub Actions job runs the check and opens an issue when upstream
+changes.
 
 ## License
 

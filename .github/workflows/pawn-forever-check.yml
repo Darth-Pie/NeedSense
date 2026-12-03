@@ -1,0 +1,54 @@
+name: pawn-forever-check
+
+# Weekly look at Pawn Forever's Weights.lua. It only reports: it never changes the repository.
+# A change opens (or comments on) an issue; a fetch error fails the job.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Check upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          (cd tools && python -m needsense_data check-pawn-forever --root ..) > "$RUNNER_TEMP/check.txt"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/check.txt"
+          if [ "$code" -eq 0 ]; then
+            exit 0
+          fi
+          if [ "$code" -ne 3 ]; then
+            echo "check-pawn-forever failed with exit code $code (a fetch or read error, not a change)"
+            exit 1
+          fi
+          gh label create pawn-forever-update --force
+          existing=$(gh issue list --label pawn-forever-update --state open --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file "$RUNNER_TEMP/check.txt"
+          else
+            {
+              cat "$RUNNER_TEMP/check.txt"
+              echo
+              echo 'To update:'
+              echo
+              echo '    cd tools && python -m needsense_data pull-pawn-forever --root ..'
+            } > "$RUNNER_TEMP/body.txt"
+            gh issue create --label pawn-forever-update \
+              --title "Pawn Forever weights changed upstream" \
+              --body-file "$RUNNER_TEMP/body.txt"
+          fi
