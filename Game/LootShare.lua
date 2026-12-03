@@ -13,8 +13,9 @@ local _, ns = ...
 --     (Settings.OnChange), when we are inside an instance (IsInInstance, guarded:
 --     missing means no request) with announcing on; sent Defaults.introDelaySec
 --     later if we are still in that session, inside, at that place, announcing.
---     Otherwise the place is freed for the next trigger. reqId: 6 random hex digits. run: LootLog.Place(), escaped (below). count:
---     the rolls of our newest run of that name (0 when none).
+--     Otherwise the place is freed for the next trigger. reqId: 6 random hex
+--     digits. run: LootLog.Place(), escaped (below). count: the rolls of our
+--     newest run of that name (0 when none).
 --   LOOT <version> <guid> <reqId> <seq>/<total> <fields>
 --     fields = handle;itemID;encounterID;bossName;winnerGuid;choices, choices =
 --     guid:L:roll:name joined by ",", L = N (Need), G (Greed) or P (Pass), roll

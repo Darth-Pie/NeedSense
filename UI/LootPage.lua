@@ -18,13 +18,13 @@ local _, ns = ...
 --   the judgement guessed a spec) or "Needed when it was no upgrade for anyone". The roller's number is the roll's own Gains
 --   row, the better player's number is the mark's own best.gainPct (what the rule judged), so a mark never contradicts
 --   itself. When the rule judged the roller below that shown gain for a poor stat fit (the mark's poorFit, final review
---   4), the roller's number says so: "Needed at +30% (stats a poor fit) while Kaelith gained +22%". others: every other player's gain and choice, best first ("Kaelith +22% (Need)"), wrapped on the page.
+--   4), the roller's number says so: "Needed at +30% (stats a poor fit) while Kaelith gained +22%". others: every
+--   other player's gain and choice, best first ("Kaelith +22% (Need)"), wrapped on the page.
 -- PostLines() -> { line, ... }: "[NeedSense recap] <boss>: [item] -> <winner>, ..." per section of the newest run, oldest
 --   boss first, Trash last; each under 255 bytes (what doesn't fit becomes "+N more"), at most 6 lines (the sixth says how
 --   many entries were left out). No marks, no gains. Boss and winner names go through LootChat.Clean (no "|" escape
---   code or control character from stored text reaches chat; only the item links carry "|"; final review 5).
---   The prefix is not "[NeedSense]" on purpose: other clients treat that
---   one as a peer's line (Announce's seen-line guard).
+--   code or control character from stored text reaches chat; only the item links carry "|"; final review 5). The
+--   prefix is not "[NeedSense]" on purpose: other clients treat that one as a peer's line (Announce's seen-line guard).
 -- Post() -> bool: sends PostLines() on Announce.Channel() (the user asked, so there is no election and announcing may be
 --   off), at most once per Defaults.recapPostCooldownSec.
 -- CopyText() -> string: the newest run as plain text (no link codes, no marks).
