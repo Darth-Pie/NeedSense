@@ -36,6 +36,27 @@ function TestRoster:test_party_members_two_part_names()
   lu.assertNil(tostring(m["G-grom"].name):find("-", 1, true))
 end
 
+-- Run 4: in combat the client hands addons secret GUIDs (UnitGUID("party1")).
+-- A rebuild then keeps the roster it has and runs again when combat ends.
+function TestRoster:test_secret_guid_keeps_roster_until_combat_ends()
+  WOW.group = party()
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  local realGuid = UnitGUID
+  UnitGUID = function(unit)
+    if unit == "party1" then return "SECRET-GUID" end
+    return realGuid(unit)
+  end
+  WOW.secrets["SECRET-GUID"] = true
+  WOW.group.members[2].level = 59
+  WOW.fire("UNIT_LEVEL", "party1")
+  local m = self.ns.Roster.Members()
+  lu.assertNil(m["SECRET-GUID"])
+  lu.assertEquals(m["G-grom"].level, 58) -- the roster it had
+  UnitGUID = realGuid
+  WOW.fire("PLAYER_REGEN_ENABLED")
+  lu.assertEquals(self.ns.Roster.Members()["G-grom"].level, 59)
+end
+
 function TestRoster:test_raid_units()
   local members = { member("player", "G-self", "Self", nil, "WARRIOR", 60, true) }
   for i = 1, 10 do

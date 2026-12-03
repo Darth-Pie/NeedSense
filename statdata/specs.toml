@@ -256,3 +256,38 @@ role = "HEALER"
 tree = 3
 aliases = ["resto", "restoration", "heal", "healer"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+
+# School spell damage floors (run 4, owner's decision 2026-12-02). A caster whose spells
+# are of one school gets all of a point of that school's damage, the same as a point of
+# spell damage, so its weight is floored at the spec's SPELL_DAMAGE weight. Guides that
+# don't list school damage count it as 0 in the average, which left Frost spell damage
+# at a quarter of spell damage for a Frost mage (Coldspire Staff read as a poor fit).
+# Added to the class conversions (consensus step 5). Balance casts Nature and Arcane
+# and gets both in full; Destruction gets Shadow only (Shadow Bolt); paladins get none.
+[specs.MAGE_ARCANE.conversions]
+ARCANE_SPELL_DAMAGE = { SPELL_DAMAGE = 1 }
+
+[specs.MAGE_FIRE.conversions]
+FIRE_SPELL_DAMAGE = { SPELL_DAMAGE = 1 }
+
+[specs.MAGE_FROST.conversions]
+FROST_SPELL_DAMAGE = { SPELL_DAMAGE = 1 }
+
+[specs.PRIEST_SHADOW.conversions]
+SHADOW_SPELL_DAMAGE = { SPELL_DAMAGE = 1 }
+
+[specs.WARLOCK_AFFLICTION.conversions]
+SHADOW_SPELL_DAMAGE = { SPELL_DAMAGE = 1 }
+
+[specs.WARLOCK_DEMONOLOGY.conversions]
+SHADOW_SPELL_DAMAGE = { SPELL_DAMAGE = 1 }
+
+[specs.WARLOCK_DESTRUCTION.conversions]
+SHADOW_SPELL_DAMAGE = { SPELL_DAMAGE = 1 }
+
+[specs.SHAMAN_ELEMENTAL.conversions]
+NATURE_SPELL_DAMAGE = { SPELL_DAMAGE = 1 }
+
+[specs.DRUID_BALANCE.conversions]
+NATURE_SPELL_DAMAGE = { SPELL_DAMAGE = 1 }
+ARCANE_SPELL_DAMAGE = { SPELL_DAMAGE = 1 }

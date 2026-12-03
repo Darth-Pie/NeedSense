@@ -128,7 +128,7 @@ function Reputation.EvaluateBiggerUpgrade(roller, won, verdict, data, ctx)
     rollerGain = rollerGain,
     best = {
       name = best.player.name, class = best.player.class, specId = best.specId,
-      gainPct = best.gainPct, emptySlot = best.emptySlot,
+      gainPct = best.gainPct, emptySlot = best.emptySlot, zeroCurrent = best.zeroCurrent,
     },
     specSource = roller.lootSpecSource,
   }

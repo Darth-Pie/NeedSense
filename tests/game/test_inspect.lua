@@ -623,6 +623,28 @@ function TestInspect:test_stale_entries_requeued_when_combat_ends()
   lu.assertEquals(guids(), { "G-a", "G-a" })
 end
 
+-- Run 4, check 29: in combat UnitGUID("party1") is secret, and comparing it
+-- raised ("attempt to compare local 'guid' (a secret string value"). The
+-- change is not read then; it is handled for that unit once combat ends.
+function TestInspect:test_inventory_change_with_secret_guid_waits_for_combat_end()
+  startGroup({ { "party1", "G-a" } })
+  WOW.fire("INSPECT_READY", "G-a")
+  WOW.advance(5)
+  local realGuid = UnitGUID
+  UnitGUID = function(unit)
+    if unit == "party1" then return "SECRET-GUID" end
+    return realGuid(unit)
+  end
+  WOW.secrets["SECRET-GUID"] = true
+  WOW.inCombat = true
+  WOW.fire("UNIT_INVENTORY_CHANGED", "party1")
+  lu.assertEquals(#WOW.errors, 0)
+  UnitGUID = realGuid
+  WOW.inCombat = false
+  WOW.fire("PLAYER_REGEN_ENABLED")
+  lu.assertEquals(guids(), { "G-a", "G-a" }) -- G-a was fresh: only the change re-inspects it
+end
+
 function TestInspect:test_get_unknown_guid_is_nil()
   lu.assertNil(inspect().Get("G-nobody"))
 end

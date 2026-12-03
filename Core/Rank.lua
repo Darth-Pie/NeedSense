@@ -117,7 +117,7 @@ local function entryFor(player, item, specId, build, tier, data)
   if g.zeroCurrent and player.roleUnclear then return nil end
   return {
     player = player, specId = specId, gainPct = g.gainPct, emptySlot = g.emptySlot,
-    replacedName = g.replacedName, tier = tier, buildStat = r.profile.buildStat,
+    zeroCurrent = g.zeroCurrent, replacedName = g.replacedName, tier = tier, buildStat = r.profile.buildStat,
     gainLow = r.low, gainHigh = r.high, statFit = r.fit,
   }
 end

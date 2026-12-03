@@ -157,6 +157,7 @@ function TestGain:test_zero_value_current_with_valuable_new_is_empty_zerocurrent
   lu.assertEquals(r.emptySlot, true)
   lu.assertEquals(r.zeroCurrent, true)
   lu.assertNil(r.gainPct)
+  lu.assertEquals(r.replacedName, "Junk") -- run 4: named, so the line isn't "fills an empty slot"
 end
 
 function TestGain:test_zero_value_both_is_zero_gain()

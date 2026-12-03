@@ -25,12 +25,18 @@ local function newSession()
   session = { id = session.id + 1, declarations = {}, introDone = false }
 end
 
+-- nil or a string NeedSense may read: not a secret value (run 4, in combat).
+local function usable(v) return v == nil or ns.Addon.Readable(v) end
+
+-- false when the unit's GUID, name or class is secret: the rebuild waits.
 local function addUnit(unit, into)
-  if not UnitExists(unit) then return end
+  if not UnitExists(unit) then return true end
   local guid = UnitGUID(unit)
-  if not guid or into[guid] then return end
+  if not usable(guid) then return false end
+  if not guid or into[guid] then return true end
   local first, last = UnitName(unit)
   local _, class = UnitClass(unit)
+  if not (usable(first) and usable(last) and usable(class)) then return false end
   if last == "" then last = nil end -- an empty surname is none: no trailing space
   into[guid] = {
     guid = guid,
@@ -40,17 +46,22 @@ local function addUnit(unit, into)
     level = UnitLevel(unit),
     leader = UnitIsGroupLeader(unit) and true or false,
   }
+  return true
 end
+
+local waiting = false -- a rebuild met a secret value: run it again after combat
 
 local function rebuild()
   local found = {}
-  addUnit("player", found)
+  local ok = addUnit("player", found)
   local count = GetNumGroupMembers()
   if IsInRaid() then
-    for i = 1, math.min(count, 40) do addUnit("raid" .. i, found) end
+    for i = 1, math.min(count, 40) do ok = addUnit("raid" .. i, found) and ok end
   else
-    for i = 1, math.min(count - 1, 4) do addUnit("party" .. i, found) end
+    for i = 1, math.min(count - 1, 4) do ok = addUnit("party" .. i, found) and ok end
   end
+  waiting = not ok
+  if waiting then return end -- keep the roster it has
   members = found
   local now = IsInGroup() and true or false
   if now ~= inGroup then
@@ -86,6 +97,7 @@ inGroup = IsInGroup() and true or false
 rebuild() -- initial scan; no listeners yet
 
 ns.Addon.On("GROUP_ROSTER_UPDATE", rebuild)
+ns.Addon.On("PLAYER_REGEN_ENABLED", function() if waiting then rebuild() end end)
 ns.Addon.On("PLAYER_ENTERING_WORLD", rebuild)
 -- UNIT_LEVEL and UNIT_NAME_UPDATE fire for any unit (target, nameplates); only
 -- group units matter. A name read as "Unknown" is corrected on UNIT_NAME_UPDATE.

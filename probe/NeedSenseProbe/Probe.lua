@@ -111,6 +111,8 @@ local EVENTS = {
   "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER",
   "INSPECT_READY", "GROUP_ROSTER_UPDATE", "PARTY_LOOT_METHOD_CHANGED",
   "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN", "ACTIVE_TALENT_GROUP_CHANGED",
+  -- run 5: did a roll right after a boss start while chat was locked (Corpse Chopper)?
+  "ENCOUNTER_START", "ENCOUNTER_END", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
 }
 
 local API_NAMES = {
@@ -126,6 +128,8 @@ local API_NAMES = {
   -- pass 2 (notes #8, #12)
   "C_LootHistory.GetSortedInfoForDrop", "GetSpecialization", "GetSpecializationInfo",
   "GetSpecializationInfoByID",
+  -- run 5: chat lock state at roll time
+  "InCombatLockdown", "C_ChatInfo.InChatMessagingLockdown",
 }
 
 local function itemDump(link)
@@ -181,6 +185,9 @@ handlers.ADDON_LOADED = function(name)
 end
 
 handlers.START_LOOT_ROLL = function(rollID)
+  -- run 5: whether combat or a chat lock was on when the roll started
+  tryPath("InCombatLockdown")
+  tryPath("C_ChatInfo.InChatMessagingLockdown")
   tryPath("GetLootRollItemInfo", rollID)
   local ok, link = tryPath("GetLootRollItemLink", rollID)
   if ok and type(link) == "string" then itemDump(link) end

@@ -45,6 +45,20 @@ function TestFormat:test_clear_empty_slot()
     "[NeedSense] [Gutgore Ripper] → Kaelith (Rogue-Combat) fills an empty slot" })
 end
 
+-- Run 4 (Vileblood Scimitar): the worn item is worth nothing to the spec
+-- (zeroCurrent). The line names it instead of calling the slot empty.
+function TestFormat:test_clear_worthless_current()
+  local e = A(); e.emptySlot = true; e.zeroCurrent = true; e.replacedName = "Gnarled Staff"
+  lu.assertEquals(ns.Format.Verdict(verdict({ bySpec = { e } }), F.data), {
+    "[NeedSense] [Gutgore Ripper] → Kaelith (Rogue-Combat) over Gnarled Staff (no useful stats)" })
+  e.replacedName = nil
+  lu.assertEquals(ns.Format.Verdict(verdict({ bySpec = { e } }), F.data), {
+    "[NeedSense] [Gutgore Ripper] → Kaelith (Rogue-Combat) over an item with no useful stats" })
+  local v = verdict({ outcome = "close", bySpec = { e, B() } })
+  lu.assertEquals(ns.Format.Verdict(v, F.data)[1],
+    "[NeedSense] [Gutgore Ripper] — close call: 1. Kaelith (Rogue-Combat) over an item with no useful stats")
+end
+
 function TestFormat:test_close_three_lines_with_unchecked_suffix()
   local v = verdict({ outcome = "close", bySpec = { A(), B(), C() }, unchecked = { "Zed", "Yan" } })
   lu.assertEquals(ns.Format.Verdict(v, F.data), {
@@ -193,6 +207,9 @@ function TestFormat:test_warning_variants()
     best = { emptySlot = true } }
   lu.assertEquals(ns.Format.Warning(rec, now, dateFn),
     "[NeedSense] Grok's past rolls: Needed Z over someone's empty slot (Nov 12, spec from you).")
+  rec.offenses[1].best = { emptySlot = true, zeroCurrent = true }
+  lu.assertEquals(ns.Format.Warning(rec, now, dateFn),
+    "[NeedSense] Grok's past rolls: Needed Z over someone's item with no useful stats (Nov 12, spec from you).")
   lu.assertNil(ns.Format.Warning(rec, 2000 * DAY, dateFn))
 end
 

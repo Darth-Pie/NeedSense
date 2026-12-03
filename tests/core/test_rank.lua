@@ -135,6 +135,9 @@ function TestRank:test_zero_current_role_unclear_skipped()
     equipped = shaman.equipped })
   v = NS.Rank.Evaluate(item, { resto }, F.data)
   lu.assertTrue(v.bySpec[1].emptySlot)
+  -- run 4: the line names the worn item it replaces, not an empty slot
+  lu.assertTrue(v.bySpec[1].zeroCurrent)
+  lu.assertEquals(v.bySpec[1].replacedName, shaman.equipped.HEAD.name)
 end
 
 function TestRank:test_split_by_build()

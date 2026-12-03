@@ -212,7 +212,8 @@ local function snapshotInspected(guid)
   local m = ns.Roster.Members()[guid]
   if not m then return nil end -- left the group: dropped
   local unit = m.unit
-  if UnitGUID(unit) ~= guid then -- roster not rebuilt yet: try again later
+  local now = UnitGUID(unit)
+  if not ns.Addon.Readable(now) or now ~= guid then -- roster out of date, or secret in combat: later
     enqueue(guid, retrySec())
     return nil
   end
@@ -234,7 +235,9 @@ end
 
 -- true when NotifyInspect was sent for rec; false when the member must wait.
 local function tryInspect(rec, unit)
-  if UnitGUID(unit) ~= rec.guid or not CanInspect(unit) or not CheckInteractDistance(unit, 1) then
+  local now = UnitGUID(unit)
+  if not ns.Addon.Readable(now) or now ~= rec.guid or not CanInspect(unit)
+    or not CheckInteractDistance(unit, 1) then
     rec.notBefore = GetTime() + retrySec()
     return false
   end
@@ -377,9 +380,17 @@ local function invalidate(guid)
   safePump()
 end
 
-ns.Addon.On("UNIT_INVENTORY_CHANGED", function(unit)
+-- Units whose gear changed while their GUID was secret (in combat, run 4):
+-- handled once combat ends.
+local changedInCombat = {}
+
+local function onInventoryChanged(unit)
   local guid = UnitGUID(unit)
   if not guid then return end
+  if not ns.Addon.Readable(guid) then
+    if ns.Addon.Readable(unit) then changedInCombat[unit] = true end
+    return
+  end
   if guid == selfGuid() then
     -- PLAYER_EQUIPMENT_CHANGED covers the player when the client has it
     if not equipmentEvent then
@@ -389,6 +400,13 @@ ns.Addon.On("UNIT_INVENTORY_CHANGED", function(unit)
   elseif ns.Roster.Members()[guid] then
     invalidate(guid)
   end
+end
+
+ns.Addon.On("UNIT_INVENTORY_CHANGED", onInventoryChanged)
+ns.Addon.On("PLAYER_REGEN_ENABLED", function()
+  local units = changedInCombat
+  changedInCombat = {}
+  for unit in pairs(units) do onInventoryChanged(unit) end
 end)
 
 -- false when the client rejects the event (P47): UNIT_INVENTORY_CHANGED covers the player

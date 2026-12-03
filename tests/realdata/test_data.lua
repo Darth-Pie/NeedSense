@@ -19,6 +19,28 @@ function TestRealData:test_every_alias_can_be_typed()
   end
 end
 
+-- Run 4 (Coldspire Staff): a caster's own spell school is worth a point of spell
+-- damage (statdata/specs.toml, school floors), so a Frost-damage staff fits Frost.
+function TestRealData:test_own_school_counts_as_spell_damage()
+  local specs = NS.Data.Specs
+  local own = {
+    MAGE_ARCANE = { "ARCANE" }, MAGE_FIRE = { "FIRE" }, MAGE_FROST = { "FROST" },
+    PRIEST_SHADOW = { "SHADOW" }, WARLOCK_AFFLICTION = { "SHADOW" },
+    WARLOCK_DEMONOLOGY = { "SHADOW" }, WARLOCK_DESTRUCTION = { "SHADOW" },
+    SHAMAN_ELEMENTAL = { "NATURE" }, DRUID_BALANCE = { "NATURE", "ARCANE" },
+  }
+  for id, schools in pairs(own) do
+    local w = specs[id].weights
+    for _, school in ipairs(schools) do
+      local stat = school .. "_SPELL_DAMAGE"
+      lu.assertTrue((w[stat] or 0) >= w.SPELL_DAMAGE - 1e-9, id .. ": " .. stat)
+    end
+  end
+  -- the staff from run 4: +13 Frost Resistance (not read) and Frost damage +32
+  local fit = NS.Fit.StatFit({ FROST_SPELL_DAMAGE = 32, WEAPON_DPS = 15.1 }, specs.MAGE_FROST, NS.Data)
+  lu.assertTrue(fit >= NS.Defaults.minStatFit, "Coldspire Staff fit for Frost: " .. tostring(fit))
+end
+
 -- The !ns whisper for every class: the spec words the spec promises for Druid,
 -- and every line within the chat limit.
 function TestRealData:test_help_reply_every_class()

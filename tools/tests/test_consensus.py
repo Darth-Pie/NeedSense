@@ -53,6 +53,17 @@ def test_floor_applies_when_primary_has_no_weight(fixture_ds):
     assert r.scores["AGI"] == pytest.approx(r.weights["AGI"])
 
 
+def test_spec_conversions_add_to_the_class_ones(fixture_ds):
+    # Run 4: a Frost mage's Frost spell damage floored at its spell damage. A spec's own
+    # conversions add floors; the class's floors still apply (AGI -> RAP here).
+    from dataclasses import replace
+    spec = replace(fixture_ds.specs["HUNTER_MARKSMANSHIP"], conversions={"HIT": {"RAP": 50}})
+    ds = replace(fixture_ds, specs={**fixture_ds.specs, "HUNTER_MARKSMANSHIP": spec})
+    r = build_spec(ds, "HUNTER_MARKSMANSHIP")
+    assert r.weights["HIT"] == pytest.approx(50 * r.weights["RAP"])
+    assert r.weights["AGI"] == pytest.approx(2 * r.weights["RAP"])
+
+
 def test_caps_take_median(fixture_ds):
     assert build_spec(fixture_ds, "MAGE_FROST").caps == {"SPELL_HIT": 16}
 

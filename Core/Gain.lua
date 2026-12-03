@@ -111,7 +111,8 @@ function Gain.Compute(player, item, profile, data)
   if chosen.value == 0 then
     -- Worthless current item: an upgrade if the new one is worth anything.
     if newValue > 0 then
-      return { gainPct = nil, emptySlot = true, replacedName = nil, zeroCurrent = true }
+      return { gainPct = nil, emptySlot = true, replacedName = table.concat(chosen.names, " + "),
+        zeroCurrent = true }
     end
     -- R49: worthlessCurrent marks a worn item worth 0 here (the slot holds
     -- nothing of value, though the new item adds nothing under this profile).

@@ -9,8 +9,8 @@
 4. Per-point weight. w = s * budget. This step is why stat units (1 Agility vs. 1% crit)
    don't distort anything: guide rankings compare stats as they appear on items, which is
    budget-for-budget.
-5. Game-math floor (Layer 1). For every conversion P -> {T: rate}, from the spec's
-   `conversions` if set, else the class's, set w[P] = max(w[P], sum(rate * w[T])), then
+5. Game-math floor (Layer 1). For every conversion P -> {T: rate}, from the class's
+   `conversions` plus the spec's own (a spec entry for the same P replaces the class's), set w[P] = max(w[P], sum(rate * w[T])), then
    recompute s[P] = w[P] / budget[P]. It's a single pass. Rationale: a primary stat is never
    worth less than what it provably converts into. This applies the design's "ratio set by
    the math" as a floor, so it never contradicts every source's ordering at once.
@@ -150,7 +150,7 @@ def build_spec(ds: Dataset, spec_id: str) -> SpecResult:
     spec = ds.specs[spec_id]
     sources = ds.sources[spec_id]
     budget = {k: st.budget for k, st in ds.stats.items()}
-    conversions = spec.conversions if spec.conversions is not None else ds.classes[spec.cls].conversions
+    conversions = {**ds.classes[spec.cls].conversions, **(spec.conversions or {})}
 
     per_source = [_source_scores(s, budget) for s in sources]
     scores, weights = _weigh_and_floor(combine(per_source), budget, conversions)

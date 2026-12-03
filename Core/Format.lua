@@ -47,7 +47,12 @@ local function cutTail(line, maxBytes)
   return prefixBytes(line, maxBytes - #ELLIPSIS) .. ELLIPSIS
 end
 
+-- Run 4: a worn item worth nothing to the spec (Gain's zeroCurrent) is not an
+-- empty slot, though it counts as one.
+local NO_USE = "over an item with no useful stats"
+
 local function gainText(e)
+  if e.zeroCurrent then return NO_USE end
   if e.emptySlot then return "fills an empty slot" end
   return "+" .. round(e.gainPct) .. "%"
 end
@@ -81,8 +86,10 @@ local function build(v, data, o)
     local e = v.bySpec[1]
     if not e then return nil end
     local tail
-    if e.emptySlot then
-      tail = who(e, data) .. " fills an empty slot"
+    if e.zeroCurrent and e.replacedName and not o.noOver then
+      tail = who(e, data) .. " over " .. e.replacedName .. " (no useful stats)"
+    elseif e.emptySlot then
+      tail = who(e, data) .. " " .. gainText(e)
     else
       tail = who(e, data) .. " +" .. round(e.gainPct) .. "%"
       if e.replacedName and not o.noOver then tail = tail .. " over " .. e.replacedName end
@@ -235,6 +242,8 @@ function Format.Warning(record, now, dateFn)
     middle = "Needed for two specs in one run"
   elseif latest.type == "NEED_ON_GREED" then
     middle = "Needed " .. latest.itemName .. " when it was no upgrade for anyone"
+  elseif latest.best and latest.best.zeroCurrent then
+    middle = "Needed " .. latest.itemName .. " over someone's item with no useful stats"
   elseif latest.best and latest.best.emptySlot then
     middle = "Needed " .. latest.itemName .. " over someone's empty slot"
   else
