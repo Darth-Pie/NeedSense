@@ -962,6 +962,21 @@ function TestRank:test_profile_uses_player_level()
   lu.assertTrue(NS.Rank.GainRange(p59, item, "MAGE_FROST", nil, F.data).consensus.gainPct > 0)
 end
 
+-- Owner's ruling (2026-12-03): stat fit reads the level-60 band, the gain the player's band. Frost's leveling
+-- band scores SPELL_DAMAGE 0.2 (under buildLowScore), its level-60 band 1.0: a spell damage item is a good fit at
+-- level 59, and its gain is still the leveling band's.
+function TestRank:test_fit_reads_level_60_band_gain_reads_players_band()
+  local old = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 10 } })
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 20 } })
+  local p59 = F.player({ level = 59, equipped = { CHEST = old } })
+  local r = NS.Rank.GainRange(p59, item, "MAGE_FROST", nil, F.data)
+  lu.assertAlmostEquals(r.fit, 1, 1e-9)
+  lu.assertTrue(r.allReal)
+  local leveling = NS.Build.Profile("MAGE_FROST", nil, F.data, 59)
+  lu.assertAlmostEquals(r.consensus.gainPct, NS.Gain.Compute(p59, item, leveling, F.data).gainPct, 1e-9)
+  lu.assertTrue(NS.Fit.StatFit(item.stats, leveling, F.data) < NS.Defaults.minStatFit) -- the old reading
+end
+
 -- Rank.PlayerGain: one player's best gain, by the same entries Evaluate ranks.
 local function gainChest() return F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100 } }) end
 

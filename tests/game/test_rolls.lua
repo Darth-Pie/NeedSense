@@ -610,16 +610,34 @@ local function plateHelm(extra)
     subclassID = 4, stats = { STR = 18, STA = 12 }, extraLines = extra })
 end
 
+-- A mail helm that is no upgrade for the two mail wearers, with an effect NeedSense can't score.
 function TestRolls:test_unscored_none_not_posted()
-  local ns, link = self.ns, plateHelm({ EFFECT })
+  local ns = self.ns
+  local link = makeItem({ name = "Scaled Cap", equipLoc = "INVTYPE_HEAD", armor = "MAIL", stats = { STA = 4 },
+    extraLines = { EFFECT } })
   local got = judged(ns, link)
   lu.assertEquals(got.verdict.outcome, "none")
+  lu.assertEquals(got.verdict.unchecked, {})
   lu.assertTrue(got.verdict.unscored)
   lu.assertTrue(#got.lines > 0) -- Judge still says it
   openRoll(1, link)
   WOW.advance(0)
   WOW.advance(200)
   lu.assertEquals(WOW.sent, {})
+end
+
+-- In-game run 2026-12-03 (Girdle of Extracted Answers): a plate item with an unscored effect in a group where
+-- nobody can wear plate. The effect can't matter to anyone here, so "greed away" is no fake certainty (P42).
+function TestRolls:test_unscored_none_posted_when_nobody_can_use_it()
+  local ns, link = self.ns, plateHelm({ EFFECT })
+  local got = judged(ns, link)
+  lu.assertEquals(got.verdict.outcome, "none")
+  lu.assertFalse(got.verdict.unscored)
+  lu.assertTrue(#got.lines > 0)
+  openRoll(1, link)
+  WOW.advance(0)
+  lu.assertEquals(WOW.sent, party(got.lines))
+  lu.assertStrContains(WOW.sent[1].msg, "greed away")
 end
 
 function TestRolls:test_effect_only_item_not_posted()

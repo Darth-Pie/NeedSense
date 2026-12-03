@@ -55,14 +55,15 @@ end
 -- One reading's gain under `profile`, with the item's fit for that reading
 -- (spec fit of the profile; with `classFit`, R38 class fit taking the
 -- profile's own weights too), the fit-adjusted value (ns.Fit.Adjusted) and
--- whether it is a real upgrade (ns.Fit.IsReal).
-local function readingUnder(player, item, profile, spec, data, classFit)
+-- whether it is a real upgrade (ns.Fit.IsReal). The fit reads `fitProfile` (default: `profile`).
+local function readingUnder(player, item, profile, spec, data, classFit, fitProfile)
   local g = ns.Gain.Compute(player, item, profile, data)
+  fitProfile = fitProfile or profile
   local fit
   if classFit then
-    fit = ns.Fit.ClassFit(item.stats, spec.class, data, profile.weights)
+    fit = ns.Fit.ClassFit(item.stats, spec.class, data, fitProfile.weights)
   else
-    fit = ns.Fit.StatFit(item.stats, profile, data)
+    fit = ns.Fit.StatFit(item.stats, fitProfile, data)
   end
   return g, fit, ns.Fit.Adjusted(g, fit), ns.Fit.IsReal(g, fit)
 end
@@ -90,7 +91,11 @@ end
 function Rank.GainRange(player, item, specId, build, data, classFit)
   local spec = data.Specs[specId]
   local profile = ns.Build.Profile(specId, build, data, player.level)
-  local g, fit, value, real = readingUnder(player, item, profile, spec, data, classFit)
+  -- Owner's ruling (2026-12-03): the consensus fit reads the spec's level-60 band (what kind of item suits the
+  -- spec), never the leveling band, whose stamina-heavy scores left a leveling Bear valuing no tank stat but
+  -- stamina. The gain keeps the player's band. Sources are level-60 tables already.
+  local fitProfile = ns.Build.Profile(specId, build, data, nil)
+  local g, fit, value, real = readingUnder(player, item, profile, spec, data, classFit, fitProfile)
   local low, high
   local anyReal, allReal = false, true
   for _, source in ipairs(spec.sourceWeights or {}) do
@@ -251,13 +256,15 @@ function Rank.Evaluate(item, players, data)
   local D = ns.Defaults
   local verdict = {
     item = item, bySpec = {}, byBuild = {}, outcome = "none",
-    margin = D.closeMarginPts, unchecked = {}, unscored = item.unscoredEffect == true,
+    margin = D.closeMarginPts, unchecked = {}, unscored = false,
     poorFit = {},
   }
   local specList, buildList, poor = {}, {}, {}
 
   for _, player in ipairs(players) do
     if ns.Eligibility.CanUse(player, item, data) then
+      -- P42: an effect NeedSense can't score matters only when someone here can use the item
+      verdict.unscored = item.unscoredEffect == true
       local specs = usableSpecs(player, data)
       if not player.inspected or #specs == 0 then
         verdict.unchecked[#verdict.unchecked + 1] = player.name

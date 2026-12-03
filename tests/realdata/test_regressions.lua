@@ -171,3 +171,24 @@ function TestRealRegressions:test_i2_empty_neck_warrior()
   lu.assertNil(o1)
   lu.assertNil(o3)
 end
+
+-- In-game run 2026-12-03 (Alcaz Willcrusher, Alcaz Prison): a level-50 Bear druid was named only as a "poor
+-- stat fit". The leveling band scores Strength, Dodge and Crit all under buildLowScore (stamina carries it), so
+-- the fit read 0. The owner's ruling: stat fit reads the spec's level-60 weights (what kind of item suits the
+-- spec); the gain still reads the player's band.
+function TestRealRegressions:test_willcrusher_fits_a_leveling_bear()
+  local d = H.data()
+  local mace = item({ name = "Alcaz Willcrusher", link = "[Alcaz Willcrusher]", slot = "WEAPON_2H",
+    weaponType = "MACE_2H", reqLevel = 47, stats = { STR = 20, DODGE = 1, CRIT = 1, WEAPON_DPS = 45 } })
+  local bear = player({ name = "Pie Mange", class = "DRUID", lootSpec = "DRUID_FERAL_TANK", level = 50, equipped = {
+    MAINHAND = eq("WEAPON_2H", { STR = 8, STA = 8, WEAPON_DPS = 30 }, { weaponType = "STAFF", reqLevel = 40 }) } })
+  lu.assertTrue(NS.Eligibility.CanUse(bear, mace, d))
+  local v = NS.Rank.Evaluate(mace, { bear }, d)
+  lu.assertEquals(v.poorFit, {})
+  lu.assertEquals(#v.bySpec, 1)
+  lu.assertEquals(v.bySpec[1].player.name, "Pie Mange")
+  -- the gain is the leveling band's: the same as a level-50 GainRange
+  local r = NS.Rank.GainRange(bear, mace, "DRUID_FERAL_TANK", nil, d)
+  lu.assertAlmostEquals(v.bySpec[1].gainPct, r.consensus.gainPct, 1e-9)
+  lu.assertTrue(r.fit >= NS.Defaults.minStatFit)
+end
