@@ -1,0 +1,281 @@
+local lu = require("luaunit")
+
+-- The recap notices and the [Loot recap] link (Game/LootNotice.lua, design 6.5).
+-- Every test drives the client's events through the real LootLog and reads what
+-- print() produced. Names and GUIDs are invented.
+TestLootNotice = {}
+
+local SELF, ZED, KAE = "Player-1-00000001", "Player-1-00000002", "Player-1-00000003"
+local PEOPLE = {
+  [SELF] = { first = "Leaf", class = "DRUID" },
+  [ZED] = { first = "Zed", last = "Ironfoot", class = "WARRIOR" },
+  [KAE] = { first = "Kaelith", class = "MAGE" },
+}
+
+local function join(guids)
+  local members = {}
+  for i, g in ipairs(guids) do
+    local p = PEOPLE[g]
+    members[i] = { unit = i == 1 and "player" or ("party" .. (i - 1)), guid = g, first = p.first,
+      last = p.last, classToken = p.class, level = 60 }
+  end
+  WOW.group = { raid = false, members = members }
+  WOW.fire("GROUP_ROSTER_UPDATE")
+end
+
+local function apiLink(id, name) return "|cff0070dd|Hitem:" .. id .. "::::::::60:::::|h[" .. name .. "]|h|r" end
+local function chatLink(id, name)
+  return "|cnIQ2:|Hitem:" .. id .. "::::::::50:1484::1:1:12731:1:28:5256:::::|h[" .. name .. "]|h|r"
+end
+local PANTS, CLOAK, RING = apiLink(6540, "Willow Pants"), apiLink(70011, "Thornweave Cloak"),
+  apiLink(70012, "Band of Dim Embers")
+
+local function open(rollID, handle, link)
+  WOW.rolls[rollID] = { link = link, name = "item", quality = 3, bop = false }
+  WOW.fire("START_LOOT_ROLL", rollID, 60000, handle)
+end
+local function drop(encounterID, handle) WOW.fire("LOOT_HISTORY_UPDATE_DROP", encounterID, handle) end
+local function complete(handle) WOW.fire("LOOT_ROLLS_COMPLETE", handle) end
+local function chat(handle, body, guid)
+  WOW.fire("CHAT_MSG_LOOT", "|HlootHistory:" .. handle .. "|h[Loot]|h: " .. body, "", "", "", "", "", 0, 0, "",
+    0, 7, guid)
+end
+
+-- a boss roll: opened, tied to the encounter, completed
+local function bossRoll(rollID, handle, link, enc)
+  open(rollID, handle, link)
+  drop(enc, handle)
+  complete(handle)
+end
+
+local function noticesOf() -- the printed lines that mention the recap
+  local out = {}
+  for _, line in ipairs(WOW.printed) do
+    if line:find("NeedSense", 1, true) and (line:find("Loot recap", 1, true) or line:find("/ns loot", 1, true)) then
+      out[#out + 1] = line
+    end
+  end
+  return out
+end
+
+local function lineWith(self, text)
+  return "|T" .. self.ns.ICONS.loot .. ":14|t |cff9a9cffNeedSense|r " .. text
+end
+
+function TestLootNotice:setUp()
+  self.ns = WOW.boot()
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  WOW.zone.instance, WOW.zone.name = "Maraudon", "Maraudon"
+  join({ SELF, ZED, KAE })
+  WOW.printed = {}
+  self.settle = self.ns.Defaults.recapSettleSec
+end
+
+-- Boss loot finished ---------------------------------------------------------------
+
+function TestLootNotice:test_boss_notice_after_all_rolls_done_and_settled()
+  WOW.fire("ENCOUNTER_END", 425, "Celebras the Cursed", 1, 5, 1)
+  open(1, 100, PANTS)
+  drop(425, 100)
+  open(2, 101, CLOAK)
+  drop(425, 101)
+  chat(100, "You won: " .. chatLink(6540, "Willow Pants"), SELF)
+  chat(101, "Zed Ironfoot won: " .. chatLink(70011, "Thornweave Cloak"), ZED)
+  complete(100)
+  WOW.advance(self.settle + 1)
+  lu.assertEquals(noticesOf(), {}, "the second roll is still open")
+  complete(101)
+  WOW.advance(self.settle - 0.5)
+  lu.assertEquals(noticesOf(), {}, "not quiet for recapSettleSec yet")
+  WOW.advance(1)
+  lu.assertEquals(noticesOf(),
+    { lineWith(self, "Celebras the Cursed: 2 items, 1 to you. " .. self.ns.LootNotice.Link()) })
+  lu.assertEquals(WOW.errors, {})
+end
+
+function TestLootNotice:test_boss_notice_waits_for_late_roll()
+  WOW.fire("ENCOUNTER_END", 425, "Celebras the Cursed", 1, 5, 1)
+  bossRoll(1, 100, PANTS, 425)
+  WOW.advance(self.settle - 1)
+  bossRoll(2, 101, CLOAK, 425) -- a third roll opens inside the settle time
+  WOW.advance(self.settle - 1)
+  lu.assertEquals(noticesOf(), {})
+  bossRoll(3, 102, RING, 425)
+  WOW.advance(self.settle + 1)
+  local lines = noticesOf()
+  lu.assertEquals(#lines, 1)
+  lu.assertStrContains(lines[1], "Celebras the Cursed: 3 items, 0 to you. ")
+end
+
+function TestLootNotice:test_boss_notice_once_per_encounter()
+  WOW.fire("ENCOUNTER_END", 425, "Celebras the Cursed", 1, 5, 1)
+  bossRoll(1, 100, PANTS, 425)
+  WOW.advance(self.settle + 1)
+  lu.assertEquals(#noticesOf(), 1)
+  drop(425, 100) -- the drop event fires again on every choice
+  chat(100, "Zed Ironfoot has selected Greed for: " .. chatLink(6540, "Willow Pants"), ZED)
+  WOW.advance(self.settle + 5)
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  lu.assertEquals(#noticesOf(), 1)
+  -- another boss of the same run gets its own line
+  WOW.fire("ENCOUNTER_END", 427, "Landslide", 1, 5, 1)
+  bossRoll(2, 101, CLOAK, 427)
+  WOW.advance(self.settle + 1)
+  local lines = noticesOf()
+  lu.assertEquals(#lines, 2)
+  lu.assertStrContains(lines[2], "Landslide: 1 item, 0 to you. ")
+end
+
+function TestLootNotice:test_boss_notice_not_repeated_after_reload()
+  WOW.fire("ENCOUNTER_END", 425, "Celebras the Cursed", 1, 5, 1)
+  bossRoll(1, 100, PANTS, 425)
+  WOW.advance(self.settle + 1)
+  lu.assertEquals(#noticesOf(), 1)
+  local saved = NeedSenseDB
+  self.ns = WOW.boot(function() end)
+  NeedSenseDB = saved
+  WOW.printed = {}
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  WOW.zone.instance, WOW.zone.name = "Maraudon", "Maraudon"
+  join({ SELF, ZED, KAE })
+  WOW.advance(self.settle + 5)
+  lu.assertEquals(noticesOf(), {}, "an encounter finished before the reload is not announced again")
+  -- a later change to the log (another boss) must not bring the old one back
+  bossRoll(2, 101, CLOAK, 427)
+  WOW.advance(self.settle + 1)
+  local lines = noticesOf()
+  lu.assertEquals(#lines, 1)
+  lu.assertStrContains(lines[1], "Boss 427: 1 item, 0 to you. ")
+end
+
+function TestLootNotice:test_trash_never_notices()
+  open(1, 100, PANTS)
+  drop(0, 100)
+  complete(100)
+  WOW.advance(self.settle + 5)
+  lu.assertEquals(noticesOf(), {})
+end
+
+function TestLootNotice:test_boss_notice_off()
+  self.ns.Settings.Set("recapBossNotice", false)
+  WOW.fire("ENCOUNTER_END", 425, "Celebras the Cursed", 1, 5, 1)
+  bossRoll(1, 100, PANTS, 425)
+  WOW.advance(self.settle + 5)
+  lu.assertEquals(noticesOf(), {})
+  lu.assertEquals(NeedSenseDB.loot.runs[1].finished, { [425] = true }, "the log still finishes it")
+end
+
+function TestLootNotice:test_boss_name_falls_back_to_boss_n()
+  bossRoll(1, 100, PANTS, 425) -- ENCOUNTER_END never seen
+  WOW.advance(self.settle + 1)
+  local lines = noticesOf()
+  lu.assertEquals(#lines, 1)
+  lu.assertStrContains(lines[1], "Boss 425: 1 item, 0 to you. ")
+end
+
+-- Leaving the instance -------------------------------------------------------------
+
+local function threeRolls()
+  open(1, 100, PANTS)
+  open(2, 101, CLOAK)
+  open(3, 102, RING)
+  chat(100, "You won: " .. chatLink(6540, "Willow Pants"), SELF)
+  chat(101, "Zed Ironfoot won: " .. chatLink(70011, "Thornweave Cloak"), ZED)
+  chat(102, "Kaelith won: " .. chatLink(70012, "Band of Dim Embers"), KAE)
+end
+
+function TestLootNotice:test_leave_instance_notice()
+  WOW.fire("PLAYER_ENTERING_WORLD") -- inside
+  threeRolls()
+  NeedSenseDB.loot.runs[1].rolls[2].marks = { [ZED] = { kind = "bigger" } }
+  WOW.printed = {}
+  WOW.zone.instance, WOW.zone.name = nil, "Desolace"
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertEquals(noticesOf(), { lineWith(self,
+    "Left Maraudon: 3 items, 1 to you, 1 Need roll marked. " .. self.ns.LootNotice.Link()) })
+  WOW.fire("PLAYER_ENTERING_WORLD") -- still outside: nothing more
+  lu.assertEquals(#noticesOf(), 1)
+end
+
+function TestLootNotice:test_leave_notice_leaves_out_marked_at_zero_and_pluralises()
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  threeRolls()
+  WOW.zone.instance, WOW.zone.name = nil, "Desolace"
+  WOW.printed = {}
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertEquals(noticesOf(), { lineWith(self, "Left Maraudon: 3 items, 1 to you. " .. self.ns.LootNotice.Link()) })
+end
+
+function TestLootNotice:test_leave_notice_plural_marks()
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  threeRolls()
+  NeedSenseDB.loot.runs[1].rolls[2].marks = { [ZED] = { kind = "bigger" }, [KAE] = { kind = "greed" } }
+  WOW.zone.instance, WOW.zone.name = nil, "Desolace"
+  WOW.printed = {}
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertStrContains(noticesOf()[1], "2 Need rolls marked. ")
+end
+
+function TestLootNotice:test_leave_notice_needs_rolls_and_setting()
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  WOW.zone.instance, WOW.zone.name = nil, "Desolace"
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertEquals(noticesOf(), {}, "no run, no rolls")
+  WOW.zone.instance, WOW.zone.name = "Maraudon", "Maraudon"
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  threeRolls()
+  self.ns.Settings.Set("recapLeaveNotice", false)
+  WOW.zone.instance, WOW.zone.name = nil, "Desolace"
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertEquals(noticesOf(), {})
+end
+
+function TestLootNotice:test_leave_notice_needs_is_in_instance()
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  threeRolls()
+  IsInInstance = nil
+  WOW.zone.instance, WOW.zone.name = nil, "Desolace"
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertEquals(noticesOf(), {})
+  lu.assertEquals(WOW.errors, {})
+end
+
+-- The link -------------------------------------------------------------------------
+
+function TestLootNotice:test_link_click_opens_loot_page()
+  local shown = {}
+  self.ns.Hub = { Show = function(name) shown[#shown + 1] = name end }
+  local link = self.ns.LootNotice.Link()
+  lu.assertStrContains(link, "[Loot recap]")
+  local data = link:match("|H(.-)|h")
+  lu.assertNotNil(data)
+  WOW.clickLink("item:6540::::::::60") -- another link: not ours
+  lu.assertEquals(shown, {})
+  WOW.clickLink(data)
+  lu.assertEquals(shown, { "Loot" })
+end
+
+function TestLootNotice:test_link_click_without_hub_is_harmless()
+  self.ns.Hub = nil
+  WOW.clickLink(self.ns.LootNotice.Link():match("|H(.-)|h"))
+  lu.assertEquals(WOW.errors, {})
+end
+
+function TestLootNotice:test_link_fallback_text()
+  local ns = WOW.boot(function() hooksecurefunc = nil end)
+  lu.assertEquals(ns.LootNotice.Link(), "(/ns loot)")
+  ns = WOW.boot(function() SetItemRef = nil end)
+  lu.assertEquals(ns.LootNotice.Link(), "(/ns loot)")
+end
+
+function TestLootNotice:test_notice_carries_fallback_text()
+  local ns = WOW.boot(function() hooksecurefunc = nil end)
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  WOW.zone.instance, WOW.zone.name = "Maraudon", "Maraudon"
+  join({ SELF, ZED, KAE })
+  WOW.printed = {}
+  WOW.fire("ENCOUNTER_END", 425, "Celebras the Cursed", 1, 5, 1)
+  bossRoll(1, 100, PANTS, 425)
+  WOW.advance(ns.Defaults.recapSettleSec + 1)
+  lu.assertEquals(noticesOf(), { "|T" .. ns.ICONS.loot .. ":14|t |cff9a9cffNeedSense|r Celebras the Cursed: 1 item, 0 to you. (/ns loot)" })
+end

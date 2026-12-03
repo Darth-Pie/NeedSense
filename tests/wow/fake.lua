@@ -181,6 +181,13 @@
 --                           ("%s has selected Need for: %s", "Need Roll - %d for %s by %s",
 --                           ...; Core/LootChat's tests use the same). A test may nil one.
 --   IsInInstance, GetInstanceInfo, GetRealZoneText (see WOW.zone), time() (see WOW.epoch)
+--   SetItemRef(link, text, button, chatFrame)  The chat frame's link-click entry point (loot recap,
+--                           Task 8); the fake body does nothing. hooksecurefunc(name, hook) replaces
+--                           _G[name] with a function that calls the original, then hook, with the same
+--                           arguments (raises for a name that is not a function, as the client does).
+--                           WOW.clickLink(link) calls SetItemRef(link, "[link]", "LeftButton") as a
+--                           click on a chat hyperlink does. A test may nil SetItemRef or hooksecurefunc
+--                           (in WOW.boot's prepare) to model a client without them.
 --   print(...)              captured into WOW.printed
 --   geterrorhandler()       -> function(err) that appends err to WOW.errors
 --   issecretvalue(v)        -> true for a string listed in WOW.secrets ([s] = true; reset to {})
@@ -495,6 +502,17 @@ local function defineGlobals()
     return z.continent, "none", 0
   end
   GetRealZoneText = function() return WOW.zone.name end
+  SetItemRef = function() end
+  hooksecurefunc = function(name, hook)
+    local original = _G[name]
+    if type(original) ~= "function" then error("hooksecurefunc: " .. tostring(name) .. " is not a function") end
+    _G[name] = function(...)
+      local r = original(...)
+      hook(...)
+      return r
+    end
+  end
+  WOW.clickLink = function(link) return SetItemRef(link, "[link]", "LeftButton") end
   time = function() return WOW.epoch + math.floor(WOW.now) end
 
   LOOT_ROLL_NEED = "%s has selected Need for: %s"
