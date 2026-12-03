@@ -16,6 +16,8 @@ local _, ns = ...
 --   order), for skin.menu.
 -- Build(parent) -> page frame filling `parent`; Render(page) draws the model into it. Rows are pooled: a render reuses
 --   the rows it has, builds only the ones it lacks and hides the rest, so refreshing never leaks frames.
+-- Pick(guid, value) is that pick, shared with the minimap menu: value is a spec ID or GroupPage.AUTO (the menu value of
+--   "Auto (talents)"). AUTO clears the declaration; a spec ID declares it.
 -- Picking a spec in a row's dropdown calls ns.Commands.SetLootSpec(guid, spec, "user") (declares, posts LootSpecSet,
 -- redraws); "Auto (talents)" calls ns.Roster.Clear(guid), posts nothing, and redraws the hub.
 local GroupPage = {}
@@ -115,7 +117,7 @@ function GroupPage.MenuItems(classToken)
   return items
 end
 
-local function pick(guid, value)
+function GroupPage.Pick(guid, value)
   if value == AUTO then
     ns.Roster.Clear(guid)
     if ns.Hub and ns.Hub.Refresh then ns.Hub.Refresh() end
@@ -123,6 +125,7 @@ local function pick(guid, value)
     ns.Commands.SetLootSpec(guid, value, "user")
   end
 end
+GroupPage.AUTO = AUTO
 
 -- Rendering -----------------------------------------------------------------------------------------------------------
 
@@ -184,7 +187,7 @@ local function newRow(parent, index)
   end
   button:SetScript("OnClick", function(self)
     local guid = self.guid -- the member clicked, even if the rows are redrawn while the menu is open
-    skin.menu(self, GroupPage.MenuItems(self.classToken), function(value) pick(guid, value) end)
+    skin.menu(self, GroupPage.MenuItems(self.classToken), function(value) GroupPage.Pick(guid, value) end)
   end)
   row.button = button
   return row

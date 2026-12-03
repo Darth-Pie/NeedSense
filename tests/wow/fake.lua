@@ -137,7 +137,8 @@
 --     (a button's text, mirrored to its font string), SetEnabled / IsEnabled
 --     (enabled by default), Click(...) (runs the OnClick script with (self,
 --     "LeftButton", false) unless the frame is disabled; like the client's
---     Button:Click). Regions (font strings, textures) also have SetWidth /
+--     Button:Click; RegisterForClicks(...) records WOW.state(frame).clicks = { ... };
+--     Click("RightButton") passes that button name instead, Task 12). Regions (font strings, textures) also have SetWidth /
 --     SetHeight / GetWidth / GetHeight. Font strings have SetText / GetText, Show / Hide / IsShown,
 --     SetPoint. Textures have Show / Hide / IsShown, SetPoint, SetSize.
 --     Task 13 (hub) addition: a font string's SetTextColor(r, g, b, a) is recorded as
@@ -202,6 +203,9 @@
 --                           SetItemRef(link, "[link]", "LeftButton") as a click on a chat hyperlink
 --                           does and returns its results. A test may nil SetItemRef (in WOW.boot's
 --                           prepare) to model a client without it. The fake has no hooksecurefunc.
+--   ChatFrame_OpenChat(text, chatFrame)  The client's "open the edit box with this text" call (minimap menu,
+--                           Task 12). Records { text = text, chatFrame = chatFrame } in WOW.chatOpened (reset to
+--                           {}). A test may nil it to model a client without it.
 --   print(...)              captured into WOW.printed
 --   geterrorhandler()       -> function(err) that appends err to WOW.errors
 --   issecretvalue(v)        -> true for a string listed in WOW.secrets ([s] = true; reset to {})
@@ -304,14 +308,15 @@ function frameMethods:SetText(text)
 end
 function frameMethods:GetText() return state[self].text end
 function frameMethods:HighlightText() state[self].highlighted = true end
+function frameMethods:RegisterForClicks(...) state[self].clicks = { ... } end
 function frameMethods:SetFocus() state[self].focused = true end
 function frameMethods:SetEnabled(on) state[self].disabled = not on end
 function frameMethods:IsEnabled() return not state[self].disabled end
-function frameMethods:Click(...)
+function frameMethods:Click(mouseButton)
   local st = state[self]
   if st.disabled then return end
   local onClick = st.scripts.OnClick
-  if onClick then onClick(self, "LeftButton", false) end
+  if onClick then onClick(self, mouseButton or "LeftButton", false) end
 end
 local function addRegion(frame, region)
   local st = state[frame]
@@ -557,6 +562,9 @@ local function defineGlobals()
     return "shown", link
   end
   WOW.clickLink = function(link) return SetItemRef(link, "[link]", "LeftButton") end
+  ChatFrame_OpenChat = function(text, chatFrame)
+    WOW.chatOpened[#WOW.chatOpened + 1] = { text = text, chatFrame = chatFrame }
+  end
   time = function() return WOW.epoch + math.floor(WOW.now) end
   date = function(format, at) return os.date("!" .. format, at) end
 
@@ -595,6 +603,7 @@ function WOW.reset()
   WOW.addonPrefixes = {}
   WOW.printed = {}
   WOW.itemRefCalls = {}
+  WOW.chatOpened = {}
   WOW.errors = {}
   WOW.secrets = {}
   WOW.items = {}

@@ -5,6 +5,9 @@ TestMinimap = {}
 local SELF, GROM = "G-self", "G-grom"
 local DEFAULT_ANGLE = 245
 local RADIUS = 140 / 2 + 5 -- the fake Minimap is 140 wide
+local ICONS = "Interface/AddOns/NeedSense/Media/icons/"
+local PRINT_HIDE = "|T" .. ICONS .. "hide.tga:14|t |cff9a9cffNeedSense|r "
+local ELLIPSIS = "\226\128\166"
 
 local function member(unit, guid, first, class)
   return { unit = unit, guid = guid, first = first, classToken = class, level = 60, leader = unit == "player" }
@@ -146,11 +149,12 @@ function TestMinimap:test_slash_minimap_hides_and_shows_and_saves()
   WOW.slash("/ns minimap")
   lu.assertFalse(button():IsShown())
   lu.assertEquals(NeedSenseDB.minimap.hidden, true)
-  lu.assertEquals(WOW.printed[#WOW.printed], "NeedSense: minimap button hidden (/ns minimap shows it again)")
+  -- every local line goes through ns.Print (design 6.1): the hide icon, the coloured name, the text
+  lu.assertEquals(WOW.printed[#WOW.printed], PRINT_HIDE .. "minimap button hidden (/ns minimap shows it again)")
   WOW.slash("/ns minimap")
   lu.assertTrue(button():IsShown())
   lu.assertEquals(NeedSenseDB.minimap.hidden, false)
-  lu.assertEquals(WOW.printed[#WOW.printed], "NeedSense: minimap button shown")
+  lu.assertEquals(WOW.printed[#WOW.printed], PRINT_HIDE .. "minimap button shown")
 end
 
 function TestMinimap:test_slash_minimap_before_login_is_kept_for_the_button()
@@ -185,6 +189,7 @@ function TestMinimap:test_tooltip_while_solo()
     "NeedSense 1.2.3",
     "Not in a group",
     "Click: open or close. Drag: move.",
+    "Right-click: menu",
   })
   lu.assertTrue(WOW.tooltip.shown)
   button():GetScript("OnLeave")(button())
@@ -220,4 +225,249 @@ function TestMinimap:test_help_lists_the_minimap_command()
     if line:find("  /ns minimap - show or hide the minimap button", 1, true) then found = true end
   end
   lu.assertTrue(found)
+end
+
+-- The right-click menu (design 6.1) ----------------------------------------------------------------------------------
+
+local function party()
+  WOW.group = { raid = false, members = { member("player", SELF, "Zed", "SHAMAN"),
+    member("party1", GROM, "Grom", "WARRIOR") } }
+end
+
+local function skinMenus()
+  local found = {}
+  for _, f in ipairs(WOW.frames) do
+    local name = f:GetName()
+    if name and name:find("^NeedSenseSkinMenu") then found[#found + 1] = f end
+  end
+  return found
+end
+
+local function labelsOf(menu)
+  local out = {}
+  for i, row in ipairs(menu.rows) do out[i] = row.label:GetText() end
+  return out
+end
+
+local function rowNamed(menu, text)
+  for _, row in ipairs(menu.rows) do
+    if row.label:GetText() == text then return row end
+  end
+  error("no menu row " .. text)
+end
+
+local function marked(row) return row.mark ~= nil and WOW.state(row.mark).shown == true end
+
+local function iconOf(row)
+  if row.icon and WOW.state(row.icon).shown then return WOW.state(row.icon).texture end
+end
+
+local function count(kind)
+  local n = 0
+  for _, m in ipairs(WOW.addonSent) do
+    if m.msg:sub(1, #kind + 1) == kind .. " " then n = n + 1 end
+  end
+  return n
+end
+
+local TAIL = { "Post advice in group chat", "Boss loot notice", "Leaving-instance notice", "Hide minimap button",
+  "About and help" }
+
+function TestMinimap:test_right_click_opens_menu_left_click_still_toggles()
+  start()
+  lu.assertEquals(WOW.state(button()).clicks, { "LeftButtonUp", "RightButtonUp" })
+  button():Click("RightButton")
+  local menus = skinMenus()
+  lu.assertEquals(#menus, 1)
+  local menu = menus[1]
+  lu.assertTrue(menu:IsShown())
+  local p = WOW.state(menu).point
+  lu.assertIs(p[2], button())
+  lu.assertEquals(p[1], "TOPRIGHT") -- anchored "left": the button sits at the screen's edge
+  lu.assertTrue(_G.NeedSenseHub == nil or not _G.NeedSenseHub:IsShown(), "a right-click does not toggle the hub")
+  menu:Hide()
+  button():Click()
+  lu.assertTrue(_G.NeedSenseHub:IsShown())
+  lu.assertFalse(menu:IsShown(), "a left-click opens no menu")
+  button():Click()
+  lu.assertFalse(_G.NeedSenseHub:IsShown())
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestMinimap:test_menu_items_solo()
+  local ns = start()
+  local menu = ns.Minimap.OpenMenu()
+  lu.assertEquals(labelsOf(menu), { "NeedSense 1.2.3", "Group", "Loot recap", "Test an item" .. ELLIPSIS,
+    TAIL[1], TAIL[2], TAIL[3], TAIL[4], TAIL[5] }) -- no "You roll for" section
+  lu.assertEquals(iconOf(menu.rows[1]), ICONS .. "die.tga")
+  lu.assertEquals(iconOf(menu.rows[2]), ICONS .. "group.tga")
+  lu.assertEquals(iconOf(menu.rows[3]), ICONS .. "loot.tga")
+  lu.assertEquals(iconOf(menu.rows[4]), ICONS .. "test.tga")
+  lu.assertEquals(menu.rows[4].hint:GetText(), "shift-click")
+  lu.assertEquals(iconOf(menu.rows[8]), ICONS .. "hide.tga")
+  lu.assertEquals(iconOf(menu.rows[9]), ICONS .. "info.tga")
+  for i = 5, 7 do
+    lu.assertTrue(marked(menu.rows[i]), TAIL[i - 4] .. " is on by default")
+    lu.assertNil(iconOf(menu.rows[i]), "checks draw no icon")
+  end
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestMinimap:test_menu_items_in_group()
+  local ns = start(party)
+  local menu = ns.Minimap.OpenMenu()
+  -- nothing says which spec Zed plays, so Auto lists the candidates and marks the guess with "?"
+  lu.assertEquals(labelsOf(menu), { "NeedSense 1.2.3", "Group", "Loot recap", "Test an item" .. ELLIPSIS,
+    "You roll for", "Auto (Ele/Enh/Resto?)", "Elemental", "Enhancement", "Restoration",
+    TAIL[1], TAIL[2], TAIL[3], TAIL[4], TAIL[5] })
+  lu.assertTrue(marked(menu.rows[6]), "no declaration: Auto is the checked radio")
+  for i = 7, 9 do
+    lu.assertFalse(marked(menu.rows[i]))
+    lu.assertNil(iconOf(menu.rows[i]), "radios draw no icon")
+  end
+  -- a known talent spec is the guess, with no "?"
+  ns.Data.Specs.SHAMAN_ENHANCEMENT.specIds = { 9102 }
+  ns.Inspect.Get = function(guid) if guid == SELF then return { specID = 9102, complete = true } end end
+  local again = ns.Minimap.OpenMenu()
+  lu.assertEquals(again.rows[6].label:GetText(), "Auto (Enh)")
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestMinimap:test_pick_spec_declares_and_refreshes()
+  local ns = start(party)
+  local refreshed = 0
+  ns.Hub.Refresh = function() refreshed = refreshed + 1 end
+  local menu = ns.Minimap.OpenMenu()
+  rowNamed(menu, "Enhancement"):Click()
+  local spec, source = ns.Roster.Declaration(SELF)
+  lu.assertEquals(spec, "SHAMAN_ENHANCEMENT")
+  lu.assertEquals(source, "user")
+  lu.assertEquals(refreshed, 1)
+  lu.assertFalse(menu:IsShown())
+  local again = ns.Minimap.OpenMenu()
+  lu.assertTrue(marked(rowNamed(again, "Enhancement")))
+  lu.assertFalse(marked(rowNamed(again, "Elemental")))
+  lu.assertFalse(marked(again.rows[6]), "a declaration unchecks Auto")
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestMinimap:test_pick_auto_clears()
+  local ns = start(party)
+  ns.Commands.SetLootSpec(SELF, "SHAMAN_RESTORATION", "user")
+  lu.assertEquals(ns.Roster.Declaration(SELF), "SHAMAN_RESTORATION")
+  local refreshed = 0
+  ns.Hub.Refresh = function() refreshed = refreshed + 1 end
+  local menu = ns.Minimap.OpenMenu()
+  lu.assertTrue(marked(rowNamed(menu, "Restoration")))
+  menu.rows[6]:Click()
+  lu.assertNil(ns.Roster.Declaration(SELF))
+  lu.assertEquals(refreshed, 1)
+  lu.assertTrue(marked(ns.Minimap.OpenMenu().rows[6]))
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestMinimap:test_toggle_announce_from_menu()
+  local ns = start(party)
+  lu.assertEquals(ns.Defaults.announce, true) -- the file's default; the saved table holds nothing yet
+  lu.assertNil(NeedSenseDB.settings.announce)
+  local hello = count("HELLO")
+  local menu = ns.Minimap.OpenMenu()
+  lu.assertTrue(marked(rowNamed(menu, TAIL[1])))
+  rowNamed(menu, TAIL[1]):Click()
+  lu.assertEquals(NeedSenseDB.settings.announce, false)
+  lu.assertEquals(ns.Defaults.announce, false)
+  lu.assertEquals(count("BYE"), 1)
+  lu.assertEquals(count("HELLO"), hello)
+  local sent = #WOW.addonSent
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  WOW.advance(30)
+  lu.assertEquals(#WOW.addonSent, sent, "nothing goes out after BYE")
+  lu.assertFalse(marked(rowNamed(ns.Minimap.OpenMenu(), TAIL[1])))
+  -- a fresh boot with the saved data: the file's default is back, the saved value wins, the menu shows it
+  local saved = NeedSenseDB
+  local ns2 = start(function() party() NeedSenseDB = saved end)
+  lu.assertEquals(ns2.Defaults.announce, false)
+  local reopened = ns2.Minimap.OpenMenu()
+  lu.assertFalse(marked(rowNamed(reopened, TAIL[1])))
+  rowNamed(reopened, TAIL[1]):Click()
+  lu.assertEquals(NeedSenseDB.settings.announce, true)
+  lu.assertEquals(ns2.Defaults.announce, true)
+  lu.assertEquals(count("HELLO"), 1)
+  lu.assertTrue(marked(rowNamed(ns2.Minimap.OpenMenu(), TAIL[1])))
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestMinimap:test_toggle_notices_from_menu()
+  local ns = start()
+  for _, case in ipairs({ { TAIL[2], "recapBossNotice" }, { TAIL[3], "recapLeaveNotice" } }) do
+    local label, key = case[1], case[2]
+    lu.assertEquals(ns.Defaults[key], true)
+    rowNamed(ns.Minimap.OpenMenu(), label):Click()
+    lu.assertEquals(NeedSenseDB.settings[key], false, key .. " saved")
+    lu.assertEquals(ns.Defaults[key], false, key .. " live")
+    lu.assertFalse(marked(rowNamed(ns.Minimap.OpenMenu(), label)))
+    rowNamed(ns.Minimap.OpenMenu(), label):Click()
+    lu.assertEquals(NeedSenseDB.settings[key], true)
+    lu.assertEquals(ns.Defaults[key], true)
+  end
+  -- each toggle moved its own key only
+  lu.assertTrue(marked(rowNamed(ns.Minimap.OpenMenu(), TAIL[1])))
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestMinimap:test_test_an_item_prefills_chat()
+  local ns = start()
+  rowNamed(ns.Minimap.OpenMenu(), "Test an item" .. ELLIPSIS):Click()
+  lu.assertEquals(#WOW.chatOpened, 1)
+  lu.assertEquals(WOW.chatOpened[1].text, "/ns test ")
+  lu.assertEquals(#WOW.printed, 0)
+end
+
+function TestMinimap:test_test_an_item_without_openchat_prints_usage()
+  local ns = start(function() ChatFrame_OpenChat = nil end)
+  rowNamed(ns.Minimap.OpenMenu(), "Test an item" .. ELLIPSIS):Click()
+  lu.assertEquals(WOW.printed[#WOW.printed],
+    "|T" .. ICONS .. "test.tga:14|t |cff9a9cffNeedSense|r Usage: /ns test <shift-click an item>")
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestMinimap:test_hide_and_about_entries()
+  local ns = start()
+  local shown = {}
+  ns.Hub.Show = function(name) shown[#shown + 1] = name end
+  rowNamed(ns.Minimap.OpenMenu(), "Group"):Click()
+  rowNamed(ns.Minimap.OpenMenu(), "Loot recap"):Click()
+  rowNamed(ns.Minimap.OpenMenu(), "About and help"):Click()
+  lu.assertEquals(shown, { "Group", "Loot", "About" })
+  rowNamed(ns.Minimap.OpenMenu(), "Hide minimap button"):Click()
+  lu.assertEquals(NeedSenseDB.minimap.hidden, true)
+  lu.assertFalse(button():IsShown())
+  lu.assertEquals(WOW.printed[#WOW.printed], PRINT_HIDE .. "minimap button hidden (/ns minimap shows it again)")
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestMinimap:test_menu_entries_open_the_real_pages()
+  local ns = start()
+  rowNamed(ns.Minimap.OpenMenu(), "Loot recap"):Click()
+  lu.assertTrue(_G.NeedSenseHub:IsShown())
+  _G.NeedSenseHub:Hide()
+  rowNamed(ns.Minimap.OpenMenu(), "About and help"):Click()
+  lu.assertTrue(_G.NeedSenseHub:IsShown())
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestMinimap:test_tooltip_rolling_for_and_right_click_lines()
+  local ns = start(party)
+  button():GetScript("OnEnter")(button())
+  local lines = WOW.tooltip.lines
+  lu.assertEquals(#lines, 5)
+  lu.assertEquals(lines[1], "NeedSense 1.2.3")
+  lu.assertEquals(lines[2]:match("^%d+ in group"), "2 in group")
+  lu.assertEquals(lines[3], "Rolling for: Ele/Enh/Resto?")
+  lu.assertEquals(lines[4], "Click: open or close. Drag: move.")
+  lu.assertEquals(lines[5], "Right-click: menu")
+  ns.Commands.SetLootSpec(SELF, "SHAMAN_ENHANCEMENT", "user")
+  button():GetScript("OnEnter")(button())
+  lu.assertEquals(WOW.tooltip.lines[3], "Rolling for: Enh")
+  lu.assertEquals(WOW.tooltip.lines[5], "Right-click: menu")
 end
