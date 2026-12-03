@@ -131,7 +131,8 @@
 --     global `name` (cleared on reset). Frames start shown. Methods:
 --     RegisterEvent, UnregisterEvent, IsEventRegistered, UnregisterAllEvents,
 --     SetScript, GetScript, Show / Hide (run OnShow / OnHide on a real change),
---     IsShown, SetPoint, SetSize / SetWidth / SetHeight, GetWidth / GetHeight,
+--     IsShown, IsVisible (shown and every parent shown; final review 12), SetPoint, SetSize / SetWidth / SetHeight,
+--     GetWidth / GetHeight,
 --     GetName, GetParent, CreateFontString, CreateTexture.
 --     Task 12 (skin) additions on frames: SetFontString(fs) + SetText / GetText
 --     (a button's text, mirrored to its font string), SetEnabled / IsEnabled
@@ -243,6 +244,17 @@ local regionMethods = {}
 function regionMethods:Show() state[self].shown = true end
 function regionMethods:Hide() state[self].shown = false end
 function regionMethods:IsShown() return state[self].shown end
+-- IsVisible: shown, and so is every parent (as the client: a shown child of a hidden frame is not visible)
+function regionMethods:IsVisible()
+  local w = self
+  while w do
+    local st = state[w]
+    if not st then return true end
+    if not st.shown then return false end
+    w = st.parent
+  end
+  return true
+end
 function regionMethods:SetPoint(...) state[self].point = { ... } end
 function regionMethods:SetSize(w, h) state[self].width, state[self].height = w, h end
 function regionMethods:SetWidth(w) state[self].width = w end

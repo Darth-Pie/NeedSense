@@ -256,3 +256,33 @@ function TestLootMarks:test_empty_slot_roller_is_not_under_the_max()
   lu.assertNil(markOf("m", chest(), { bare, lock(22) }), "an empty slot is not under rollerMaxPct")
   lu.assertNotNil(markOf("m", chest(), { mage(2), lock(22) }), "control: a +2 roller is marked")
 end
+
+-- Final review 4: the rule judges the roller's fit-adjusted value; under a poor stat fit that is min(gainPct, 0)
+-- while the Gains row shows the raw gainPct. The mark stores what it judged (value) and the poor fit, so the page
+-- can say why "+30%" was still marked.
+local function healerRobe()
+  return F.item({ slot = "CHEST", armorType = "CLOTH", stats = { HEALING = 200, SPELL_DAMAGE = 10 },
+    name = "Healer robe", link = "[Healer robe]" })
+end
+local function holy(gain)
+  -- Holy weighs HEALING 0.5 and SPELL_DAMAGE 0.2 per point: the robe is worth 102 to her
+  return F.player({ guid = "p", name = "Kaelith", class = "PRIEST", lootSpec = "PRIEST_HOLY",
+    equipped = { CHEST = old("CHEST", "HEALING", 0.5, 102, gain) } })
+end
+
+function TestLootMarks:test_bigger_mark_records_the_judged_value_and_poor_fit()
+  local frostOn = F.player({ guid = "m", name = "Zed", equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, 10, 30) } })
+  local players = { frostOn, holy(22) }
+  local rows = M().Gains(healerRobe(), players, F.data)
+  lu.assertAlmostEquals(rows[1].gainPct, 30, 1e-6) -- the raw gain the page shows
+  local m = markOf("m", healerRobe(), players)
+  lu.assertNotNil(m, "judged at 0 (a poor fit), not +30: marked")
+  lu.assertEquals(m.kind, "bigger")
+  lu.assertEquals(m.best.name, "Kaelith")
+  lu.assertEquals(m.value, 0)
+  lu.assertIs(m.poorFit, true)
+  -- control: an acceptable fit judges the raw gain, and says so
+  local good = markOf("m", chest(), { mage(2), lock(22) })
+  lu.assertAlmostEquals(good.value, 2, 1e-6)
+  lu.assertIs(good.poorFit, false)
+end

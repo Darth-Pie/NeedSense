@@ -74,7 +74,10 @@ local function othersHaveRealUpgrade(rollerGuid, verdict)
   return false
 end
 
--- nil | { kind = "bigger"|"greed", guess = bool, best = { guid, name, gainPct } | nil }.
+-- nil | { kind = "bigger"|"greed", guess = bool, best = { guid, name, gainPct } | nil,
+--   value, poorFit }. value and poorFit ("bigger" only; final review 4): the roller's
+-- fit-adjusted gain the rule judged, and whether a poor stat fit put it below the
+-- raw gain the roller's Gains row shows, so the page can word the mark to match.
 -- "bigger": the roller's gain is under rollerMaxPct, the best other's reaches
 -- bigUpgradePct, and their gap exceeds the verdict's close-call margin (the
 -- comparison consensusClose makes). "greed": no spec of the roller's class
@@ -103,8 +106,12 @@ function LootMarks.For(rollerGuid, players, verdict, data)
     if armorOk and mine.value < D.rollerMaxPct - D.tolerance
         and bv >= D.bigUpgradePct - D.tolerance
         and bv - mine.value > verdict.margin + D.tolerance then
+      -- poorFit: the fit-adjusted value the rule judged is below what the roller's
+      -- Gains row shows (R33: min(gainPct, 0), or 0 for an empty slot)
+      local poorFit = (mine.emptySlot and mine.value ~= math.huge)
+        or (mine.gainPct ~= nil and mine.value < mine.gainPct)
       return {
-        kind = "bigger", guess = mine.guess or best.gain.guess,
+        kind = "bigger", guess = mine.guess or best.gain.guess, value = mine.value, poorFit = poorFit and true or false,
         best = { guid = best.player.guid, name = best.player.name, gainPct = best.gain.gainPct },
       }
     end

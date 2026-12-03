@@ -153,6 +153,33 @@ function TestLootPage:test_model_mark_uses_the_marks_own_numbers_and_guess()
   lu.assertEquals(text, "Needed at ? while Kaelith gained +17%")
 end
 
+-- Final review 4: a mark judged under a poor stat fit says so next to the roller's shown gain.
+function TestLootPage:test_model_mark_names_a_poor_fit()
+  local rolls = newest().rolls
+  rolls[1].gains[1].gainPct = 30 -- the roller's raw gain: above rollerMaxPct, yet marked
+  rolls[1].marks[ZED].value, rolls[1].marks[ZED].poorFit = 0, true
+  local function text() return self.ns.LootPage.Model().sections[2].rolls[1].marks[1].text end
+  lu.assertEquals(text(), "Needed at +30% (stats a poor fit) while Kaelith gained +22%")
+  rolls[1].marks[ZED].guess = true
+  lu.assertEquals(text(), "Needed at +30%? (stats a poor fit) while Kaelith gained +22%")
+  rolls[1].marks[ZED].guess, rolls[1].marks[ZED].poorFit = false, false
+  lu.assertEquals(text(), "Needed at +30% while Kaelith gained +22%", "control: no poor fit, no clause")
+end
+
+-- Final review 3: a player who can't use the item but chose (a losing Need) still shows, with their choice; one who
+-- can't use it and chose nothing stays out.
+function TestLootPage:test_others_show_a_chooser_who_cannot_use_the_item()
+  local rolls = newest().rolls
+  rolls[1].gains[3] = row(GRO, "Grok", "SHAMAN", nil, { canUse = false })
+  rolls[1].choices[GRO] = choice("Grok", "SHAMAN", "need", 7)
+  rolls[4].gains[#rolls[4].gains + 1] = row(SELF, "Leaf", "DRUID", nil, { canUse = false }) -- no choice
+  local m = self.ns.LootPage.Model()
+  lu.assertEquals(m.sections[2].rolls[1].others, "Kaelith +22% (Greed), Grok can't use (Need), Leaf ? (Pass)")
+  lu.assertEquals(m.sections[1].rolls[1].others, "Kaelith +7%, Zed ? (Pass)")
+  lu.assertStrContains(self.ns.LootPage.CopyText(), "Grok can't use (Need)")
+  for _, line in ipairs(self.ns.LootPage.PostLines()) do lu.assertNil(line:find("Grok", 1, true), "never in Post") end
+end
+
 function TestLootPage:test_model_best_with_empty_slot()
   local rolls = newest().rolls
   rolls[1].marks[ZED].best.gainPct = nil
@@ -464,6 +491,48 @@ function TestLootPage:test_page_redraws_on_log_change()
   self.ns.LootLog.Clear()
   lu.assertEquals(calls, 1)
   lu.assertEquals(#shown(page().rows), 0)
+end
+
+-- Final review 12: in a raid the log changes many times a second. Log-driven redraws are coalesced: the first after a
+-- quiet second draws at once, the rest within that second become one redraw when it ends, drawn from the log as it
+-- is then. Nothing is drawn or scheduled while the Loot page is not on screen.
+function TestLootPage:test_log_redraws_coalesced_to_one_per_second()
+  self.ns.Hub.Show("Loot")
+  local calls = 0
+  local refresh = self.ns.Hub.Refresh
+  self.ns.Hub.Refresh = function(...)
+    calls = calls + 1
+    return refresh(...)
+  end
+  local function change() -- a real log write: Clear on a non-empty log
+    NeedSenseDB.loot.runs = fixtureRuns()
+    self.ns.LootLog.Clear()
+  end
+  change()
+  lu.assertEquals(calls, 1, "the first change draws at once")
+  WOW.advance(0.5)
+  change()
+  change()
+  lu.assertEquals(calls, 1, "within the second: held back")
+  NeedSenseDB.loot.runs = fixtureRuns() -- the log as it will be when the held redraw runs
+  WOW.advance(0.49)
+  lu.assertEquals(calls, 1)
+  WOW.advance(0.01)
+  lu.assertEquals(calls, 2, "one redraw for both")
+  lu.assertTrue(#shown(page().rows) > 0, "drawn from the log as it is now")
+  WOW.advance(5)
+  lu.assertEquals(calls, 2)
+  change()
+  lu.assertEquals(calls, 3, "after a quiet second: at once again")
+  WOW.advance(2)
+  NeedSenseHub:Hide()
+  change()
+  WOW.advance(2)
+  lu.assertEquals(calls, 3, "window closed: nothing")
+  self.ns.Hub.Show("Group")
+  change()
+  WOW.advance(2)
+  lu.assertEquals(calls, 3, "another page shown: nothing")
 end
 
 function TestLootPage:test_slash_loot_opens_page()

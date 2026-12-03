@@ -17,7 +17,8 @@ local _, ns = ...
 --   marks (display only, design 4: never posted, copied or shared): "Needed at +2% while Kaelith gained +22%" ("+2%?" when
 --   the judgement guessed a spec) or "Needed when it was no upgrade for anyone". The roller's number is the roll's own Gains
 --   row, the better player's number is the mark's own best.gainPct (what the rule judged), so a mark never contradicts
---   itself. others: every other player's gain and choice, best first ("Kaelith +22% (Need)"), wrapped on the page.
+--   itself. When the rule judged the roller below that shown gain for a poor stat fit (the mark's poorFit, final review
+--   4), the roller's number says so: "Needed at +30% (stats a poor fit) while Kaelith gained +22%". others: every other player's gain and choice, best first ("Kaelith +22% (Need)"), wrapped on the page.
 -- PostLines() -> { line, ... }: "[NeedSense recap] <boss>: [item] -> <winner>, ..." per section of the newest run, oldest
 --   boss first, Trash last; each under 255 bytes (what doesn't fit becomes "+N more"), at most 6 lines (the sixth says how
 --   many entries were left out). No marks, no gains. Boss and winner names go through LootChat.Clean (no "|" escape
@@ -55,6 +56,7 @@ local L = {
   needAt = "Needed at %s while %s gained %s",
   needAtEmpty = "Needed at %s while %s had an empty slot",
   needNoUpgrade = "Needed when it was no upgrade for anyone",
+  poorFit = " (stats a poor fit)",
   markFor = "%s: %s",
   choice = { need = "Need", greed = "Greed", pass = "Pass" },
   post = "Post",
@@ -146,7 +148,8 @@ local function winnerOf(record, by)
 end
 
 -- Every other player's gain with their choice when known ("Kaelith +22% (Need)"): an empty slot first, then the biggest
--- gain, unchecked players last. A player who chose but has no Gains row (a merged record) shows "?".
+-- gain, unchecked players last. A player who chose but has no Gains row (a merged record) shows "?". A player who can't
+-- use the item shows only when they chose ("Grok can't use (Need)", final review 3).
 local function othersOf(record, by)
   local list = {}
   local function entry(guid, rank, value, text)
@@ -156,7 +159,8 @@ local function othersOf(record, by)
       text = text .. (what and (" (" .. what .. ")") or "") }
   end
   for _, r in ipairs(type(record.gains) == "table" and record.gains or {}) do
-    if r.guid ~= record.winner and (r.emptySlot or number(r.gainPct) or r.canUse) then
+    local chose = record.choices and record.choices[r.guid] and record.choices[r.guid].choice
+    if r.guid ~= record.winner and (r.emptySlot or number(r.gainPct) or r.canUse or chose) then
       local rank, value = 2, 0
       if r.emptySlot and not number(r.gainPct) then
         rank = 0
@@ -184,6 +188,7 @@ local function markText(mark, guid, by)
   if mark.kind ~= "bigger" then return L.needNoUpgrade end
   local mine = gainText(by[guid])
   if mark.guess and number((by[guid] or {}).gainPct) then mine = mine .. "?" end
+  if mark.poorFit == true then mine = mine .. L.poorFit end
   local best = type(mark.best) == "table" and mark.best or {}
   local name = readable(best.name) and best.name or "?"
   local value = number(best.gainPct)
@@ -488,6 +493,8 @@ local INDENT = 14
 local SCROLL_INSET_LEFT, SCROLL_INSET_TOP, SCROLL_INSET_BOTTOM = 12, 10, 10 -- skin.scroll's insets in its parent
 local SCROLL_RIGHT_OUT = 16
 
+local builtPage -- the page Build made (for the redraw coalescing at the end of this file)
+
 local function setColor(fs, name) fs:SetTextColor(ns.skin.color(name)) end
 
 local function showTooltip(self)
@@ -645,6 +652,7 @@ function LootPage.Build(parent)
   child:SetSize(CHILD_W, 1)
   scroll:SetScrollChild(child)
   page.scroll, page.child = scroll, child
+  builtPage = page
   return page
 end
 
@@ -691,5 +699,32 @@ function LootPage.Render(page)
   page.child:SetHeight(math.max(1, y))
 end
 
+-- Log-driven redraws (final review 12): in a raid the log changes many times a second, so at most one redraw per
+-- REDRAW_SEC. A change after a quiet REDRAW_SEC draws at once; the changes within it become one redraw when it ends
+-- (one deferral, drawn from the log as it is then). Only while the Loot page is on screen (IsVisible: the window and
+-- the page shown): a hidden page is drawn fresh when it is shown. Without C_Timer.After every change draws at once.
+local REDRAW_SEC = 1
+local redrawnAt, redrawHeld = nil, false
+
+local function onScreen() return builtPage ~= nil and builtPage:IsVisible() and true or false end
+
+local function onLogChange()
+  if redrawHeld or not onScreen() then return end
+  local now = GetTime()
+  local canWait = type(C_Timer) == "table" and type(C_Timer.After) == "function"
+  if redrawnAt == nil or now - redrawnAt >= REDRAW_SEC or not canWait then
+    redrawnAt = now
+    refreshHub()
+    return
+  end
+  redrawHeld = true
+  C_Timer.After(redrawnAt + REDRAW_SEC - now, function()
+    redrawHeld = false
+    if not onScreen() then return end
+    redrawnAt = GetTime()
+    refreshHub()
+  end)
+end
+
 -- Through the table, so a replaced Hub.Refresh is the one called. The hub loads after this file.
-ns.LootLog.OnChange(refreshHub)
+ns.LootLog.OnChange(onLogChange)

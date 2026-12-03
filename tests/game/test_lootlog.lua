@@ -415,6 +415,27 @@ end
 
 -- Input 2: the judge callback -------------------------------------------------------
 
+-- Final review 4: a mark stores the roller's judged (fit-adjusted) value and the poor fit, which the stored Gains row
+-- (the raw +30%) disagrees with; the page words the mark from both, so it never contradicts its own numbers.
+function TestLootLog:test_mark_stores_judged_value_and_poor_fit()
+  self.ns.Data = F.data
+  local robeOfHealing = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { HEALING = 200, SPELL_DAMAGE = 10 },
+    name = "Healer robe", link = PANTS_API })
+  local zed = F.player({ guid = ZED, name = "Zed Ironfoot", equipped = { CHEST = F.item({ slot = "CHEST",
+    stats = { SPELL_DAMAGE = 10 / 1.3 }, name = "Old chest" }) } }) -- a Frost mage: +30% on spell damage alone
+  local kae = F.player({ guid = KAE, name = "Kaelith", class = "PRIEST", lootSpec = "PRIEST_HOLY",
+    equipped = { CHEST = F.item({ slot = "CHEST", stats = { HEALING = 102 / 1.22 / 0.5 }, name = "Old chest" }) } })
+  open(1, 100, PANTS_API)
+  chat("100", "Zed Ironfoot has selected Need for: " .. PANTS_CHAT, ZED)
+  judgeWith(self.ns, 100, robeOfHealing, { zed, kae })
+  local rec = onlyRecord()
+  lu.assertAlmostEquals(rec.gains[1].gainPct, 30, 1e-6, "the stored Gains row shows the raw gain")
+  local m = rec.marks[ZED]
+  lu.assertEquals({ m.kind, m.guess, m.value, m.poorFit, m.best.guid }, { "bigger", false, 0, true, KAE })
+  lu.assertEquals(self.ns.LootPage.Model().sections[1].rolls[1].marks[1].text,
+    "Needed at +30% (stats a poor fit) while Kaelith gained +22%")
+end
+
 function TestLootLog:test_judged_sets_gains_and_marks()
   self.ns.Data = F.data
   local players = { mage(KAE, "Kaelith", 2), lock(ZED, "Zed Ironfoot", 22) }

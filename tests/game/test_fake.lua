@@ -53,6 +53,22 @@ function TestFake:test_frame_basics()
   lu.assertNil(NeedSenseTestFrame)
 end
 
+function TestFake:test_is_visible_follows_parents()
+  local outer = CreateFrame("Frame")
+  local inner = CreateFrame("Frame", nil, outer)
+  local fs = inner:CreateFontString(nil, "OVERLAY")
+  lu.assertTrue(inner:IsVisible())
+  lu.assertTrue(fs:IsVisible())
+  outer:Hide()
+  lu.assertTrue(inner:IsShown())
+  lu.assertFalse(inner:IsVisible())
+  lu.assertFalse(fs:IsVisible())
+  outer:Show()
+  inner:Hide()
+  lu.assertFalse(inner:IsVisible())
+  lu.assertTrue(outer:IsVisible())
+end
+
 function TestFake:test_addon_fields_on_widgets_do_not_break_the_fake()
   local f = CreateFrame("Frame", "NeedSenseRowFrame")
   local hits = 0
