@@ -56,6 +56,7 @@ local _, ns = ...
 -- CommHead(kind) -> "<kind> <version> <guid>", or nil without our GUID.
 -- SendComm(kind, tail) -> bool: sends "<head> <tail>" (just the head when tail is
 --   nil) on Channel(); nothing with Defaults.announce off (P31) or out of a group.
+--   false also when the client's result says it refused the message (a throttle).
 -- OnComm(kind, fn): fn(guid, tail, version) for each message of that kind from
 --   another GUID on a group channel while in a group; tail is the text after the
 --   GUID ("" when none), version the sender's. One handler per kind (the last
@@ -120,16 +121,29 @@ function Announce.CommHead(kind)
   return kind .. " " .. version .. " " .. guid
 end
 
+-- What C_ChatInfo.SendAddonMessage returned, as sent or not (final review 6). The
+-- Forever client returns 0 on success (client notes #7); a client with
+-- Enum.SendAddonMessageResult names its own Success code, checked at call time.
+-- false, or any other number (a throttle or refusal code): not sent. nil or true (an
+-- older client returns nothing or a boolean): sent.
+local function accepted(result)
+  if result == false then return false end
+  if type(result) ~= "number" then return true end
+  local codes = type(Enum) == "table" and Enum.SendAddonMessageResult
+  local success = type(codes) == "table" and type(codes.Success) == "number" and codes.Success or 0
+  return result == success
+end
+
 -- Sends "<kind> <version> <guid>[ <tail>]" on the group channel; never while
--- announcing is off (P31) or outside a group. true when sent.
+-- announcing is off (P31) or outside a group. true when sent: false also when the
+-- client refused it (accepted above).
 local function sendComm(kind, tail)
   if not ns.Defaults.announce then return false end
   local channel = Announce.Channel()
   local text = Announce.CommHead(kind)
   if not channel or not text then return false end
   if tail then text = text .. " " .. tail end
-  C_ChatInfo.SendAddonMessage(PREFIX, text, channel)
-  return true
+  return accepted(C_ChatInfo.SendAddonMessage(PREFIX, text, channel))
 end
 
 Announce.SendComm = sendComm

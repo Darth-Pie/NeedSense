@@ -174,7 +174,9 @@
 --     (see WOW.inspectable above), GetSpecializationInfoByID (see WOW.specInfo)
 --   C_ChatInfo.SendChatMessage(msg, chatType, language, target),
 --   SendChatMessage(msg, chatType, language, target),
---   C_ChatInfo.SendAddonMessage(prefix, msg, chatType, target) -> 0
+--   C_ChatInfo.SendAddonMessage(prefix, msg, chatType, target) -> 0 (the Forever client's success code, client
+--     notes #7). Enum is nil after a reset (final review 6: a test may set Enum.SendAddonMessageResult, or replace
+--     SendAddonMessage to return a throttle code or false).
 --   C_ChatInfo.RegisterAddonMessagePrefix(prefix) -> true (recorded in WOW.addonPrefixes)
 --   LE_PARTY_CATEGORY_HOME = 1, LE_PARTY_CATEGORY_INSTANCE = 2 (see WOW.group)
 --   (Chat events are not faked: tests fire CHAT_MSG_ADDON / CHAT_MSG_PARTY ... with
@@ -623,6 +625,8 @@ function WOW.reset()
   WOW.epoch = 1796169600
   WOW.defaultPlayer = { unit = "player", guid = "Player-1-SELF", first = "Self", classToken = "WARRIOR", level = 60 }
   NeedSenseDB = nil
+  Enum = nil
+  EventRegistry = nil
   defineGlobals()
 end
 

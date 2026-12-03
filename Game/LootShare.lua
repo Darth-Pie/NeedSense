@@ -39,8 +39,9 @@ local _, ns = ...
 -- the requester (1 = first) and waits Defaults.announceBackupSec x rank; then it
 -- answers, unless a LOOT with that reqId was seen meanwhile or the group session
 -- changed. It sends its newest run's done records (winner decided or everyone
--- passed; an open one would never complete on the receiver), own and shared, at
--- most SEND_PER_SEC messages per second.
+-- passed; an open one would never complete on the receiver), own and shared,
+-- through one client-wide queue: BURST messages at once after a quiet spell, then
+-- one a second, across every answer; a send the client refuses is retried next tick.
 --
 -- Receiving: only the client that sent reqId merges (pending requests of this
 -- group session, dropped by leaving the group, by a LootLog.Clear() since the
@@ -63,7 +64,8 @@ local _, ns = ...
 local LootShare = {}
 ns.LootShare = LootShare
 
-local SEND_PER_SEC = 4
+local BURST = 4              -- LOOT sends at once after a quiet spell, then 1 a second (design 6.7: at most 4
+                             -- per second; the client's per-prefix throttle is about 10 then 1/s, shared with HELLO/HERE)
 local MAX_COMM = 255         -- bytes in one addon message
 local SEQ_RESERVE = 9        -- bytes kept for "<seq>/<total>" ("9999/9999")
 local MAX_BOSS_BYTES = 60    -- an escaped boss name longer than this is sent empty
@@ -217,18 +219,44 @@ local function bodiesFor(run, room)
   return perRoll
 end
 
-local function sendInBursts(texts, id)
-  local i = 1
-  local function burst()
-    if ns.Roster.Session().id ~= id then return end
-    for _ = 1, SEND_PER_SEC do
-      if not texts[i] then return end
-      ns.Announce.SendComm("LOOT", texts[i])
-      i = i + 1
-    end
-    if texts[i] then C_Timer.After(1, burst) end
+-- The one client-wide LOOT queue (final review 6). A token bucket holding at most BURST
+-- sends, refilled at one per second: a burst after a quiet spell, then one a second,
+-- however many answers are queued. A send the client refuses stays at the head and is
+-- tried on the next tick. Entries of an older group session are dropped; announcing
+-- off drops the whole queue.
+local queue = {}             -- { { text, session }, ... } in sending order
+local tokens, tokensAt = BURST, nil
+local ticking = false
+
+local function tick()
+  ticking = false
+  local now = GetTime()
+  if tokensAt then tokens = math.min(BURST, tokens + (now - tokensAt)) end
+  tokensAt = now
+  if not ns.Defaults.announce then
+    queue = {}
+    return
   end
-  burst()
+  local current = ns.Roster.Session().id
+  while queue[1] do
+    if queue[1].session ~= current then
+      table.remove(queue, 1)
+    elseif tokens < 1 or not ns.Announce.SendComm("LOOT", queue[1].text) then
+      break
+    else
+      table.remove(queue, 1)
+      tokens = tokens - 1
+    end
+  end
+  if queue[1] then
+    ticking = true
+    C_Timer.After(1, tick)
+  end
+end
+
+local function enqueue(texts, id)
+  for _, text in ipairs(texts) do queue[#queue + 1] = { text = text, session = id } end
+  if not ticking then tick() end
 end
 
 local function answer(reqId, name, id)
@@ -241,7 +269,7 @@ local function answer(reqId, name, id)
   for _, bodies in ipairs(bodiesFor(run, room)) do
     for i, body in ipairs(bodies) do texts[#texts + 1] = reqId .. " " .. i .. "/" .. #bodies .. " " .. body end
   end
-  sendInBursts(texts, id)
+  enqueue(texts, id)
 end
 
 -- Our 1-based place among the known users minus the requester.

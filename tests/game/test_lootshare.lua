@@ -337,13 +337,21 @@ function TestLootShare:test_answer_cancelled_when_another_started()
   for _, msg in ipairs(sent) do lu.assertStrContains(msg, " def456 ") end
 end
 
-function TestLootShare:test_answer_rate_limited()
-  self.ns = boot({ SELF, ZED, KAE })
-  for i = 1, 10 do
+-- `n` done rolls of our own, handles 101..100+n, won by Zed.
+local function wonRolls(n)
+  for i = 1, n do
     open(i, 100 + i, PANTS_API)
     chat(tostring(100 + i), "Zed Ironfoot won: " .. PANTS_CHAT, ZED)
     complete(100 + i)
   end
+end
+
+-- Final review 6: the client throttles addon messages per prefix (a burst, then about one a second), and HELLO/HERE
+-- share ours. LOOT goes through one client-wide queue: a burst of 4 (design 6.7: at most 4 per second; the ruling
+-- allows up to 8), then 1 per second.
+function TestLootShare:test_answer_rate_limited()
+  self.ns = boot({ SELF, ZED, KAE })
+  wonRolls(10)
   WOW.addonSent = {}
   request(KAE, "abc123", "Maraudon", 0)
   WOW.advance(self.ns.Defaults.announceBackupSec) -- rank 1 (users minus KAE: SELF)
@@ -351,12 +359,83 @@ function TestLootShare:test_answer_rate_limited()
   WOW.advance(0.99)
   lu.assertEquals(#comms("LOOT"), 4)
   WOW.advance(0.01)
-  lu.assertEquals(#comms("LOOT"), 8)
+  lu.assertEquals(#comms("LOOT"), 5)
+  WOW.advance(4)
+  lu.assertEquals(#comms("LOOT"), 9)
   WOW.advance(1)
   lu.assertEquals(#comms("LOOT"), 10)
   WOW.advance(5)
   lu.assertEquals(#comms("LOOT"), 10)
   lu.assertStrContains(comms("LOOT")[10], " 1/1 110;6540;;;" .. ZED .. ";")
+end
+
+-- Two answers at once share the one queue: together they keep the same pace, the first answer's messages first.
+-- After a quiet spell the burst is available again.
+function TestLootShare:test_concurrent_answers_share_one_pace()
+  self.ns = boot({ SELF, ZED, KAE, GROK })
+  wonRolls(6)
+  WOW.addonSent = {}
+  request(KAE, "aaa111", "Maraudon", 0) -- users minus KAE: SELF, rank 1
+  request(GROK, "bbb222", "Maraudon", 0) -- users minus GROK: SELF, rank 1
+  WOW.advance(self.ns.Defaults.announceBackupSec)
+  lu.assertEquals(#comms("LOOT"), 4)
+  WOW.advance(1)
+  lu.assertEquals(#comms("LOOT"), 5)
+  WOW.advance(7)
+  local sent = comms("LOOT")
+  lu.assertEquals(#sent, 12)
+  for i = 1, 6 do
+    lu.assertStrContains(sent[i], " aaa111 1/1 " .. (100 + i) .. ";")
+    lu.assertStrContains(sent[6 + i], " bbb222 1/1 " .. (100 + i) .. ";")
+  end
+  WOW.advance(30) -- quiet: the burst is back
+  request(KAE, "ccc333", "Maraudon", 0)
+  WOW.advance(self.ns.Defaults.announceBackupSec)
+  lu.assertEquals(#comms("LOOT"), 16)
+end
+
+-- When the client refuses a send (a result that signals failure: false, or a number other than the success code),
+-- the message stays at the head of the queue and goes on the next tick; nothing is lost or reordered.
+function TestLootShare:test_refused_send_is_retried_in_order()
+  self.ns = boot({ SELF, ZED, KAE })
+  wonRolls(3)
+  WOW.addonSent = {}
+  local real, calls = C_ChatInfo.SendAddonMessage, 0
+  C_ChatInfo.SendAddonMessage = function(prefix, msg, chatType)
+    if msg:find("^LOOT ") then
+      calls = calls + 1
+      if calls == 2 then return 3 end -- throttled: not sent
+      if calls == 4 then return false end -- refused: not sent
+    end
+    return real(prefix, msg, chatType)
+  end
+  request(KAE, "abc123", "Maraudon", 0)
+  WOW.advance(self.ns.Defaults.announceBackupSec)
+  lu.assertEquals(#comms("LOOT"), 1, "the second was refused: the burst stops there")
+  WOW.advance(1)
+  lu.assertEquals(#comms("LOOT"), 2, "the refused one goes first; the third is refused in turn")
+  WOW.advance(1)
+  lu.assertEquals(#comms("LOOT"), 3)
+  local sent = comms("LOOT")
+  for i = 1, 3 do lu.assertStrContains(sent[i], " 1/1 " .. (100 + i) .. ";") end
+  WOW.advance(10)
+  lu.assertEquals(#comms("LOOT"), 3)
+end
+
+-- The success code comes from Enum.SendAddonMessageResult when the client has it.
+function TestLootShare:test_success_code_read_from_the_client_enum()
+  self.ns = boot({ SELF, ZED, KAE })
+  wonRolls(2)
+  WOW.addonSent = {}
+  Enum = { SendAddonMessageResult = { Success = 7 } }
+  local real = C_ChatInfo.SendAddonMessage
+  C_ChatInfo.SendAddonMessage = function(prefix, msg, chatType)
+    real(prefix, msg, chatType)
+    return 7
+  end
+  request(KAE, "abc123", "Maraudon", 0)
+  WOW.advance(self.ns.Defaults.announceBackupSec)
+  lu.assertEquals(#comms("LOOT"), 2, "7 is this client's success: both went in the burst")
 end
 
 -- Receiving ---------------------------------------------------------------------------------

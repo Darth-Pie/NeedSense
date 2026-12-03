@@ -93,6 +93,11 @@ Two people, both running NeedSense with `Post advice in group chat` on, in one d
       lines.
 - [ ] A joins mid-run, or B logs in again in the instance. After about half a minute the newcomer's Loot page fills in
       with the rolls it missed. They carry no gains (`?`) and no marks. 📸
+- [ ] Count check (the share messages are paced to fit the client's limit on hidden messages): once the newcomer's
+      page has stopped filling in (wait a full minute after it starts), both type this as one line and send both
+      numbers. With no roll still open, the newcomer's count should equal the other's; fewer means some share
+      messages were dropped.
+      `/run local R=NeedSenseDB.loot.runs local r=R[#R] print(r and #r.rolls or 0)`
 - [ ] A raid-size roll (many players): the newcomer gets all of its choices, none missing. (The share messages are
       split to fit 255 bytes; this checks that Forever keeps them whole.) Note if the choices are cut short.
 - [ ] A newcomer who is still loading (log in and straight away join): note whether the rolls arrive anyway. If they

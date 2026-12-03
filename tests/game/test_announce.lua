@@ -807,6 +807,30 @@ function TestAnnounce:test_send_comm_head_and_tail_only_when_announcing()
   lu.assertEquals(#WOW.addonSent, 1)
 end
 
+-- Final review 6: SendComm reports what the client said. 0 (client notes: the success code), nil or true: sent;
+-- false, or another number (a throttle code): not sent. With Enum.SendAddonMessageResult, its Success is the code.
+function TestAnnounce:test_send_comm_reports_a_refused_send()
+  join(party({ LOW }, HIGH))
+  local result
+  local real = C_ChatInfo.SendAddonMessage
+  C_ChatInfo.SendAddonMessage = function(...)
+    real(...)
+    return result
+  end
+  local function sent(r)
+    result = r
+    return self.A.SendComm("LOOTREQ", "abc123 Maraudon 0")
+  end
+  lu.assertIs(sent(0), true)
+  lu.assertIs(sent(nil), true)
+  lu.assertIs(sent(true), true)
+  lu.assertIs(sent(false), false)
+  lu.assertIs(sent(3), false)
+  Enum = { SendAddonMessageResult = { Success = 5 } }
+  lu.assertIs(sent(5), true)
+  lu.assertIs(sent(0), false)
+end
+
 function TestAnnounce:test_registered_kind_goes_to_its_handler()
   local got = {}
   self.A.OnComm("LOOTX", function(guid, tail, version) got[#got + 1] = { guid, tail, version } end)
