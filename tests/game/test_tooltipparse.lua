@@ -208,3 +208,80 @@ function TestTooltipParse:test_comma_numbers()
   r = self:parse({ "12,34 Armor" }, true)
   lu.assertNil(r.stats.ARMOR)
 end
+
+-- The wordings below are the ones Wowhead's Forever database shows (3,108 level
+-- 50+ items and every random suffix, read 2026-12-03). They have not been seen
+-- in the client yet, so the older wordings above are still read too.
+
+-- Percentages carry a decimal there ("1.0%"), and some are fractions ("0.5%").
+function TestTooltipParse:test_decimal_percentages()
+  self:stat("Equip: Improves your chance to get a critical strike by 1.0%.", "CRIT", 1)
+  self:stat("Equip: Improves your chance to get a critical strike by 0.5%.", "CRIT", 0.5)
+  self:stat("Equip: Improves your chance to hit by 1.5%.", "HIT", 1.5)
+  self:stat("Equip: Improves your chance to hit with spells by 0.8%.", "SPELL_HIT", 0.8)
+  self:stat("Equip: Improves your chance to get a critical strike with spells by 2.0%.", "SPELL_CRIT", 2)
+end
+
+function TestTooltipParse:test_capitalised_avoidance()
+  self:stat("Equip: Increases your chance to Dodge an attack by 2.0%.", "DODGE", 2)
+  self:stat("Equip: Increases your chance to Parry an attack by 1.0%.", "PARRY", 1)
+  self:stat("Equip: Increases your chance to Block attacks with a shield by 3.0%.", "BLOCK", 3)
+end
+
+function TestTooltipParse:test_haste()
+  self:stat("Equip: Increases your attack speed and casting speed by 1.0%.", "HASTE", 1)
+end
+
+function TestTooltipParse:test_forever_caster_wordings()
+  self:stat("Equip: Your spells pierce 10 Magical Resistance.", "SPELL_PENETRATION", 10)
+  self:stat("Equip: Increases healing done by magical spells and effects by up to 44.", "HEALING", 44)
+end
+
+-- Stats the database lists among the green stat lines, with no "Equip:".
+function TestTooltipParse:test_green_stat_lines()
+  self:stat("Restores +4 mana per 5 sec.", "MP5", 4)
+  self:stat("Restores +3 health per 5 sec.", "HP5", 3)
+  self:stat("+10 Ranged Attack Power", "RAP", 10)
+  self:stat("+17 Block Value", "BLOCK_VALUE", 17)
+end
+
+-- "+200 Armor" under the base armor line is bonus armor, on any slot.
+function TestTooltipParse:test_bonus_armor_line()
+  lu.assertEquals(self:parse({ "617 Armor", "+200 Armor" }, true).stats, { ARMOR = 617, ARMOR_BONUS = 200 })
+  lu.assertEquals(self:parse({ "+40 Armor" }, false).stats, { ARMOR_BONUS = 40 })
+end
+
+-- Resistances have no stat: read and left out, without marking the item.
+function TestTooltipParse:test_resistance_lines_ignored()
+  local r = self:parse({ "+10 Fire Resistance", "+7 Nature Resistance", "+8 All Resistances", "+5 Stamina" })
+  lu.assertEquals(r.stats, { STA = 5 })
+  lu.assertFalse(r.unscoredEffect)
+  lu.assertEquals(r.unknown, {})
+end
+
+-- A stat line ("+N ...") NeedSense can't read is never dropped in silence: the
+-- item is marked, and /ns test shows the line. (Forever's own affixes, such as a
+-- percentage of healing and damage or critical damage, are not in Wowhead's
+-- database, so their wording is unknown; these lines stand in for them.)
+function TestTooltipParse:test_unread_stat_line_marks_unscored()
+  for _, line in ipairs({ "+2% Healing and Damage", "+3% Critical Damage", "+4 All Stats", "-1% Hit" }) do
+    local r = self:parse({ line, "+6 Intellect" })
+    lu.assertTrue(r.unscoredEffect, line)
+    lu.assertEquals(r.unknown, { line }, line)
+    lu.assertEquals(r.stats, { INT = 6 }, line)
+  end
+end
+
+-- Still not scored: no stat for it (design, "reduces the chance to be dodged
+-- or parried"), or it only works against some targets.
+function TestTooltipParse:test_forever_lines_left_unscored()
+  for _, line in ipairs({
+    "Equip: Reduces chance to be Dodged or Parried by 1.0%.",
+    "Equip: +45 Attack Power against Undead.",
+    "Equip: Improves your chance to hit with ranged weapons by 1.0%.",
+  }) do
+    local r = self:parse({ line })
+    lu.assertTrue(r.unscoredEffect, line)
+    lu.assertEquals(r.stats, {}, line)
+  end
+end

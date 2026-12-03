@@ -340,3 +340,34 @@ For the loot recap, the Loot page and the minimap menu. The step-by-step version
 **39.** **Action:** two NeedSense users, one announcing. The announcer right-clicks the minimap button and unticks "Post advice in group chat", then a BoP item drops. **Expected:** the other client posts the verdict at once on this roll, with no 2-second wait, because the first sent a BYE and the peer dropped it from the list of announcers. Turn it back on and check that the first becomes the announcer again after its next HELLO. Send back: which client posted, how soon after the roll opened, and any red error.
 - **Finding:**
 - **Evidence:**
+
+### Tooltip wording checks
+
+On 2026-12-03 every tooltip of 3,108 level 50+ items and all 368 random suffixes in Wowhead's Forever database went through the parser. It now reads the wordings that database shows (below), next to the ones seen in the client. Wowhead's text is not proof of what the client prints, so these checks confirm it.
+
+| Wowhead's Forever database shows | Read as |
+|---|---|
+| `Equip: Improves your chance to get a critical strike by 1.0%.` (also `0.5%`, `1.5%`) | CRIT |
+| `Equip: Improves your chance to hit by 1.0%.` | HIT |
+| `Equip: Increases your chance to Dodge an attack by 2.0%.` (also `Parry`, `Block attacks with a shield`) | DODGE, PARRY, BLOCK |
+| `Equip: Increases your attack speed and casting speed by 1.0%.` | HASTE |
+| `Equip: Your spells pierce 10 Magical Resistance.` | SPELL_PENETRATION |
+| `Equip: Increases healing done by magical spells and effects by up to 44.` | HEALING |
+| `Restores +4 mana per 5 sec.`, `Restores +3 health per 5 sec.` (green, no `Equip:`) | MP5, HP5 |
+| `+10 Ranged Attack Power`, `+17 Block Value`, `+200 Armor` (no `Equip:`) | RAP, BLOCK_VALUE, ARMOR_BONUS |
+| `+10 Fire Resistance`, `+8 All Resistances` | read and left out |
+| any other `+N …` stat line | "has an effect not scored" |
+
+Two things that database does **not** show: a hit or crit line that says "with spells" on any item (113 items for mages, warlocks and priests only carry the plain line), and an affix that gives a percentage of healing and damage or critical damage.
+
+**40.** **Action:** `/ns test` on a melee item with a hit or crit line (such as Blademaster Leggings) and on a caster-only item with one (such as Robe of the Archmage or Gloves of Spell Mastery). **Expected:** a verdict with no `not scored:` line for the hit or crit. Send back: both lines word for word. Does the number read `1%` or `1.0%`? Does the caster item say "with spells"?
+- **Finding:**
+- **Evidence:**
+
+**41.** **Action:** `/ns test` on an item with mana per 5 seconds (such as Burst of Knowledge or Feralheart Vest) and on one with extra armor (such as Dark Iron Plate). **Expected:** no `not scored:` line for either. Send back: the mana line and the armor line or lines, word for word.
+- **Finding:**
+- **Evidence:**
+
+**42.** **Action:** `/ns test` on an item with a Forever affix that gives a percentage of healing and damage, hit, critical strike or critical damage. **Expected:** if NeedSense can't read the line, the verdict ends with `(has an effect not scored)` and a `not scored:` line shows it. Send back: every affix line, word for word, with whether it was scored.
+- **Finding:**
+- **Evidence:**

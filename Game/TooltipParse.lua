@@ -3,9 +3,13 @@ local _, ns = ...
 -- Pure tooltip parser (no WoW API): turns an item tooltip's left-side text
 -- lines into stats and flags. English only; every mapping lives in PATTERNS.
 -- R55: negative stat amounts count as 0, a shield's base block is intrinsic
--- and ignored, and any `Equip:` line we can't read marks the item "has an
--- effect not scored" (keeps reputation off it, R18). Thousands separators
+-- and ignored, and any `Equip:` or "+N ..." stat line we can't read marks the
+-- item "has an effect not scored" (keeps reputation off it, R18; resistances
+-- are read and left out). Thousands separators
 -- inside numbers ("2,089 Armor") are dropped before matching.
+-- Two sources of wordings: lines seen in the client, and the ones Wowhead's
+-- Forever database shows (decimal percentages such as "1.0%", "Dodge" with a
+-- capital, green stat lines with no "Equip:"). Both are read.
 local TooltipParse = {}
 ns.TooltipParse = TooltipParse
 
@@ -22,13 +26,19 @@ local PATTERNS = {
   { "^([%+%-])(%d+) Intellect$", "INT", true },
   { "^([%+%-])(%d+) Spirit$", "SPI", true },
   { "^(%d+) Armor$", "armor" },
+  { "^%+(%d+) Armor$", "ARMOR_BONUS" },
   { "^(%d+) Block$", false },
-  { "^Equip: Improves your chance to hit by (%d+)%%%.$", "HIT" },
-  { "^Equip: Improves your chance to get a critical strike by (%d+)%%%.$", "CRIT" },
-  { "^Equip: Improves your chance to hit with spells by (%d+)%%%.$", "SPELL_HIT" },
-  { "^Equip: Improves your chance to get a critical strike with spells by (%d+)%%%.$", "SPELL_CRIT" },
+  { "^%+%d+ %a+ Resistance$", false },
+  { "^%+%d+ All Resistances$", false },
+  { "^%+%d+ to All Resistances$", false },
+  { "^Equip: Improves your chance to hit by (%d+%.?%d*)%%%.$", "HIT" },
+  { "^Equip: Improves your chance to get a critical strike by (%d+%.?%d*)%%%.$", "CRIT" },
+  { "^Equip: Improves your chance to hit with spells by (%d+%.?%d*)%%%.$", "SPELL_HIT" },
+  { "^Equip: Improves your chance to get a critical strike with spells by (%d+%.?%d*)%%%.$", "SPELL_CRIT" },
+  { "^Equip: Increases your attack speed and casting speed by (%d+%.?%d*)%%%.$", "HASTE" },
   { "^Equip: Increases damage and healing done by magical spells and effects by up to (%d+)%.$", "SPELL_DAMAGE" },
   { "^Equip: Increases healing done by spells and effects by up to (%d+)%.$", "HEALING" },
+  { "^Equip: Increases healing done by magical spells and effects by up to (%d+)%.$", "HEALING" },
   { "^Equip: Increases damage done by Fire spells and effects by up to (%d+)%.$", "FIRE_SPELL_DAMAGE" },
   { "^Equip: Increases damage done by Frost spells and effects by up to (%d+)%.$", "FROST_SPELL_DAMAGE" },
   { "^Equip: Increases damage done by Arcane spells and effects by up to (%d+)%.$", "ARCANE_SPELL_DAMAGE" },
@@ -37,16 +47,21 @@ local PATTERNS = {
   { "^Equip: Increases damage done by Holy spells and effects by up to (%d+)%.$", "HOLY_SPELL_DAMAGE" },
   { "^Equip: %+(%d+) Attack Power%.$", "AP" },
   { "^Equip: %+(%d+) ranged Attack Power%.$", "RAP" },
+  { "^%+(%d+) Ranged Attack Power$", "RAP" },
   { "^Equip: Increased Defense %+(%d+)%.$", "DEFENSE" },
-  { "^Equip: Increases your chance to dodge an attack by (%d+)%%%.$", "DODGE" },
-  { "^Equip: Increases your chance to parry an attack by (%d+)%%%.$", "PARRY" },
-  { "^Equip: Increases your chance to block attacks with a shield by (%d+)%%%.$", "BLOCK" },
+  { "^Equip: Increases your chance to [Dd]odge an attack by (%d+%.?%d*)%%%.$", "DODGE" },
+  { "^Equip: Increases your chance to [Pp]arry an attack by (%d+%.?%d*)%%%.$", "PARRY" },
+  { "^Equip: Increases your chance to [Bb]lock attacks with a shield by (%d+%.?%d*)%%%.$", "BLOCK" },
   { "^Equip: Increases the block value of your shield by (%d+)%.$", "BLOCK_VALUE" },
+  { "^%+(%d+) Block Value$", "BLOCK_VALUE" },
   { "^Equip: Restores (%d+) mana per 5 sec%.$", "MP5" },
   { "^Equip: Restores (%d+) health per 5 sec%.$", "HP5" },
   { "^Equip: Restores (%d+) mana every 5 sec%.$", "MP5" },
   { "^Equip: Restores (%d+) health every 5 sec%.$", "HP5" },
+  { "^Restores %+(%d+) mana per 5 sec%.$", "MP5" },
+  { "^Restores %+(%d+) health per 5 sec%.$", "HP5" },
   { "^Equip: Decreases the magical resistances of your spell targets by (%d+)%.$", "SPELL_PENETRATION" },
+  { "^Equip: Your spells pierce (%d+) Magical Resistance%.$", "SPELL_PENETRATION" },
   { "^%((%d+%.?%d*) damage per second%)$", "dps" },
 }
 
@@ -71,8 +86,10 @@ local function addStat(stats, stat, amount)
   if amount > 0 then stats[stat] = (stats[stat] or 0) + amount end
 end
 
--- Lines that mark an effect NeedSense doesn't score.
-local UNSCORED_PREFIXES = { "^Use:", "^Chance on hit:", "^%(%d+%) Set:", "^Equip:" }
+-- Lines that mark an effect NeedSense doesn't score. The last one is a stat
+-- line ("+N ...", "-N ...") no pattern above read: marked, never dropped in
+-- silence, so an unknown wording shows up under /ns test.
+local UNSCORED_PREFIXES = { "^Use:", "^Chance on hit:", "^%(%d+%) Set:", "^Equip:", "^[%+%-]%d" }
 
 local CLASSES_PATTERN = "^Classes: (.+)$"
 
