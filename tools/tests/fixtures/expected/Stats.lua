@@ -38,3 +38,7 @@ ns.Data.Stats["SPELL_HIT"] = {
   name = "Spell hit rating",
   budget = 14,
 }
+ns.Data.Stats["WEAPON_DPS"] = {
+  name = "Weapon damage per second",
+  budget = 1,
+}

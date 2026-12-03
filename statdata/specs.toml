@@ -6,7 +6,8 @@
 # upstream_spec_id: Pawn Forever's specID within the class (statdata/pawn-forever/Weights.lua).
 # spell_ratings: hit and crit rating count as spell hit and spell crit (casters and healers).
 # weapon_dps_from: which upstream DPS key is WEAPON_DPS; "MeleeDps" unless set, hunters use ranged.
-# caps: stat caps, kept from the guide-consensus data (optional; none means no cap).
+# caps: stat caps (optional; none means no cap). Copied from the last guide-consensus build
+# (2026-12-02); they are now maintained by hand here.
 
 [specs.WARRIOR_ARMS]
 class = "WARRIOR"
@@ -344,7 +345,7 @@ spell_ratings = true
 # spell damage, so its weight is floored at the spec's SPELL_DAMAGE weight. Guides that
 # don't list school damage count it as 0 in the average, which left Frost spell damage
 # at a quarter of spell damage for a Frost mage (Coldspire Staff read as a poor fit).
-# Added to the class conversions (consensus step 5). Balance casts Nature and Arcane
+# Added to the class conversions (the game-math floor in weights.py). Balance casts Nature and Arcane
 # and gets both in full; Destruction gets Shadow only (Shadow Bolt); paladins get none.
 [specs.MAGE_ARCANE.conversions]
 ARCANE_SPELL_DAMAGE = { SPELL_DAMAGE = 1 }

@@ -52,3 +52,9 @@ budget = 14
 budget_source = "https://example.test/budget/SPELL_CRIT"
 estimate = false
 
+[stats.WEAPON_DPS]
+name = "Weapon damage per second"
+budget = 1
+budget_source = "estimated; weapon DPS is not an item-budget stat"
+estimate = false
+
