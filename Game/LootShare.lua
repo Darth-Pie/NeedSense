@@ -16,11 +16,11 @@ local _, ns = ...
 --     fields = handle;itemID;encounterID;bossName;winnerGuid;choices, choices =
 --     guid:L:roll joined by ",", L = N (Need), G (Greed) or P (Pass), roll empty
 --     when none; a choice with no Need/Greed/Pass yet is left out; an empty
---     field is a missing value. seq/total numbers the answer's messages, all
---     rolls together (a split roll takes several). Each message stays within
---     255 bytes: a roll whose choices don't fit is split, every part repeating
---     the first five fields. A boss name over 60 bytes escaped is sent empty.
---     Never gains, marks or advice (design 4).
+--     field is a missing value. seq/total numbers the messages that carry ONE
+--     roll: 1/1 for a roll that fits one message. Each message stays within 255
+--     bytes: a roll whose choices don't fit is split (1/3, 2/3, 3/3), every part
+--     repeating the first five fields. A boss name over 60 bytes escaped is sent
+--     empty. Never gains, marks or advice (design 4).
 --
 -- Escaping (run and boss names): "%", ";", ",", "|", control characters and, in
 -- the LOOTREQ run name only, " " are written as "%" and two upper-case hex
@@ -38,9 +38,13 @@ local _, ns = ...
 --
 -- Receiving: only the client that sent reqId merges (pending requests of this
 -- group session, dropped by leaving the group or by a LootLog.Clear() since the
--- request went out); everyone else only notes the reqId as seen. Messages are collected
--- per reqId and sender, and once all `total` have arrived, LootLog.Merge(run,
--- records) adds the rolls it doesn't hold (shared, done, no gains or marks).
+-- request went out); everyone else only notes the reqId as seen. Each roll is
+-- merged as soon as all its parts have arrived (in any order; a repeated part is
+-- ignored), so a lost message costs only its own roll: LootLog.Merge(run, { record })
+-- adds it unless the log holds it (shared, done, no gains or marks). Parts of
+-- incomplete rolls wait per reqId, sender and handle, at most MAX_OPEN_ROLLS at a
+-- time (parts of a further roll are dropped until one completes); they go with the
+-- request (a Clear) or the session.
 -- Choice names and classes come from our roster. itemLink: GetItemInfo(itemID)'s
 -- second return (C_Item's, else the global, existence-checked) when the client
 -- has the item cached, else the plain string "item:<id>".
@@ -51,7 +55,8 @@ local SEND_PER_SEC = 4
 local MAX_COMM = 255         -- bytes in one addon message
 local SEQ_RESERVE = 9        -- bytes kept for "<seq>/<total>" ("9999/9999")
 local MAX_BOSS_BYTES = 60    -- an escaped boss name longer than this is sent empty
-local MAX_PARTS = 2000       -- an answer announcing more messages is ignored
+local MAX_PARTS = 20         -- a roll announcing more messages is ignored (40 choices take ~6)
+local MAX_OPEN_ROLLS = 20    -- incomplete rolls held at once
 local MAX_SEEN = 200         -- reqIds remembered per session
 local LETTER = { need = "N", greed = "G", pass = "P" }
 local CHOICE = { N = "need", G = "greed", P = "pass" }
@@ -60,13 +65,14 @@ local sessionId              -- the roster session the tables below belong to
 local requestedSession       -- the session our LOOTREQ was scheduled in
 local pending = {}           -- [reqId] = { run, clears }: our own requests this session
 local seen, seenCount = {}, 0 -- [reqId] = true: a LOOT for it was seen
-local parts = {}             -- [reqId .. " " .. sender] = { total, got, bodies = { [seq] = fields } }
+local parts, openRolls = {}, 0 -- [reqId .. " " .. sender .. " " .. handle] =
+                             --   { reqId, total, got, bodies = { [seq] = fields } }
 
 local function sync()
   local id = ns.Roster.Session().id
   if id ~= sessionId then
     sessionId = id
-    pending, seen, seenCount, parts = {}, {}, 0, {}
+    pending, seen, seenCount, parts, openRolls = {}, {}, 0, {}, 0
   end
 end
 
@@ -141,10 +147,12 @@ local function choicesOf(record)
   return out
 end
 
--- The bodies (fields) of the messages answering for `run`, `room` bytes each at most.
+-- The bodies (fields) of the messages answering for `run`, one list per done roll,
+-- `room` bytes each at most.
 local function bodiesFor(run, room)
-  local bodies = {}
+  local perRoll = {}
   for _, r in ipairs(run.rolls) do
+    local bodies = {}
     if r.done then
       local enc = tonumber(r.encounterID)
       local boss = enc and type(run.bosses) == "table" and run.bosses[enc]
@@ -165,8 +173,9 @@ local function bodiesFor(run, room)
         bodies[#bodies + 1] = base .. chunk
       end
     end
+    if #bodies > 0 then perRoll[#perRoll + 1] = bodies end
   end
-  return bodies
+  return perRoll
 end
 
 local function sendInBursts(texts, id)
@@ -189,9 +198,10 @@ local function answer(reqId, name, id)
   local head = ns.Announce.CommHead("LOOT")
   if not run or run.instance ~= name or not head then return end
   local room = MAX_COMM - #head - #reqId - SEQ_RESERVE - 3 -- three spaces
-  local bodies = bodiesFor(run, room)
   local texts = {}
-  for i, body in ipairs(bodies) do texts[i] = reqId .. " " .. i .. "/" .. #bodies .. " " .. body end
+  for _, bodies in ipairs(bodiesFor(run, room)) do
+    for i, body in ipairs(bodies) do texts[#texts + 1] = reqId .. " " .. i .. "/" .. #bodies .. " " .. body end
+  end
   sendInBursts(texts, id)
 end
 
@@ -236,36 +246,38 @@ local function linkFor(id)
   return "item:" .. id
 end
 
--- The records an answer's bodies describe, in order; parts of one roll joined.
-local function recordsOf(bodies)
+-- The record one roll's parts describe (bodies[1..n], split by ";" already): the
+-- first part's head fields, every part's choices.
+local function recordOf(handle, bodies)
   local members = ns.Roster.Members()
-  local list, byHandle = {}, {}
-  for _, body in ipairs(bodies) do
-    local f = split(body, ";")
-    local handle = tonumber(f[1])
-    if handle then
-      local rec = byHandle[handle]
-      if not rec then
-        local itemId = tonumber(f[2])
-        local boss = f[4] and unescape(f[4]) or ""
-        rec = {
-          handle = handle, itemLink = itemId and linkFor(itemId) or nil, encounterID = tonumber(f[3]),
-          bossName = boss ~= "" and boss or nil, winner = f[5] ~= "" and f[5] or nil, choices = {},
-        }
-        byHandle[handle] = rec
-        list[#list + 1] = rec
-      end
-      for _, entry in ipairs(split(f[6] or "", ",")) do
-        local guid, letter, roll = entry:match("^([^:]+):(%a?):(%d*)")
-        if guid and not rec.choices[guid] then
-          local m = members[guid]
-          rec.choices[guid] = { name = m and m.name, class = m and m.class, choice = CHOICE[letter],
-            roll = tonumber(roll) }
-        end
+  local f = bodies[1]
+  local itemId = tonumber(f[2])
+  local boss = f[4] and unescape(f[4]) or ""
+  local rec = {
+    handle = handle, itemLink = itemId and linkFor(itemId) or nil, encounterID = tonumber(f[3]),
+    bossName = boss ~= "" and boss or nil, winner = f[5] ~= "" and f[5] or nil, choices = {},
+  }
+  for _, part in ipairs(bodies) do
+    for _, entry in ipairs(split(part[6] or "", ",")) do
+      local guid, letter, roll = entry:match("^([^:]+):(%a?):(%d*)")
+      if guid and not rec.choices[guid] then
+        local m = members[guid]
+        rec.choices[guid] = { name = m and m.name, class = m and m.class, choice = CHOICE[letter],
+          roll = tonumber(roll) }
       end
     end
   end
-  return list
+  return rec
+end
+
+-- Drops the incomplete rolls waiting for `reqId`.
+local function dropParts(reqId)
+  for key, buffer in pairs(parts) do
+    if buffer.reqId == reqId then
+      parts[key] = nil
+      openRolls = openRolls - 1
+    end
+  end
 end
 
 local function onLoot(guid, tail)
@@ -280,22 +292,33 @@ local function onLoot(guid, tail)
   if not req then return end
   if req.clears ~= ns.LootLog.Clears() then -- the user cleared the recap since asking
     pending[reqId] = nil
+    dropParts(reqId)
     return
   end
   seq, total = tonumber(seq), tonumber(total)
   if seq < 1 or seq > total or total > MAX_PARTS then return end
-  local key = reqId .. " " .. guid
+  local f = split(fields, ";")
+  local handle = tonumber(f[1])
+  if not handle then return end
+  if total == 1 then
+    ns.LootLog.Merge(req.run, { recordOf(handle, { f }) })
+    return
+  end
+  local key = reqId .. " " .. guid .. " " .. handle
   local buffer = parts[key]
   if not buffer then
-    buffer = { total = total, got = 0, bodies = {} }
+    if openRolls >= MAX_OPEN_ROLLS then return end
+    buffer = { reqId = reqId, total = total, got = 0, bodies = {} }
     parts[key] = buffer
+    openRolls = openRolls + 1
   end
   if buffer.total ~= total or buffer.bodies[seq] then return end
-  buffer.bodies[seq] = fields
+  buffer.bodies[seq] = f
   buffer.got = buffer.got + 1
   if buffer.got < total then return end
   parts[key] = nil
-  ns.LootLog.Merge(req.run, recordsOf(buffer.bodies))
+  openRolls = openRolls - 1
+  ns.LootLog.Merge(req.run, { recordOf(handle, buffer.bodies) })
 end
 
 ns.Announce.OnComm("LOOTREQ", onRequest)

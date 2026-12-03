@@ -215,8 +215,8 @@ function TestLootShare:test_candidate_answers_after_rank_delay()
   lu.assertEquals(comms("LOOT"), {})
   WOW.advance(0.01)
   lu.assertEquals(comms("LOOT"), {
-    "LOOT test " .. SELF .. " abc123 1/2 " .. ANSWER_1,
-    "LOOT test " .. SELF .. " abc123 2/2 " .. ANSWER_2,
+    "LOOT test " .. SELF .. " abc123 1/1 " .. ANSWER_1, -- seq/total numbers one roll's messages
+    "LOOT test " .. SELF .. " abc123 1/1 " .. ANSWER_2,
   })
   lu.assertEquals(WOW.addonSent[1].chatType, "PARTY")
 end
@@ -227,8 +227,8 @@ function TestLootShare:test_answer_sends_only_done_records_without_gains_or_mark
   WOW.advance(10)
   local sent = comms("LOOT")
   lu.assertEquals(#sent, 2)
-  lu.assertStrContains(sent[1], " 1/2 100;")
-  lu.assertStrContains(sent[2], " 2/2 101;")
+  lu.assertStrContains(sent[1], " 1/1 100;")
+  lu.assertStrContains(sent[2], " 1/1 101;")
   -- the fields are exactly the design's list: six, none of them a gain, mark or advice
   for _, msg in ipairs(sent) do
     local fields = msg:match("^LOOT %S+ %S+ %S+ %S+ (.*)$")
@@ -263,7 +263,7 @@ function TestLootShare:test_answer_cancelled_when_another_started()
   answererReady(self)
   request(KAE, "abc123", "Maraudon", 0)
   WOW.advance(1)
-  loot(ZED, "abc123", 1, 2, ANSWER_1) -- ZED (rank 1) started answering
+  loot(ZED, "abc123", 1, 1, ANSWER_1) -- ZED (rank 1) started answering
   request(KAE, "def456", "Maraudon", 0)
   loot(ZED, "ffffff", 1, 1, ANSWER_2) -- another request's answer cancels nothing
   WOW.advance(10)
@@ -291,7 +291,7 @@ function TestLootShare:test_answer_rate_limited()
   lu.assertEquals(#comms("LOOT"), 10)
   WOW.advance(5)
   lu.assertEquals(#comms("LOOT"), 10)
-  lu.assertStrContains(comms("LOOT")[10], " 10/10 110;6540;;;" .. ZED .. ";")
+  lu.assertStrContains(comms("LOOT")[10], " 1/1 110;6540;;;" .. ZED .. ";")
 end
 
 -- Receiving ---------------------------------------------------------------------------------
@@ -318,8 +318,8 @@ function TestLootShare:test_only_requester_merges()
   local reqId = requesterReady(self)
   WOW.advance(1)
   local before = copy(NeedSenseDB.loot)
-  loot(ZED, "abc123", 1, 2, ANSWER_1) -- KAE's request, ZED answering: we are a bystander
-  loot(ZED, "abc123", 2, 2, ANSWER_2)
+  loot(ZED, "abc123", 1, 1, ANSWER_1) -- KAE's request, ZED answering: we are a bystander
+  loot(ZED, "abc123", 1, 1, ANSWER_2)
   lu.assertEquals(NeedSenseDB.loot, before)
   loot(ZED, reqId, 1, 1, ANSWER_2) -- control: our own request's answer merges
   lu.assertEquals(#runs()[1].rolls, 1)
@@ -333,8 +333,8 @@ function TestLootShare:test_merge_adds_missing_keeps_own()
   lu.assertNotNil(own.marks, "control: and a mark")
   WOW.advance(5)
   -- roll 100 again, with data that disagrees with ours (another winner, other choices)
-  loot(ZED, reqId, 1, 2, "100;6540;425;Celebras the Cursed;" .. GROK .. ";" .. GROK .. ":N:99")
-  loot(ZED, reqId, 2, 2, ANSWER_1:gsub("^100;", "101;"):gsub(";6540;", ";70011;"))
+  loot(ZED, reqId, 1, 1, "100;6540;425;Celebras the Cursed;" .. GROK .. ";" .. GROK .. ":N:99")
+  loot(ZED, reqId, 1, 1, ANSWER_1:gsub("^100;", "101;"):gsub(";6540;", ";70011;"))
   local rolls = runs()[1].rolls
   lu.assertEquals(#rolls, 2)
   lu.assertEquals(rolls[1], own)
@@ -354,10 +354,10 @@ function TestLootShare:test_merge_key_fallback()
   local reqId = requesterReady(self, true) -- our roll 100: Willow Pants, Celebras (425), won by Zed
   -- the same roll under another handle (the clients saw different handles): matched by
   -- encounterID + item ID + winner GUID, so not added
-  loot(ZED, reqId, 1, 3, "900;6540;425;Celebras the Cursed;" .. ZED .. ";" .. ZED .. ":N:12")
+  loot(ZED, reqId, 1, 1, "900;6540;425;Celebras the Cursed;" .. ZED .. ";" .. ZED .. ":N:12")
   -- the same item and boss with another winner, or another boss: different rolls
-  loot(ZED, reqId, 2, 3, "901;6540;425;Celebras the Cursed;" .. KAE .. ";" .. KAE .. ":N:40")
-  loot(ZED, reqId, 3, 3, "902;6540;426;Landslide;" .. KAE .. ";" .. KAE .. ":N:7")
+  loot(ZED, reqId, 1, 1, "901;6540;425;Celebras the Cursed;" .. KAE .. ";" .. KAE .. ":N:40")
+  loot(ZED, reqId, 1, 1, "902;6540;426;Landslide;" .. KAE .. ";" .. KAE .. ":N:7")
   local handles = {}
   for i, r in ipairs(runs()[1].rolls) do handles[i] = r.handle end
   lu.assertEquals(handles, { 100, 901, 902 })
@@ -367,9 +367,12 @@ end
 -- that arrives after Clear or after leaving the group writes nothing.
 function TestLootShare:test_answer_after_clear_or_leaving_merges_nothing()
   local reqId = requesterReady(self, true)
-  loot(ZED, reqId, 1, 2, ANSWER_2) -- the first part arrives before Clear
+  local SPLIT_1 = "102;6540;425;Celebras the Cursed;" .. ZED .. ";" .. ZED .. ":N:46"
+  local SPLIT_2 = "102;6540;425;Celebras the Cursed;" .. ZED .. ";" .. KAE .. ":G:30"
+  loot(ZED, reqId, 1, 2, SPLIT_1) -- roll 102's first part arrives before Clear
   self.ns.LootLog.Clear()
-  loot(ZED, reqId, 2, 2, ANSWER_1:gsub("^100;", "102;"))
+  loot(ZED, reqId, 2, 2, SPLIT_2) -- its second part, after
+  loot(ZED, reqId, 1, 1, ANSWER_2) -- and a whole roll, after
   lu.assertEquals(runs(), {})
   -- a new roll after Clear starts a new run, and the old answer still writes nothing
   open(5, 500, RING_API)
@@ -382,6 +385,50 @@ function TestLootShare:test_answer_after_clear_or_leaving_merges_nothing()
   join({ SELF, ZED, KAE, GROK }) -- back in a group: a new session
   loot(ZED, reqId, 1, 1, ANSWER_2)
   lu.assertEquals(runs(), {})
+end
+
+-- seq/total numbers one roll's messages: a split roll merges once all its parts are
+-- in, and a lost message costs only its own roll.
+function TestLootShare:test_split_roll_merges_when_complete_and_lost_part_costs_only_its_roll()
+  local reqId = requesterReady(self)
+  -- a different item per roll: the fallback key would make them one roll otherwise
+  local function head(handle) return handle .. ";" .. (70000 + handle) .. ";425;Celebras the Cursed;" .. ZED .. ";" end
+  loot(ZED, reqId, 1, 1, head(101) .. ZED .. ":N:46")
+  loot(ZED, reqId, 1, 2, head(102) .. ZED .. ":N:46") -- roll 102's second part is lost
+  loot(ZED, reqId, 1, 3, head(103) .. ZED .. ":N:46")
+  loot(ZED, reqId, 3, 3, head(103) .. GROK .. ":P:") -- parts may arrive out of order
+  local function handles()
+    local out = {}
+    for i, r in ipairs(runs()[1].rolls) do out[i] = r.handle end
+    return out
+  end
+  lu.assertEquals(handles(), { 101 }, "roll 103 waits for its part 2")
+  loot(ZED, reqId, 2, 3, head(103) .. KAE .. ":G:30")
+  loot(ZED, reqId, 1, 1, head(104) .. ZED .. ":N:46")
+  lu.assertEquals(handles(), { 101, 103, 104 })
+  lu.assertEquals(runs()[1].rolls[2].choices, {
+    [ZED] = { name = "Zed Ironfoot", class = "WARRIOR", choice = "need", roll = 46 },
+    [KAE] = { name = "Kaelith", class = "MAGE", choice = "greed", roll = 30 },
+    [GROK] = { name = "Grok", class = "WARLOCK", choice = "pass" },
+  })
+  loot(ZED, reqId, 1, 2, head(102) .. ZED .. ":N:46") -- a repeated part changes nothing
+  lu.assertEquals(handles(), { 101, 103, 104 })
+end
+
+-- Incomplete rolls are held per request, sender and handle, at most MAX_OPEN_ROLLS (20)
+-- at a time: parts of a 21st open roll are dropped, and a finished roll frees its place.
+function TestLootShare:test_incomplete_rolls_buffer_bounded()
+  local reqId = requesterReady(self)
+  local function part(handle, seq)
+    return handle .. ";" .. (70000 + handle) .. ";0;;" .. ZED .. ";" .. ZED .. ":G:" .. seq
+  end
+  for h = 1, 21 do loot(ZED, reqId, 1, 2, part(200 + h, 1)) end
+  for h = 1, 21 do loot(ZED, reqId, 2, 2, part(200 + h, 2)) end
+  lu.assertEquals(#runs()[1].rolls, 20)
+  lu.assertEquals(runs()[1].rolls[20].handle, 220)
+  loot(ZED, reqId, 1, 2, part(221, 1)) -- room again: roll 221, sent anew, completes
+  loot(ZED, reqId, 2, 2, part(221, 2))
+  lu.assertEquals(#runs()[1].rolls, 21)
 end
 
 function TestLootShare:test_uncached_item_stored_as_item_string()
