@@ -125,6 +125,23 @@ function TestLootPage:test_model_roll_rows()
   lu.assertEquals(m.sections[3].rolls[1].winner.gainText, "+5%")
 end
 
+-- Task 11 fix: a name comes from the current roster first, else the name stored with
+-- the choice (a shared record carries the sender's), else "?".
+function TestLootPage:test_names_prefer_roster_then_stored_then_unknown()
+  local BRAM, GONE = "Player-1-00000007", "Player-1-00000006" -- neither is in the group now
+  local rolls = newest().rolls
+  rolls[1].choices[ZED].name = "Zed-Old" -- the roster says "Zed"
+  rolls[3].shared, rolls[3].gains, rolls[3].winner = true, nil, BRAM
+  rolls[3].choices = { [BRAM] = choice("Bram", nil, "need", 61), [GONE] = choice(nil, nil, "greed", 12) }
+  local m = self.ns.LootPage.Model()
+  lu.assertEquals(m.sections[2].rolls[1].winner.name, "Zed")
+  local trash = m.sections[3].rolls[1]
+  lu.assertEquals(trash.winner.name, "Bram")
+  lu.assertEquals(trash.others, "? ? (Greed)")
+  lu.assertStrContains(table.concat(self.ns.LootPage.PostLines(), "\n"), "Trash: " .. CLOAK .. " " .. ARROW .. " Bram")
+  lu.assertStrContains(self.ns.LootPage.CopyText(), "- Thornweave Cloak: Bram (Need 61, ?). ? ? (Greed).")
+end
+
 function TestLootPage:test_model_mark_uses_the_marks_own_numbers_and_guess()
   local rolls = newest().rolls
   rolls[1].marks[ZED].guess = true

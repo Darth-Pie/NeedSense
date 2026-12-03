@@ -14,19 +14,22 @@ local _, ns = ...
 --     the rolls of our newest run of that name (0 when none).
 --   LOOT <version> <guid> <reqId> <seq>/<total> <fields>
 --     fields = handle;itemID;encounterID;bossName;winnerGuid;choices, choices =
---     guid:L:roll joined by ",", L = N (Need), G (Greed) or P (Pass), roll empty
---     when none; a choice with no Need/Greed/Pass yet is left out; an empty
+--     guid:L:roll:name joined by ",", L = N (Need), G (Greed) or P (Pass), roll
+--     empty when none, name the chooser's name without its realm (left out with
+--     its ":" when unknown), so a requester whose group no longer holds them
+--     still shows it; a choice with no Need/Greed/Pass yet is left out; an empty
 --     field is a missing value. seq/total numbers the messages that carry ONE
 --     roll: 1/1 for a roll that fits one message. Each message stays within 255
 --     bytes: a roll whose choices don't fit is split (1/3, 2/3, 3/3), every part
 --     repeating the first five fields. A boss name over 60 bytes escaped is sent
 --     empty. Never gains, marks or advice (design 4).
 --
--- Escaping (run and boss names): "%", ";", ",", "|", control characters and, in
--- the LOOTREQ run name only, " " are written as "%" and two upper-case hex
--- digits; the receiver turns every "%XX" back. A later version may add fields at
--- the end only: extra tokens after count, extra fields after choices and extra
--- ":"-parts after a roll are ignored.
+-- Escaping (run, boss and chooser names): "%", ";", ",", "|", control characters,
+-- in a chooser's name also ":", and in the LOOTREQ run name also " " are written
+-- as "%" and two upper-case hex digits; the receiver turns every "%XX" back. A
+-- later version may add fields at the end only: extra tokens after count, extra
+-- fields after choices and extra ":"-parts after the name are ignored, and an
+-- older sender's choice without a name (guid:L:roll) still parses.
 --
 -- Who answers: every announce-on client whose newest run has the requested name
 -- and more than count rolls. It ranks itself by GUID among Announce.Users() minus
@@ -45,7 +48,8 @@ local _, ns = ...
 -- incomplete rolls wait per reqId, sender and handle, at most MAX_OPEN_ROLLS at a
 -- time (parts of a further roll are dropped until one completes); they go with the
 -- request (a Clear) or the session.
--- Choice names and classes come from our roster. itemLink: GetItemInfo(itemID)'s
+-- A choice's name is the one sent (else our roster's), its class our roster's
+-- (none for a player no longer in the group). itemLink: GetItemInfo(itemID)'s
 -- second return (C_Item's, else the global, existence-checked) when the client
 -- has the item cached, else the plain string "item:<id>".
 local LootShare = {}
@@ -79,6 +83,7 @@ end
 local function hex(c) return string.format("%%%02X", c:byte()) end
 local function escape(s) return (s:gsub("[%%;,|%c]", hex)) end
 local function escapeRun(s) return (s:gsub("[%%;,|%c ]", hex)) end
+local function escapeName(s) return (s:gsub("[%%;,|:%c]", hex)) end
 local function unescape(s)
   return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
 end
@@ -143,6 +148,9 @@ local function choicesOf(record)
   for i, guid in ipairs(guids) do
     local c = record.choices[guid]
     out[i] = guid .. ":" .. LETTER[c.choice] .. ":" .. (tonumber(c.roll) and tostring(c.roll) or "")
+    -- the name without its realm: the roster joins them with a space, chat lines with "-"
+    local name = type(c.name) == "string" and ns.Addon.Readable(c.name) and c.name:match("^[^%s%-]+")
+    if name then out[i] = out[i] .. ":" .. escapeName(name) end
   end
   return out
 end
@@ -259,11 +267,12 @@ local function recordOf(handle, bodies)
   }
   for _, part in ipairs(bodies) do
     for _, entry in ipairs(split(part[6] or "", ",")) do
-      local guid, letter, roll = entry:match("^([^:]+):(%a?):(%d*)")
+      local guid, letter, roll, name = entry:match("^([^:]+):(%a?):(%d*):?([^:]*)")
       if guid and not rec.choices[guid] then
         local m = members[guid]
-        rec.choices[guid] = { name = m and m.name, class = m and m.class, choice = CHOICE[letter],
-          roll = tonumber(roll) }
+        name = unescape(name or "")
+        if name == "" then name = m and m.name end
+        rec.choices[guid] = { name = name, class = m and m.class, choice = CHOICE[letter], roll = tonumber(roll) }
       end
     end
   end

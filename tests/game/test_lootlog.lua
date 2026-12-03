@@ -713,6 +713,24 @@ function TestLootLog:test_merge_stores_shared_records_done()
   lu.assertIs(runs()[1].rolls[2].done, true)
 end
 
+-- The fallback key (encounterID + item ID + winner) applies only to boss rolls: two
+-- trash rolls of one item won by one player are two rolls, matched by handle only.
+function TestLootLog:test_merge_fallback_only_for_boss_rolls()
+  local function rec(handle, enc)
+    return { handle = handle, itemLink = CLOAK_CHAT, encounterID = enc, winner = ZED, choices = {} }
+  end
+  local added = self.ns.LootLog.Merge("Maraudon", {
+    rec(301, 0), rec(302, 0), -- trash, twice
+    rec(303, nil), rec(304, nil), -- not tied to an encounter, twice
+    rec(305, 425), rec(306, 425), -- a boss: the second is the same roll under another handle
+    rec(301, 0), -- the same handle again: still one
+  })
+  lu.assertEquals(added, 5)
+  local handles = {}
+  for i, r in ipairs(runs()[1].rolls) do handles[i] = r.handle end
+  lu.assertEquals(handles, { 301, 302, 303, 304, 305 })
+end
+
 function TestLootLog:test_settle_skips_shared_records()
   open(1, 100, PANTS_API)
   drop(426, 100)

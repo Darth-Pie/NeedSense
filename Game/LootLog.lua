@@ -31,8 +31,8 @@ local addonName, ns = ...
 --   LootLog.Judged (the judge callback), LOOT_ROLLS_COMPLETE, ENCOUNTER_END
 --     (guarded, P47): update a record or run that exists, never create one.
 --   LootLog.Merge (Game/LootShare.lua, Task 11): adds shared records whose key
---     isn't present (the handle anywhere, or encounterID + item ID + winner in
---     the target run), stored done; settle() skips shared records.
+--     isn't present (the handle anywhere, or for a boss roll encounterID + item
+--     ID + winner in the target run), stored done; settle() skips shared records.
 --   Clear, GROUP_LEFT, a roster rebuild with IsInGroup() false, and the load
 --     check: remove every run. The load check, after ADDON_LOADED, waits until
 --     it is conclusive: it keeps the runs once a saved member other than the
@@ -456,9 +456,11 @@ end
 
 -- The merge key's fallback (design 6.7): a record of `run` with the same
 -- encounterID, item ID and winner GUID (nil compares equal to nil) is the same
--- roll seen under another handle. Needs an item ID.
+-- roll seen under another handle. Boss rolls only (encounterID > 0): two trash
+-- rolls of one item won by one player are two rolls, matched by handle alone.
+-- Needs an item ID.
 local function sameRoll(run, enc, itemId, winner)
-  if not run or not itemId then return false end
+  if not run or not itemId or not enc or enc <= 0 then return false end
   for _, r in ipairs(run.rolls) do
     if r.encounterID == enc and r.winner == winner and itemIdOf(r.itemLink) == itemId then return true end
   end

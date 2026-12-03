@@ -150,9 +150,11 @@ local function playThreeRolls(ns)
   lu.assertNotNil(own[1].said, "control: and NeedSense's advice")
 end
 
-local ANSWER_1 = "100;6540;425;Celebras the Cursed;" .. ZED .. ";" .. ZED .. ":N:46," .. SELF .. ":P:,"
-  .. KAE .. ":G:30"
-local ANSWER_2 = "101;70011;0;;" .. KAE .. ";" .. KAE .. ":G:30"
+-- Each choice carries the chooser's name, realm stripped ("Zed Ironfoot" is Zed of
+-- realm Ironfoot), so a requester whose roster lacks them still shows it.
+local ANSWER_1 = "100;6540;425;Celebras the Cursed;" .. ZED .. ";" .. ZED .. ":N:46:Zed," .. SELF .. ":P::Leaf,"
+  .. KAE .. ":G:30:Kaelith"
+local ANSWER_2 = "101;70011;0;;" .. KAE .. ";" .. KAE .. ":G:30:Kaelith"
 
 -- The requester's party: SELF plus the three others, every one a known peer.
 local function answererReady(self)
@@ -341,13 +343,40 @@ function TestLootShare:test_merge_adds_missing_keeps_own()
   lu.assertEquals(rolls[2], {
     handle = 101, itemLink = CLOAK_API, encounterID = 425, openedAt = WOW.epoch + 8, winner = ZED,
     done = true, shared = true,
-    choices = {
-      [ZED] = { name = "Zed Ironfoot", class = "WARRIOR", choice = "need", roll = 46 },
+    choices = { -- the sent names; classes from our roster
+      [ZED] = { name = "Zed", class = "WARRIOR", choice = "need", roll = 46 },
       [SELF] = { name = "Leaf", class = "DRUID", choice = "pass" },
       [KAE] = { name = "Kaelith", class = "MAGE", choice = "greed", roll = 30 },
     },
   })
   lu.assertEquals(runs()[1].bosses, { [425] = "Celebras the Cursed" })
+end
+
+-- The main user of sharing joined mid-run, often in place of someone who left: that
+-- player's win shows with the name the answer carried, on the page and in the Post line.
+function TestLootShare:test_departed_winner_name_shows_after_merge()
+  local BRAM = "Player-1-00000007" -- not in our group
+  local reqId = requesterReady(self)
+  loot(ZED, reqId, 1, 1, "101;70011;425;Celebras the Cursed;" .. BRAM .. ";" .. BRAM .. ":N:61:Bram,"
+    .. KAE .. ":G:30:Kaelith")
+  lu.assertEquals(runs()[1].rolls[1].choices[BRAM], { name = "Bram", choice = "need", roll = 61 })
+  self.ns.Hub.Show("Loot")
+  local row = NeedSenseHub.pages.loot.rows[1]
+  lu.assertTrue(row:IsShown())
+  lu.assertStrContains(row.winner:GetText(), "Bram " .. string.char(194, 183) .. " Need 61")
+  lu.assertStrContains(self.ns.LootPage.PostLines()[1], CLOAK_API .. " " .. ARROW .. " Bram")
+  lu.assertStrContains(self.ns.LootPage.CopyText(), "- Thornweave Cloak: Bram (Need 61, ?).")
+  lu.assertEquals(WOW.errors, {})
+end
+
+-- An older sender's choice has three ':'-parts: it still parses, the name from our roster.
+function TestLootShare:test_three_part_choice_still_parses()
+  local reqId = requesterReady(self)
+  loot(ZED, reqId, 1, 1, "101;70011;0;;" .. KAE .. ";" .. KAE .. ":G:30," .. ZED .. ":N:12:Zed:extra")
+  lu.assertEquals(runs()[1].rolls[1].choices, {
+    [KAE] = { name = "Kaelith", class = "MAGE", choice = "greed", roll = 30 },
+    [ZED] = { name = "Zed", class = "WARRIOR", choice = "need", roll = 12 }, -- a 5th part is ignored
+  })
 end
 
 function TestLootShare:test_merge_key_fallback()
@@ -538,21 +567,32 @@ function TestLootShare:test_long_roll_splits()
   lu.assertEquals(count, 40)
 end
 
+local ODD = "Player-1-00000003" -- a name holding every separator, to test escaping
+PEOPLE[ODD] = { first = "Ka:e,l;%", last = "Some Realm", class = "ROGUE" }
+
 function TestLootShare:test_names_with_separators_round_trip()
   local BOSS = "Celebras; the, Cursed 100% |x"
-  local sent = answerOf({ ZED, SELF, KAE }, false, function()
+  local sent = answerOf({ ZED, SELF, KAE, ODD }, false, function()
     open(1, 100, PANTS_API)
     drop(425, 100)
+    chat("100", "Kaelith has selected Greed for: " .. PANTS_CHAT, KAE)
+    chat("100", "Greed Roll - 30 for " .. PANTS_CHAT .. " by Kaelith", KAE)
+    chat("100", "Ka:e,l;% Some Realm passed on: " .. PANTS_CHAT, ODD)
     chat("100", "Kaelith won: " .. PANTS_CHAT, KAE)
     complete(100)
     WOW.fire("ENCOUNTER_END", 425, BOSS, 1, 5, 1)
   end)
   lu.assertEquals(sent, {
-    "LOOT test " .. ZED .. " abc123 1/1 100;6540;425;Celebras%3B the%2C Cursed 100%25 %7Cx;" .. KAE .. ";",
+    "LOOT test " .. ZED .. " abc123 1/1 100;6540;425;Celebras%3B the%2C Cursed 100%25 %7Cx;" .. KAE .. ";"
+      .. ODD .. ":P::Ka%3Ae%2Cl%3B%25," .. KAE .. ":G:30:Kaelith",
   })
-  replay({ SELF, ZED, KAE }, false, sent)
+  -- the requester's group no longer holds Kaelith or the odd name: the sent names stay
+  replay({ SELF, ZED }, false, sent)
   lu.assertEquals(runs()[1].bosses, { [425] = BOSS })
-  lu.assertEquals(runs()[1].rolls[1].choices, {})
+  lu.assertEquals(runs()[1].rolls[1].choices, {
+    [KAE] = { name = "Kaelith", choice = "greed", roll = 30 },
+    [ODD] = { name = "Ka:e,l;%", choice = "pass" },
+  })
 end
 
 function TestLootShare:test_run_name_escaped_in_request()

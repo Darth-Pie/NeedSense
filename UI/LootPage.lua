@@ -119,7 +119,11 @@ local function rowsByGuid(gains)
   return by
 end
 
+-- The current roster's name first (Task 11: a shared record stores the sender's short
+-- name), else the name stored with the choice, else the gains row's, else "?".
 local function nameOf(record, guid, by)
+  local m = ns.Roster.Members()[guid]
+  if m and readable(m.name) then return m.name end
   local c = record.choices and record.choices[guid]
   if c and readable(c.name) then return c.name end
   local r = by[guid]
