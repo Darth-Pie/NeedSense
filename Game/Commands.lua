@@ -179,7 +179,7 @@ local repliedAt = {} -- [guid .. " " .. kind] = GetTime() of the last !ns whispe
 local function reply(guid, sender, kind, lines)
   if not ns.Announce.IsAnnouncer() then return end
   if guid == UnitGUID("player") then
-    for _, line in ipairs(lines) do print(line) end
+    for _, line in ipairs(lines) do ns.Print(line) end
     return
   end
   if not ns.Defaults.announce or not ns.Addon.Readable(sender) then return end

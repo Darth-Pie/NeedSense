@@ -471,8 +471,14 @@ end
 function TestCommands:test_bang_ns_own_request_prints_locally_when_announcer()
   chat("!ns", "CHAT_MSG_PARTY", SELF)
   lu.assertEquals(#WOW.sent, 0)
-  lu.assertEquals(#WOW.printed, 1)
-  lu.assertStrContains(WOW.printed[1], "Spec words for Warrior:")
+  local p = self.ns.Players.Build(SELF)
+  local info = p and { specId = p.lootSpec, source = p.lootSpecSource, guessed = p.roleUnclear or not p.lootSpec }
+    or { guessed = true }
+  local want = {}
+  for i, line in ipairs(self.ns.Format.HelpReply(info, "WARRIOR", self.ns.Data)) do want[i] = iconned(self.ns, line) end
+  lu.assertEquals(#want, 1)
+  lu.assertStrContains(want[1], "Spec words for Warrior:")
+  lu.assertEquals(WOW.printed, want)
 end
 
 -- Review finding 3: when another NeedSense is the announcer it whispers the
