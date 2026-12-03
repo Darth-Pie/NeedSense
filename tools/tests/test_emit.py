@@ -7,7 +7,7 @@ import pytest
 from needsense_data.__main__ import main
 
 EXPECTED = Path(__file__).parent / "fixtures" / "expected"
-FILES = ("Stats.lua", "Classes.lua", "Specs.lua")
+FILES = ("Stats.lua", "Classes.lua", "Specs.lua", "Sets.lua")
 LUA = shutil.which("lua5.1") or shutil.which("luajit")
 
 

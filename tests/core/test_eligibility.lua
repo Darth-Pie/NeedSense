@@ -39,6 +39,25 @@ function TestEligibility:test_class_restricted_item()
   lu.assertTrue(E().CanUse(P("MAGE"), F.item({ classes = { MAGE = true } }), F.data))
 end
 
+-- R59: a piece of a class set that names no class on its tooltip carries
+-- item.setClass (the reader sets it from ns.Data.SetClass). It is tier 1 for
+-- that class only. A priority, not a lock: the other classes can still use it.
+function TestEligibility:test_set_piece_is_tier1_for_its_class_only()
+  local vest = F.item({ slot = "CHEST", armorType = "LEATHER", setClass = "DRUID" })
+  lu.assertEquals(E().Tier(P("DRUID"), vest, F.data), 1)
+  lu.assertEquals(E().Tier(P("ROGUE"), vest, F.data), 2)
+  lu.assertTrue(E().CanUse(P("ROGUE"), vest, F.data))
+  -- the armor rule still applies to the set's own class
+  local cloth = F.item({ slot = "CHEST", armorType = "CLOTH", setClass = "DRUID" })
+  lu.assertEquals(E().Tier(P("DRUID"), cloth, F.data), 2)
+  -- a set piece that is not armor
+  local ring = F.item({ slot = "FINGER", setClass = "DRUID" })
+  lu.assertEquals(E().Tier(P("DRUID"), ring, F.data), 1)
+  lu.assertEquals(E().Tier(P("MAGE"), ring, F.data), 2)
+  -- no set class: the armor type alone decides
+  lu.assertEquals(E().Tier(P("ROGUE"), F.item({ slot = "CHEST", armorType = "LEATHER" }), F.data), 1)
+end
+
 function TestEligibility:test_cloak_and_ring_always_tier1()
   local cloak = F.item({ slot = "BACK" })
   local ring = F.item({ slot = "FINGER" })

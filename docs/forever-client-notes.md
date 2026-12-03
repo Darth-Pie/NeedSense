@@ -362,6 +362,8 @@ Two things that database does **not** show: a hit or crit line that says "with s
 
 Because of the first, caster and healer specs weigh the plain hit and crit lines at their spell hit and spell crit value (owner's decision, 2026-12-03). Off-spec gear evidence leaves those lines out for a caster spec, so a paladin's melee crit gear does not count as Holy gear.
 
+The Dungeon Set 1 and 2 pieces (Feralheart, Shadowcraft, Magister's and the rest: 18 sets, 144 items) name no class on their tooltips, unlike raid and PvP set pieces. NeedSense knows them by item id (`statdata/sets.toml`) and lists the set's own class first; another class is listed only when nobody of that class has a real upgrade.
+
 **40.** **Action:** `/ns test` on a melee item with a hit or crit line (such as Blademaster Leggings) and on a caster-only item with one (such as Robe of the Archmage or Gloves of Spell Mastery). **Expected:** a verdict with no `not scored:` line for the hit or crit, and the caster item is not a poor fit for a mage. Send back: both lines word for word. Does the number read `1%` or `1.0%`? Does the caster item say "with spells"?
 - **Finding:**
 - **Evidence:**

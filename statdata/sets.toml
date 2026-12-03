@@ -1,0 +1,102 @@
+# Item sets whose pieces name no class on their tooltip but are built for one class.
+#
+# A piece of a raid, PvP or Zul'Gurub set says "Classes: Druid" and nobody else can equip it.
+# The Dungeon Set 1 and 2 pieces carry no such line: any leather wearer can equip Feralheart,
+# yet the set is the druid's (owner's decision, 2026-12-03). NeedSense puts the set's class
+# first for these pieces, the way it puts the primary armor type first: another class is
+# listed only when nobody of the set's class has a real upgrade (Core/Eligibility.lua, Tier).
+#
+# Key: the set's id in Wowhead's Forever database (https://www.wowhead.com/forever/item-set=513).
+# items: the item ids of its pieces. Read from that database on 2026-12-03; of its 276 sets
+# these 18 are the class sets whose pieces name no class. An item id belongs to one set.
+# Generated into Data/Sets.lua (ns.Data.SetClass: item id -> class).
+
+[sets.181]
+name = "Magister's Regalia"
+class = "MAGE"
+items = [16682, 16683, 16684, 16685, 16686, 16687, 16688, 16689]
+
+[sets.182]
+name = "Vestments of the Devout"
+class = "PRIEST"
+items = [16690, 16691, 16692, 16693, 16694, 16695, 16696, 16697]
+
+[sets.183]
+name = "Dreadmist Raiment"
+class = "WARLOCK"
+items = [16698, 16699, 16700, 16701, 16702, 16703, 16704, 16705]
+
+[sets.184]
+name = "Shadowcraft Armor"
+class = "ROGUE"
+items = [16707, 16708, 16709, 16710, 16711, 16712, 16713, 16721]
+
+[sets.185]
+name = "Wildheart Raiment"
+class = "DRUID"
+items = [16706, 16714, 16715, 16716, 16717, 16718, 16719, 16720]
+
+[sets.186]
+name = "Beaststalker Armor"
+class = "HUNTER"
+items = [16674, 16675, 16676, 16677, 16678, 16679, 16680, 16681]
+
+[sets.187]
+name = "The Elements"
+class = "SHAMAN"
+items = [16666, 16667, 16668, 16669, 16670, 16671, 16672, 16673]
+
+[sets.188]
+name = "Lightforge Armor"
+class = "PALADIN"
+items = [16722, 16723, 16724, 16725, 16726, 16727, 16728, 16729]
+
+[sets.189]
+name = "Battlegear of Valor"
+class = "WARRIOR"
+items = [16730, 16731, 16732, 16733, 16734, 16735, 16736, 16737]
+
+[sets.511]
+name = "Battlegear of Heroism"
+class = "WARRIOR"
+items = [21994, 21995, 21996, 21997, 21998, 21999, 22000, 22001]
+
+[sets.512]
+name = "Darkmantle Armor"
+class = "ROGUE"
+items = [22002, 22003, 22004, 22005, 22006, 22007, 22008, 22009]
+
+[sets.513]
+name = "Feralheart Raiment"
+class = "DRUID"
+items = [22106, 22107, 22108, 22109, 22110, 22111, 22112, 22113]
+
+[sets.514]
+name = "Vestments of the Virtuous"
+class = "PRIEST"
+items = [22078, 22079, 22080, 22081, 22082, 22083, 22084, 22085]
+
+[sets.515]
+name = "Beastmaster Armor"
+class = "HUNTER"
+items = [22010, 22011, 22013, 22015, 22016, 22017, 22060, 22061]
+
+[sets.516]
+name = "Soulforge Armor"
+class = "PALADIN"
+items = [22086, 22087, 22088, 22089, 22090, 22091, 22092, 22093]
+
+[sets.517]
+name = "Sorcerer's Regalia"
+class = "MAGE"
+items = [22062, 22063, 22064, 22065, 22066, 22067, 22068, 22069]
+
+[sets.518]
+name = "Deathmist Raiment"
+class = "WARLOCK"
+items = [22070, 22071, 22072, 22073, 22074, 22075, 22076, 22077]
+
+[sets.519]
+name = "The Five Thunders"
+class = "SHAMAN"
+items = [22095, 22096, 22097, 22098, 22099, 22100, 22101, 22102]

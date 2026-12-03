@@ -36,7 +36,11 @@ function Eligibility.CanUse(player, item, data)
 end
 
 -- 1 = item's armor type is the class's primary (or not armor); 2 = lower tier.
+-- R59: a piece of a class set that names no class on its tooltip
+-- (item.setClass, a Dungeon Set piece) is tier 2 for every other class: its
+-- own class comes first, and the others can still use it.
 function Eligibility.Tier(player, item, data)
+  if item.setClass and item.setClass ~= player.class then return 2 end
   if not item.armorType then return 1 end
   local primary = Eligibility.PrimaryArmor(player.class, player.level, data)
   if primary and item.armorType == primary then return 1 end

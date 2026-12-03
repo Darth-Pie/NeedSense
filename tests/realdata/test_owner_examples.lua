@@ -206,6 +206,36 @@ function TestRealOwnerExamples:test_shadow_priest_two_healing_items_is_one_spec(
   end
 end
 
+-- R59 (owner decision): a Dungeon Set piece names no class but is built for
+-- one. Shadowcraft Tunic (as its tooltip reads) is the rogue's: a Cat druid
+-- with the bigger gain is listed only when no rogue has a real upgrade.
+function TestRealOwnerExamples:test_shadowcraft_tunic_goes_to_the_rogue_first()
+  local d = H.data()
+  local function tunic(setClass)
+    return item({ name = "Shadowcraft Tunic", link = "[Shadowcraft Tunic]", slot = "CHEST", armorType = "LEATHER",
+      unscoredEffect = true, setClass = setClass, stats = { ARMOR = 176, AGI = 26, STA = 13, SPI = 12, HIT = 0.8 } })
+  end
+  local druid = player({ name = "Zed", class = "DRUID", lootSpec = "DRUID_FERAL_DPS", talentSpec = "DRUID_FERAL_DPS",
+    equipped = { CHEST = eq("CHEST", { ARMOR = 120, AGI = 8, STA = 8 }, { armorType = "LEATHER" }) } })
+  local function rogue(agi)
+    return player({ name = "Kaelith", class = "ROGUE", lootSpec = "ROGUE_COMBAT", talentSpec = "ROGUE_COMBAT",
+      equipped = { CHEST = eq("CHEST", { ARMOR = 150, AGI = agi, STA = 12 }, { armorType = "LEATHER" }) } })
+  end
+  -- without the set class the druid leads
+  local v = NS.Rank.Evaluate(tunic(nil), { druid, rogue(16) }, d)
+  lu.assertEquals(v.bySpec[1].player.name, "Zed")
+  lu.assertEquals(v.bySpec[2].player.name, "Kaelith")
+  -- with it only the rogue is listed
+  v = NS.Rank.Evaluate(tunic("ROGUE"), { druid, rogue(16) }, d)
+  lu.assertEquals(#v.bySpec, 1)
+  lu.assertEquals(v.bySpec[1].player.name, "Kaelith")
+  -- a rogue it is no real upgrade for leaves it to the druid
+  v = NS.Rank.Evaluate(tunic("ROGUE"), { druid, rogue(40) }, d)
+  lu.assertEquals(#v.bySpec, 1)
+  lu.assertEquals(v.bySpec[1].player.name, "Zed")
+  lu.assertEquals(v.bySpec[1].tier, 2)
+end
+
 -- R51 (owner decision): a mage Needs a cloth hood that is -6% for her over a
 -- hunter's +92% (cloth is tier 2 for him) -> nothing.
 function TestRealOwnerExamples:test_mage_cloth_hood_over_hunter_records_nothing()

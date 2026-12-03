@@ -3,7 +3,7 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
-from .model import ClassInfo, Dataset, Spec, Stat, Upstream
+from .model import ClassInfo, Dataset, ItemSet, Spec, Stat, Upstream
 from .pawn_forever import parse_weights
 
 ARMOR_TYPES = ("CLOTH", "LEATHER", "MAIL", "PLATE")
@@ -172,10 +172,33 @@ def _load_upstream(root):
     return Upstream(*fields, bands)
 
 
+def _load_sets(root, classes):
+    rel = "statdata/sets.toml"
+    out = {}
+    owner = {}  # item id -> set id
+    for key, t in _read(root, rel).get("sets", {}).items():
+        w = f"set {key}: "
+        if not key.isascii() or not key.isdigit() or int(key) <= 0:
+            raise DataError(f"{rel}: {w}the key must be the set's numeric id")
+        name = _req(rel, t, "name", str, w)
+        cls = _req(rel, t, "class", str, w)
+        if cls not in classes:
+            raise DataError(f"{rel}: {w}unknown class '{cls}'")
+        items = _req(rel, t, "items", list, w)
+        if not items or any(not isinstance(i, int) or isinstance(i, bool) or i <= 0 for i in items):
+            raise DataError(f"{rel}: {w}items must be a non-empty list of positive ints")
+        for i in items:
+            if i in owner:
+                raise DataError(f"{rel}: {w}item {i} used twice (also set {owner[i]})")
+            owner[i] = int(key)
+        out[int(key)] = ItemSet(int(key), name, cls, list(items))
+    return out
+
+
 def load_dataset(root: Path) -> Dataset:
     root = Path(root)
     stats = _load_stats(root)
     classes = _load_classes(root, stats)
     upstream = _load_upstream(root)
     specs = _load_specs(root, stats, classes, upstream.bands)
-    return Dataset(stats, classes, specs, upstream)
+    return Dataset(stats, classes, specs, upstream, _load_sets(root, classes))

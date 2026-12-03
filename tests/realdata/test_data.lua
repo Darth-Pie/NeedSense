@@ -68,6 +68,23 @@ function TestRealData:test_caster_specs_count_plain_hit_and_crit()
   end
 end
 
+-- R59: the Dungeon Set 1 and 2 pieces name no class on their tooltips
+-- (statdata/sets.toml): 18 sets of 8, two per class, each item one class.
+function TestRealData:test_set_class_table()
+  local perClass, n = {}, 0
+  for id, class in pairs(NS.Data.SetClass) do
+    lu.assertEquals(type(id), "number")
+    lu.assertNotNil(NS.Data.Classes[class], tostring(id) .. ": " .. tostring(class))
+    perClass[class] = (perClass[class] or 0) + 1
+    n = n + 1
+  end
+  lu.assertEquals(n, 144)
+  for class in pairs(NS.Data.Classes) do lu.assertEquals(perClass[class], 16, class) end
+  lu.assertEquals(NS.Data.SetClass[22113], "DRUID") -- Feralheart Vest
+  lu.assertEquals(NS.Data.SetClass[16721], "ROGUE") -- Shadowcraft Tunic
+  lu.assertEquals(NS.Data.SetClass[16688], "MAGE") -- Magister's Robes
+end
+
 -- Pawn Forever gives every spec a max-level band and a leveling band (read below
 -- Defaults.maxLevel): both weights and per-budget scores, none empty.
 function TestRealData:test_every_spec_has_both_bands()

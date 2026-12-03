@@ -95,7 +95,17 @@ def emit(ds: Dataset) -> dict[str, str]:
         "Stats.lua": _file("Stats", stats),
         "Classes.lua": _file("Classes", classes),
         "Specs.lua": _file("Specs", specs) + f"ns.Data.WeightsOrigin = {value(origin)}\n",
+        "Sets.lua": _set_class(ds),
     }
+
+
+def _set_class(ds: Dataset) -> str:
+    """ns.Data.SetClass: item id -> the class its set is built for (statdata/sets.toml)."""
+    by_item = {i: s.cls for s in ds.sets.values() for i in s.items}
+    out = HEADER + "ns.Data.SetClass = {\n"
+    for item in sorted(by_item):
+        out += f"  [{item}] = {string(by_item[item])},\n"
+    return out + "}\n"
 
 
 def report(ds: Dataset) -> str:

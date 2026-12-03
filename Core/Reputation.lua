@@ -85,6 +85,7 @@ local function reading(roller, item, verdict, data, build, list, tier2)
   if not best then return nil end
   -- R51 (owner decision, armor priority): wearers of the item's armor type
   -- come first, so a tier-1 roller is never flagged over a tier-2 best other.
+  -- R59: the same holds for the class a class-set piece is built for.
   if not tier2 and best.tier == 2 then return nil end
   -- R16: a tier-2 roller counts as 0 only against a tier-1 best other. An
   -- empty slot with an acceptable fit is math.huge and fails (A).

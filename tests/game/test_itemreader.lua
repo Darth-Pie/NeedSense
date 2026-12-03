@@ -310,6 +310,21 @@ function TestItemReader:test_class_restriction_from_tooltip()
   lu.assertNotNil(self.got[1].item.classes)
 end
 
+-- R59: a Dungeon Set piece names no class on its tooltip; the reader marks it
+-- with the class its set is built for (ns.Data.SetClass, by item id).
+function TestItemReader:test_set_piece_gets_its_set_class()
+  local vest = "|cffa335ee|Hitem:22113:0:0:0|h[Feralheart Vest]|h|r"
+  local item = readOne(vest, helm({ name = "Feralheart Vest", equipLoc = "INVTYPE_CHEST", subclassID = 2,
+    lines = { "Feralheart Vest", "Binds when picked up", "Chest", "Leather", "185 Armor", "+16 Strength" } }))
+  lu.assertEquals(item.setClass, "DRUID")
+  lu.assertNil(item.classes)
+  -- an enchanted or suffixed link still carries the item id first
+  local linked = "|cffa335ee|Hitem:22113:1900:0:0:0:0:0:0:60|h[Feralheart Vest]|h|r"
+  lu.assertEquals(readOne(linked, helm({ name = "Feralheart Vest" })).setClass, "DRUID")
+  -- any other item has none
+  lu.assertNil(readOne(HELM, helm()).setClass)
+end
+
 -- D3: 12.x named colour codes ("|cnIQ4:") are stripped too.
 function TestItemReader:test_strips_named_colour_codes()
   WOW.items[HELM] = helm({ lines = { "|cnIQ4:Lionheart Helm|r", "|cnGREEN_FONT_COLOR:+20 Strength|r",

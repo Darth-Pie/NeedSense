@@ -52,8 +52,18 @@ class Upstream:
 
 
 @dataclass(frozen=True)
+class ItemSet:
+    """An item set whose pieces name no class on the tooltip but are built for one."""
+    id: int
+    name: str
+    cls: str
+    items: list[int]
+
+
+@dataclass(frozen=True)
 class Dataset:
     stats: dict[str, Stat]
     classes: dict[str, ClassInfo]
     specs: dict[str, Spec]
     upstream: Upstream
+    sets: dict[int, ItemSet]

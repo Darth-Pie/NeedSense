@@ -189,6 +189,30 @@ function TestRank:test_tier2_only_if_no_tier1_upgrade()
   lu.assertEquals(names(v.bySpec), { "Pri" })
 end
 
+-- R59: a piece of a class set that names no class (item.setClass) lists its
+-- own class first, as the armor rule does. Leather CHEST AGI 100 (value 60
+-- for Cat and for Combat): the rogue is listed only when the druid has no
+-- real upgrade.
+function TestRank:test_set_piece_lists_its_class_first()
+  local item = F.item({ slot = "CHEST", armorType = "LEATHER", stats = { AGI = 100 }, setClass = "DRUID" })
+  local function build(druidGain)
+    local druid = F.player({ guid = "d", name = "Dru", class = "DRUID", lootSpec = "DRUID_FERAL_DPS",
+      equipped = { CHEST = old("CHEST", "AGI", 0.6, 60, druidGain) } })
+    local rogue = F.player({ guid = "r", name = "Rog", class = "ROGUE", lootSpec = "ROGUE_COMBAT",
+      equipped = { CHEST = old("CHEST", "AGI", 0.6, 60, 30) } })
+    return NS.Rank.Evaluate(item, { druid, rogue }, F.data)
+  end
+  local v = build(10)
+  lu.assertEquals(names(v.bySpec), { "Dru" })
+  lu.assertEquals(v.bySpec[1].tier, 1)
+  v = build(4) -- druid +4 is not a real upgrade
+  lu.assertEquals(names(v.bySpec), { "Rog" })
+  lu.assertEquals(v.bySpec[1].tier, 2)
+  -- control: with no set class both are tier 1 and the bigger gain leads
+  item.setClass = nil
+  lu.assertEquals(names(build(10).bySpec), { "Rog", "Dru" })
+end
+
 function TestRank:test_none_when_all_negative()
   local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100 } })
   local mage = F.player({ guid = "m", name = "A", equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, 100, -10) } })

@@ -96,6 +96,10 @@ local function build(link)
     bop = bindType == BIND_ON_PICKUP,
     unscoredEffect = parsed.unscoredEffect,
   }
+  -- R59: a Dungeon Set piece names no class on its tooltip; its set's class
+  -- comes from the generated table, by item id (ns.Eligibility.Tier reads it).
+  local id = tonumber(link:match("item:(%d+)"))
+  if id and ns.Data and ns.Data.SetClass then item.setClass = ns.Data.SetClass[id] end
   -- the lines the parser couldn't score, for /ns test (Core ignores the field)
   if #parsed.unknown > 0 then item.unreadLines = parsed.unknown end
   return item
