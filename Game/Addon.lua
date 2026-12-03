@@ -64,6 +64,21 @@ function Addon.Readable(v)
   return (pcall(indexOnce, v))
 end
 
+-- The small icons (Media/icons, 32 by 32; made by tools/make-icon.js), as full texture paths.
+local ICON_DIR = "Interface/AddOns/NeedSense/Media/icons/"
+ns.ICONS = {}
+for _, key in ipairs({ "die", "group", "test", "hide", "info", "loot", "post", "copy" }) do
+  ns.ICONS[key] = ICON_DIR .. key .. ".tga"
+end
+
+-- ns.Print(text, iconKey): one local chat line, "<icon> NeedSense <text>". iconKey is a
+-- key of ns.ICONS (default "die"). A leading "NeedSense: " or "NeedSense " on `text` is
+-- dropped, so the name is not said twice.
+function ns.Print(text, iconKey)
+  text = tostring(text):gsub("^NeedSense:? ", "")
+  print("|T" .. ns.ICONS[iconKey or "die"] .. ":14|t |cff9a9cffNeedSense|r " .. text)
+end
+
 -- The TOC's ## Version, or "dev" when the client offers no metadata API.
 function Addon.Version()
   local getMetadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata

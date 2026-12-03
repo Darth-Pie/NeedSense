@@ -63,3 +63,19 @@ function TestToc:test_toc_uses_backslashes()
     end
   end
 end
+
+local function leWord(s, at) return s:byte(at) + s:byte(at + 1) * 256 end
+
+function TestToc:test_small_icons_exist()
+  for _, name in ipairs({ "die", "group", "test", "hide", "info", "loot", "post", "copy" }) do
+    local path = "Media/icons/" .. name .. ".tga"
+    local f = assert(io.open(path, "rb"), path .. " is missing")
+    local head = f:read(18)
+    f:close()
+    lu.assertEquals(#head, 18, path)
+    lu.assertEquals(head:byte(3), 2, path .. " image type") -- uncompressed true colour
+    lu.assertEquals(leWord(head, 13), 32, path .. " width")
+    lu.assertEquals(leWord(head, 15), 32, path .. " height")
+    lu.assertEquals(head:byte(17), 32, path .. " bits per pixel")
+  end
+end

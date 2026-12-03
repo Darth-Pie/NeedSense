@@ -5,6 +5,8 @@ local _, ns = ...
 -- /ns                      toggles the hub window (ns.Hub.Toggle, when it exists), else help.
 -- /ns help                 lists the commands. Unknown subcommands print it too.
 -- /ns minimap              shows or hides the minimap button (ns.Minimap.Toggle, which saves it).
+-- /ns loot                 listed in help (open the loot recap); the command itself comes later, until then it prints help.
+-- Every local print goes through ns.Print (icon + NeedSense prefix), except the !ns help lines and reply()'s.
 -- /ns test <item link>     judges the item for the group (or just the player) and prints
 --                          the lines locally, then each tooltip line it couldn't score as
 --                          "NeedSense: not scored: <line>". Never posts (P37).
@@ -38,13 +40,18 @@ local Commands = {}
 ns.Commands = Commands
 
 local L = {
+  -- { text, icon key }: printed through ns.Print
   help = {
-    "NeedSense commands:",
-    "  /ns - open the NeedSense window",
-    "  /ns test <item link> - see what NeedSense would say about an item (shown only to you)",
-    "  /ns set <name> <spec> - set the spec a group member is rolling for",
-    "  /ns minimap - show or hide the minimap button",
-    "  /ns help - show this list",
+    { "NeedSense commands:", "info" },
+    { "  /ns - open the NeedSense window", "die" },
+    { "  /ns test <item link> - see what NeedSense would say about an item (shown only to you)", "test" },
+    { "  /ns set <name> <spec> - set the spec a group member is rolling for", "group" },
+    { "  /ns minimap - show or hide the minimap button", "hide" },
+    { "  /ns loot - open the loot recap", "loot" },
+    { "  /ns help - show this list", "info" },
+  },
+  -- plain group-chat advice, printed as it is
+  helpBang = {
     "Group members can type !ns <spec> in group chat to say which spec they are rolling for,",
     "!ns to be whispered what NeedSense has them down as, or !ns auto to clear it.",
   },
@@ -66,9 +73,10 @@ local CHAT_EVENTS = {
 local function report(err) geterrorhandler()(err) end
 
 local function printHelp()
-  for _, line in ipairs(L.help) do print(line) end
+  for _, entry in ipairs(L.help) do ns.Print(entry[1], entry[2]) end
+  for _, line in ipairs(L.helpBang) do print(line) end
   local origin = ns.Format.WeightsOrigin(ns.Data.WeightsOrigin)
-  if origin then print(origin) end
+  if origin then ns.Print(origin, "info") end
 end
 
 local function trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
@@ -100,7 +108,7 @@ function Commands.SetLootSpec(guid, specId, source)
     posted = ns.Announce.Post({ line }, nil)
     if posted then postedAt[guid] = now end
   end
-  if not posted and source == "user" then print(line) end
+  if not posted and source == "user" then ns.Print(line, "group") end
   if ns.Hub and ns.Hub.Refresh then ns.Hub.Refresh() end
   return true
 end
@@ -113,32 +121,32 @@ end
 local function cmdTest(rest)
   local link = rest:match("|c%x+|Hitem.-|h.-|h|r") or rest:match("|Hitem.-|h.-|h")
   if not link then link = trim(rest) end
-  if link == "" then print(L.usageTest) return end
+  if link == "" then ns.Print(L.usageTest, "test") return end
   local ok, err = pcall(function()
     ns.Rolls.Judge(link, ns.Players.Snapshot(), function(lines, verdict)
       if not lines then
-        print(verdict == "notgear" and L.notGear or L.unreadable) -- verdict is the reason
+        ns.Print(verdict == "notgear" and L.notGear or L.unreadable, "test") -- verdict is the reason
         return
       end
-      for _, line in ipairs(lines) do print(line) end
+      for _, line in ipairs(lines) do ns.Print(line, "test") end
       -- the tooltip lines NeedSense couldn't score (in-game checks 13 and 22)
       local item = type(verdict) == "table" and verdict.item
-      for _, line in ipairs(item and item.unreadLines or {}) do print(L.notScored:format(line)) end
+      for _, line in ipairs(item and item.unreadLines or {}) do ns.Print(L.notScored:format(line), "test") end
     end)
   end)
   if not ok then
-    print(L.judgeError)
+    ns.Print(L.judgeError, "test")
     report(err)
   end
 end
 
 local function cmdSet(rest)
   local name, alias = trim(rest):match("^(.-)%s+(%S+)$")
-  if not name or name == "" then print(L.usageSet) return end
+  if not name or name == "" then ns.Print(L.usageSet, "group") return end
   local member = findMember(name)
-  if not member then print(L.noMember:format(name)) return end
+  if not member then ns.Print(L.noMember:format(name), "group") return end
   local specId = member.class and ns.LootSpec.FromAlias(member.class, alias, ns.Data)
-  if not specId then print(L.notSpec:format(alias, classLabel(member.class))) return end
+  if not specId then ns.Print(L.notSpec:format(alias, classLabel(member.class)), "group") return end
   Commands.SetLootSpec(member.guid, specId, "user")
 end
 

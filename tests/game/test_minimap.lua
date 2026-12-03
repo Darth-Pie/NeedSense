@@ -217,7 +217,7 @@ function TestMinimap:test_help_lists_the_minimap_command()
   WOW.slash("/ns help")
   local found = false
   for _, line in ipairs(WOW.printed) do
-    if line == "  /ns minimap - show or hide the minimap button" then found = true end
+    if line:find("  /ns minimap - show or hide the minimap button", 1, true) then found = true end
   end
   lu.assertTrue(found)
 end

@@ -9,6 +9,11 @@ local function member(unit, guid, first, class, last)
     leader = unit == "player" }
 end
 
+-- The local chat line ns.Print makes of `text` (already without a leading "NeedSense: ").
+local function iconned(ns, text, key)
+  return "|T" .. ns.ICONS[key or "die"] .. ":14|t |cff9a9cffNeedSense|r " .. text
+end
+
 local function chat(text, event, guid, sender)
   WOW.fire(event or "CHAT_MSG_PARTY", text, sender or "Peer-Realm", "", "", "", "", 0, 0, "", 0, 1, guid)
 end
@@ -44,10 +49,39 @@ function TestCommands:test_help()
   lu.assertTrue(_G.NeedSenseHub:IsShown())
 end
 
+function TestCommands:test_help_lines_have_icons()
+  WOW.slash("/ns help")
+  local want = { "/ns - ", "/ns test ", "/ns set ", "/ns minimap ", "/ns loot ", "/ns help " }
+  for _, start in ipairs(want) do
+    local found
+    for _, line in ipairs(WOW.printed) do
+      if line:find("NeedSense|r   " .. start, 1, true) then
+        found = line
+        lu.assertStrContains(line, "|T")
+      end
+    end
+    lu.assertNotNil(found, "no help line for " .. start)
+  end
+  local loot
+  for _, line in ipairs(WOW.printed) do
+    if line:find("/ns loot - open the loot recap", 1, true) then loot = line end
+  end
+  lu.assertNotNil(loot)
+  -- the !ns lines are plain group-chat text, printed unchanged
+  local bang = 0
+  for _, line in ipairs(WOW.printed) do
+    if line:find("!ns", 1, true) then
+      bang = bang + 1
+      lu.assertNil(line:find("|T", 1, true))
+    end
+  end
+  lu.assertEquals(bang, 2)
+end
+
 function TestCommands:test_help_ends_with_weights_origin()
   self.ns.Data.WeightsOrigin = { name = "Pawn Forever", version = "1.4.0", date = "2026-12-01" }
   WOW.slash("/ns help")
-  lu.assertEquals(WOW.printed[#WOW.printed], "Stat weights: Pawn Forever 1.4.0 (1 Dec 2026)")
+  lu.assertEquals(WOW.printed[#WOW.printed], iconned(self.ns, "Stat weights: Pawn Forever 1.4.0 (1 Dec 2026)", "info"))
   self.ns.Data.WeightsOrigin = nil
   WOW.printed = {}
   WOW.slash("/ns help")
@@ -73,26 +107,27 @@ function TestCommands:test_slash_test_prints_never_posts()
   WOW.slash("/ns test |cff0070dd|Hitem:1:::|h[Thing]|h|r")
   lu.assertEquals(seen.link, "|cff0070dd|Hitem:1:::|h[Thing]|h|r")
   lu.assertEquals(seen.players, { "P" })
-  lu.assertEquals(WOW.printed, { "[NeedSense] a", "[NeedSense] b" })
+  lu.assertEquals(WOW.printed,
+    { iconned(self.ns, "[NeedSense] a", "test"), iconned(self.ns, "[NeedSense] b", "test") })
   lu.assertNil(self.posted)
   lu.assertEquals(#WOW.sent, 0)
 end
 
 function TestCommands:test_slash_test_usage_and_reasons()
   WOW.slash("/ns test")
-  lu.assertEquals(WOW.printed, { "Usage: /ns test <shift-click an item>" })
+  lu.assertEquals(WOW.printed, { iconned(self.ns, "Usage: /ns test <shift-click an item>", "test") })
   self.ns.Rolls.Judge = function(_, _, cb) cb(nil, "notgear") end
   WOW.slash("/ns test |Hitem:1:::|h[T]|h")
-  lu.assertEquals(WOW.printed[2], "NeedSense: that isn't equippable gear")
+  lu.assertEquals(WOW.printed[2], iconned(self.ns, "that isn't equippable gear", "test"))
   self.ns.Rolls.Judge = function(_, _, cb) cb(nil, "uncached") end
   WOW.slash("/ns test |Hitem:1:::|h[T]|h")
-  lu.assertEquals(WOW.printed[3], "NeedSense: couldn't read that item")
+  lu.assertEquals(WOW.printed[3], iconned(self.ns, "couldn't read that item", "test"))
 end
 
 function TestCommands:test_slash_test_engine_error_is_contained()
   self.ns.Rolls.Judge = function() error("boom") end
   WOW.slash("/ns test |Hitem:1:::|h[T]|h")
-  lu.assertEquals(WOW.printed, { "NeedSense: couldn't judge that item" })
+  lu.assertEquals(WOW.printed, { iconned(self.ns, "couldn't judge that item", "test") })
   lu.assertEquals(#WOW.errors, 1)
   lu.assertStrContains(WOW.errors[1], "boom")
 end
@@ -127,7 +162,7 @@ function TestCommands:test_slash_set_prints_when_not_posted()
   self.postResult = false
   WOW.slash("/ns set thrall enh")
   lu.assertEquals(WOW.printed,
-    { self.ns.Format.LootSpecSet("Thrall", "SHAMAN_ENHANCEMENT", self.ns.Data) })
+    { iconned(self.ns, self.ns.Format.LootSpecSet("Thrall", "SHAMAN_ENHANCEMENT", self.ns.Data), "group") })
 end
 
 function TestCommands:test_slash_set_unchanged_is_silent()
@@ -143,7 +178,7 @@ function TestCommands:test_slash_set_ambiguous_first_name_fails()
   WOW.group.members[#WOW.group.members + 1] = member("party3", GROM2, "Grom", "SHAMAN", "Other")
   WOW.fire("GROUP_ROSTER_UPDATE")
   WOW.slash("/ns set grom enh")
-  lu.assertEquals(WOW.printed, { "NeedSense: no group member named grom" })
+  lu.assertEquals(WOW.printed, { iconned(self.ns, "no group member named grom", "group") })
   lu.assertNil(self.ns.Roster.Declaration(GROM))
   WOW.slash("/ns set Grom Other enh")
   lu.assertEquals(self.ns.Roster.Declaration(GROM2), "SHAMAN_ENHANCEMENT")
@@ -151,16 +186,16 @@ end
 
 function TestCommands:test_slash_set_unknown_member_and_usage()
   WOW.slash("/ns set nobody enh")
-  lu.assertEquals(WOW.printed[1], "NeedSense: no group member named nobody")
+  lu.assertEquals(WOW.printed[1], iconned(self.ns, "no group member named nobody", "group"))
   WOW.slash("/ns set grom")
-  lu.assertEquals(WOW.printed[2], "Usage: /ns set <name> <spec>")
+  lu.assertEquals(WOW.printed[2], iconned(self.ns, "Usage: /ns set <name> <spec>", "group"))
   WOW.slash("/ns set")
-  lu.assertEquals(WOW.printed[3], "Usage: /ns set <name> <spec>")
+  lu.assertEquals(WOW.printed[3], iconned(self.ns, "Usage: /ns set <name> <spec>", "group"))
 end
 
 function TestCommands:test_slash_set_wrong_class_alias()
   WOW.slash("/ns set grom arms")
-  lu.assertEquals(WOW.printed, { "NeedSense: arms isn't a Shaman spec" })
+  lu.assertEquals(WOW.printed, { iconned(self.ns, "arms isn't a Shaman spec", "group") })
   lu.assertNil(self.posted)
 end
 
@@ -240,7 +275,7 @@ function TestCommands:test_set_loot_spec_user_prints_when_not_posted()
   lu.assertEquals({ self.ns.Roster.Declaration(GROM) }, { "SHAMAN_ENHANCEMENT", "user" })
   local line = self.ns.Format.LootSpecSet("Grom Hellscream", "SHAMAN_ENHANCEMENT", self.ns.Data)
   lu.assertEquals(self.posted, { { lines = { line }, key = nil } })
-  lu.assertEquals(WOW.printed, { line })
+  lu.assertEquals(WOW.printed, { iconned(self.ns, line, "group") })
   -- the same spec again: silent
   lu.assertFalse(C.SetLootSpec(GROM, "SHAMAN_ENHANCEMENT", "user"))
   lu.assertEquals(#self.posted, 1)
@@ -303,7 +338,8 @@ function TestCommands:test_user_change_in_window_prints_locally()
   lu.assertTrue(C.SetLootSpec(GROM, "SHAMAN_RESTORATION", "user"))
   lu.assertEquals(#self.posted, 1) -- not posted again within the window
   lu.assertEquals({ self.ns.Roster.Declaration(GROM) }, { "SHAMAN_RESTORATION", "user" })
-  lu.assertEquals(WOW.printed, { self.ns.Format.LootSpecSet("Grom Hellscream", "SHAMAN_RESTORATION", self.ns.Data) })
+  lu.assertEquals(WOW.printed,
+    { iconned(self.ns, self.ns.Format.LootSpecSet("Grom Hellscream", "SHAMAN_RESTORATION", self.ns.Data), "group") })
 end
 
 function TestCommands:test_unsent_post_does_not_start_the_window()
@@ -320,8 +356,9 @@ function TestCommands:test_slash_test_prints_unread_lines_after_verdict()
     cb({ "[NeedSense] a" }, { item = { unreadLines = { "Equip: Something odd 5%.", "Use: Boom." } } })
   end
   WOW.slash("/ns test |Hitem:1:::|h[T]|h")
-  lu.assertEquals(WOW.printed, { "[NeedSense] a",
-    "NeedSense: not scored: Equip: Something odd 5%.", "NeedSense: not scored: Use: Boom." })
+  lu.assertEquals(WOW.printed, { iconned(self.ns, "[NeedSense] a", "test"),
+    iconned(self.ns, "not scored: Equip: Something odd 5%.", "test"),
+    iconned(self.ns, "not scored: Use: Boom.", "test") })
   lu.assertNil(self.posted)
 end
 
@@ -333,7 +370,7 @@ function TestCommands:test_slash_test_end_to_end_unread_line()
   WOW.slash("/ns test " .. link)
   lu.assertTrue(#WOW.printed >= 2)
   lu.assertEquals(WOW.printed[#WOW.printed],
-    "NeedSense: not scored: Equip: Reduces the chance to be dodged or parried by 1%.")
+    iconned(self.ns, "not scored: Equip: Reduces the chance to be dodged or parried by 1%.", "test"))
   lu.assertEquals(#WOW.sent, 0)
 end
 

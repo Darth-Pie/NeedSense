@@ -190,3 +190,34 @@ function TestAddon:test_version_dev_without_api()
   GetAddOnMetadata = nil
   lu.assertEquals(self.ns.Addon.Version(), "dev")
 end
+
+function TestAddon:test_print_prefixes_icon_and_name()
+  local ns = self.ns
+  WOW.printed = {}
+  ns.Print("hello")
+  lu.assertEquals(#WOW.printed, 1)
+  lu.assertEquals(WOW.printed[1], "|T" .. ns.ICONS.die .. ":14|t |cff9a9cffNeedSense|r hello")
+end
+
+function TestAddon:test_print_strips_own_name()
+  local ns = self.ns
+  WOW.printed = {}
+  ns.Print("NeedSense: not scored: x")
+  ns.Print("NeedSense commands:")
+  lu.assertEquals(WOW.printed[1], "|T" .. ns.ICONS.die .. ":14|t |cff9a9cffNeedSense|r not scored: x")
+  lu.assertEquals(WOW.printed[2], "|T" .. ns.ICONS.die .. ":14|t |cff9a9cffNeedSense|r commands:")
+end
+
+function TestAddon:test_print_other_icon()
+  local ns = self.ns
+  WOW.printed = {}
+  ns.Print("recap", "loot")
+  lu.assertEquals(WOW.printed[1], "|T" .. ns.ICONS.loot .. ":14|t |cff9a9cffNeedSense|r recap")
+  lu.assertNotEquals(ns.ICONS.loot, ns.ICONS.die)
+end
+
+function TestAddon:test_icons_are_forward_slash_texture_paths()
+  for _, key in ipairs({ "die", "group", "test", "hide", "info", "loot", "post", "copy" }) do
+    lu.assertEquals(self.ns.ICONS[key], "Interface/AddOns/NeedSense/Media/icons/" .. key .. ".tga")
+  end
+end

@@ -5,7 +5,8 @@
 //   - the listing thumbnail, .previews/thumbnail.png: 512 by 512, the full square (CurseForge wants at least 400 by 400).
 // Each pixel is the average of 8 by 8 samples. No dependencies beyond Node's own modules.
 // Usage: node make-icon.js --out <repo root> [--sheet <png>]
-//   --out    writes <root>/Media/icon.tga and <root>/.previews/thumbnail.png
+//   --out    writes <root>/Media/icon.tga, <root>/.previews/thumbnail.png and the small icons <root>/Media/icons/*.tga
+//            (32 by 32: die, group, test, hide, info, loot, post, copy)
 //   --sheet  writes a preview: the icon at 256, 100 and 48 pixels (square) and 64 and 20 pixels (round)
 const fs = require('fs');
 const path = require('path');
@@ -100,6 +101,78 @@ function render(size, round) {
         rgba[o + 1] = Math.round(sum[1] / inside);
         rgba[o + 2] = Math.round(sum[2] / inside);
       }
+      rgba[o + 3] = Math.round((255 * inside) / (SAMPLES * SAMPLES));
+    }
+  }
+  return { width: size, height: size, rgba };
+}
+
+// The small icons (chat lines, the minimap menu, the loot recap): 32 by 32, the accent on transparent. Each is one shape
+// description, a function from a point to "painted or not", sampled 8 by 8 per pixel like the big icon.
+const ring = (x, y, cx, cy, r, w) => { const d = Math.hypot(x - cx, y - cy); return d <= r && d >= r - w; };
+// Distance from (x, y) to the segment (ax, ay)-(bx, by).
+function segDist(x, y, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+  return Math.hypot(x - (ax + t * dx), y - (ay + t * dy));
+}
+const SMALL = {
+  // a die face, three pips cut out
+  die: (x, y) => inRoundRect(x, y, 0.1, 0.1, 0.9, 0.9, 0.16) &&
+    ![[0.3, 0.3], [0.5, 0.5], [0.7, 0.7]].some(([px, py]) => inDisc(x, y, px, py, 0.075)),
+  // two heads with shoulders, the back one smaller
+  group: (x, y) => {
+    if (inDisc(x, y, 0.36, 0.3, 0.14) || (y >= 0.52 && y <= 0.9 && inDisc(x, y, 0.36, 0.92, 0.3))) return true;
+    if (inDisc(x, y, 0.36, 0.3, 0.19) || (y >= 0.47 && inDisc(x, y, 0.36, 0.92, 0.35))) return false; // a gap round the front one
+    return inDisc(x, y, 0.7, 0.34, 0.11) || (y >= 0.52 && y <= 0.9 && inDisc(x, y, 0.7, 0.9, 0.22));
+  },
+  // a magnifier
+  test: (x, y) => ring(x, y, 0.42, 0.42, 0.3, 0.1) || segDist(x, y, 0.64, 0.64, 0.86, 0.86) <= 0.07,
+  // an eye with a slash through it
+  hide: (x, y) => {
+    const d = segDist(x, y, 0.14, 0.86, 0.86, 0.14);
+    if (d <= 0.045) return true;
+    if (d <= 0.1) return false;
+    const lens = inDisc(x, y, 0.5, 0.95, 0.62) && inDisc(x, y, 0.5, 0.05, 0.62);
+    return lens && !inDisc(x, y, 0.5, 0.5, 0.11);
+  },
+  // an "i" in a ring
+  info: (x, y) => ring(x, y, 0.5, 0.5, 0.44, 0.08) || inDisc(x, y, 0.5, 0.29, 0.06) ||
+    inRoundRect(x, y, 0.45, 0.42, 0.55, 0.74, 0.03),
+  // a bag with a coin cut out
+  loot: (x, y) => {
+    const body = inDisc(x, y, 0.5, 0.64, 0.3);
+    const neck = inPolygon(x, y, [[0.4, 0.22], [0.6, 0.22], [0.7, 0.5], [0.3, 0.5]]);
+    const rim = inRoundRect(x, y, 0.33, 0.12, 0.67, 0.22, 0.03);
+    return (body || neck || rim) && !inDisc(x, y, 0.5, 0.64, 0.1);
+  },
+  // a speech bubble with three dots cut out
+  post: (x, y) => {
+    const bubble = inRoundRect(x, y, 0.08, 0.12, 0.92, 0.68, 0.12) || inPolygon(x, y, [[0.22, 0.6], [0.22, 0.9], [0.5, 0.6]]);
+    return bubble && ![0.3, 0.5, 0.7].some((px) => inDisc(x, y, px, 0.4, 0.05));
+  },
+  // two sheets: an outlined one behind a solid one
+  copy: (x, y) => {
+    if (inRoundRect(x, y, 0.38, 0.3, 0.8, 0.9, 0.05)) return true;
+    if (inRoundRect(x, y, 0.33, 0.25, 0.85, 0.95, 0.07)) return false;
+    return inRoundRect(x, y, 0.2, 0.1, 0.62, 0.7, 0.05) && !inRoundRect(x, y, 0.28, 0.18, 0.54, 0.62, 0.02);
+  },
+};
+
+function renderMask(size, mask) {
+  const rgba = Buffer.alloc(size * size * 4);
+  for (let py = 0; py < size; py++) {
+    for (let px = 0; px < size; px++) {
+      let inside = 0;
+      for (let i = 0; i < SAMPLES; i++) {
+        for (let j = 0; j < SAMPLES; j++) {
+          if (mask((px + (i + 0.5) / SAMPLES) / size, (py + (j + 0.5) / SAMPLES) / size)) inside++;
+        }
+      }
+      const o = (py * size + px) * 4;
+      rgba[o] = C.accent[0];
+      rgba[o + 1] = C.accent[1];
+      rgba[o + 2] = C.accent[2];
       rgba[o + 3] = Math.round((255 * inside) / (SAMPLES * SAMPLES));
     }
   }
@@ -204,4 +277,8 @@ if (outRoot) {
   fs.writeFileSync(icon, tga(render(64, true)));
   fs.writeFileSync(thumb, png(render(512, false)));
   console.log('wrote ' + icon + ' and ' + thumb);
+  const small = path.join(outRoot, 'Media', 'icons');
+  fs.mkdirSync(small, { recursive: true });
+  for (const [name, mask] of Object.entries(SMALL)) fs.writeFileSync(path.join(small, name + '.tga'), tga(renderMask(32, mask)));
+  console.log('wrote ' + Object.keys(SMALL).length + ' small icons to ' + small);
 }
