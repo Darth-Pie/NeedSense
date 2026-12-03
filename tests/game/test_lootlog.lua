@@ -212,7 +212,33 @@ function TestLootLog:test_chat_lines_fill_choices_rolls_winner()
   })
   lu.assertEquals(rec.winner, ZED)
   lu.assertEquals(rec.itemLink, PANTS_API) -- the chat link does not replace the roll API's
-  lu.assertIs(rec.done, false)
+  lu.assertIs(rec.done, true) -- final review 2: a roll with a winner is over
+end
+
+-- Final review 2: out of loot range there is no START_LOOT_ROLL and no LOOT_ROLLS_COMPLETE; the chat lines alone
+-- make the record. Its "won" line ends the roll, so its encounter can finish (the boss notice) and answerers share it.
+function TestLootLog:test_chat_only_won_roll_is_done_and_finishes_its_encounter()
+  drop(425, 100) -- the drop event ties it (it may come; LOOT_ROLLS_COMPLETE never does)
+  chat("100", "Zed Ironfoot has selected Need for: " .. PANTS_CHAT, ZED)
+  chat("100", "Need Roll - 47 for " .. PANTS_CHAT .. " by Zed Ironfoot", ZED)
+  WOW.advance(self.ns.Defaults.recapSettleSec + 1)
+  lu.assertIs(onlyRecord().done, false, "control: still rolling before the winner")
+  lu.assertEquals(runs()[1].finished, {})
+  chat("100", "Zed Ironfoot won: " .. PANTS_CHAT, ZED)
+  local rec = onlyRecord()
+  lu.assertEquals(rec.winner, ZED)
+  lu.assertIs(rec.done, true)
+  WOW.advance(self.ns.Defaults.recapSettleSec + 1)
+  lu.assertEquals(runs()[1].finished, { [425] = true })
+  complete(100) -- a late LOOT_ROLLS_COMPLETE changes nothing
+  lu.assertIs(onlyRecord().done, true)
+end
+
+-- The reviewer's scenario: no drop event either, only the lines.
+function TestLootLog:test_chat_only_won_roll_without_drop_is_done()
+  chat("100", "Zed Ironfoot has selected Need for: " .. PANTS_CHAT, ZED)
+  chat("100", "Zed Ironfoot won: " .. PANTS_CHAT, ZED)
+  lu.assertIs(onlyRecord().done, true)
 end
 
 function TestLootLog:test_chat_line_creates_record_when_no_roll_window()
@@ -729,6 +755,39 @@ function TestLootLog:test_merge_fallback_only_for_boss_rolls()
   local handles = {}
   for i, r in ipairs(runs()[1].rolls) do handles[i] = r.handle end
   lu.assertEquals(handles, { 301, 302, 303, 304, 305 })
+end
+
+-- Final review 11: a merged record goes where its openedAt puts it among the run's rolls, so an earlier boss's
+-- shared rolls don't show as the newest; the receiver's own records keep their order. No openedAt: now (the end).
+function TestLootLog:test_merge_inserts_by_opened_at()
+  open(1, 100, PANTS_API) -- opened at epoch + 0
+  WOW.advance(100)
+  open(2, 101, CLOAK_API) -- epoch + 100
+  WOW.advance(100)
+  open(3, 102, RING_API) -- epoch + 200
+  local function rec(handle, at)
+    return { handle = handle, itemLink = chatLink(71000 + handle, "Shared " .. handle), openedAt = at,
+      encounterID = 0, winner = ZED, choices = {} }
+  end
+  local added = self.ns.LootLog.Merge("Maraudon", {
+    rec(201, WOW.epoch + 50), rec(202, WOW.epoch - 10), rec(203, nil), rec(204, WOW.epoch + 100),
+  })
+  lu.assertEquals(added, 4)
+  lu.assertEquals(handles(runs()[1]), { 202, 100, 201, 101, 204, 102, 203 }) -- a tie goes after ours
+  local at = {}
+  for i, r in ipairs(runs()[1].rolls) do at[i] = r.openedAt - WOW.epoch end
+  lu.assertEquals(at, { -10, 0, 50, 100, 100, 200, 200 })
+end
+
+-- A cap trims the oldest by time, so a shared roll older than ours goes first, not our own.
+function TestLootLog:test_merge_then_cap_trims_the_oldest_by_time()
+  lu.assertIs(self.ns.Settings.Set("recapMaxRolls", 2), true)
+  open(1, 100, PANTS_API)
+  WOW.advance(100)
+  open(2, 101, CLOAK_API)
+  self.ns.LootLog.Merge("Maraudon", { { handle = 201, itemLink = RING_API, openedAt = WOW.epoch - 10,
+    encounterID = 0, winner = ZED, choices = {} } })
+  lu.assertEquals(handles(runs()[1]), { 100, 101 })
 end
 
 -- Final review 5: whatever a caller hands Merge, the stored boss and chooser names carry no "|" and no control

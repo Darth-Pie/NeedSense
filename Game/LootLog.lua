@@ -27,7 +27,9 @@ local addonName, ns = ...
 -- Inputs that write the log (design 6.3's list):
 --   START_LOOT_ROLL, LOOT_HISTORY_UPDATE_DROP, CHAT_MSG_LOOT: the first creates
 --     the record, the rest fill it; each fills only what is still missing (a
---     repeated event keeps the earlier data, Review Focus 2).
+--     repeated event keeps the earlier data, Review Focus 2). A "won" line that
+--     sets the winner also marks the record done (final review 2: out of loot
+--     range LOOT_ROLLS_COMPLETE never comes).
 --   LootLog.Judged (the judge callback), LOOT_ROLLS_COMPLETE, ENCOUNTER_END
 --     (guarded, P47): update a record or run that exists, never create one.
 --   LootLog.Merge (Game/LootShare.lua, Task 11): adds shared records whose key
@@ -468,9 +470,23 @@ local function sameRoll(run, enc, itemId, winner)
   return false
 end
 
+-- Puts `record` after the last roll opened no later than it (final review 11): walking
+-- back from the end, it passes every roll whose openedAt is a later number. The rolls
+-- already there keep their order; a tie goes after them.
+local function insertByTime(rolls, record)
+  local pos = #rolls + 1
+  while pos > 1 do
+    local at = tonumber(rolls[pos - 1].openedAt)
+    if not at or at <= record.openedAt then break end
+    pos = pos - 1
+  end
+  table.insert(rolls, pos, record)
+end
+
 -- Shared records (design 6.7, Task 11): adds each record whose handle the log
 -- doesn't hold (or removed), and that the fallback key doesn't match in the
--- target run, to the newest run named runName (a new run when none is), as
+-- target run, to the newest run named runName (a new run when none is), placed
+-- among its rolls by openedAt (insertByTime; none given: now, so the end), as
 -- shared = true and done = true (no event will complete it here), without
 -- gains or marks. Only in a group. Boss and chooser names are stored through
 -- LootChat.Clean (no "|", no control characters, capped; final review 5).
@@ -491,11 +507,12 @@ function LootLog.Merge(runName, records)
     local link, winner = k and text(r.itemLink), k and text(r.winner)
     if k and not forgotten[k] and not find(k) and not sameRoll(run, enc, itemIdOf(link), winner) then
       run = run or newRun(runName)
-      run.rolls[#run.rolls + 1] = {
+      local at = tonumber(r.openedAt) or now()
+      insertByTime(run.rolls, {
         handle = k, itemLink = link, bop = r.bop, encounterID = enc,
-        openedAt = tonumber(r.openedAt) or now(), choices = copyChoices(r.choices),
+        openedAt = at, choices = copyChoices(r.choices),
         winner = winner, done = true, shared = true,
-      }
+      })
       local boss = text(r.bossName) and text(ns.LootChat.Clean(r.bossName, ns.LootChat.BOSS_BYTES))
       if enc and enc ~= 0 and boss and run.bosses[enc] == nil then run.bosses[enc] = boss end
       added = added + 1
@@ -646,14 +663,18 @@ ns.Addon.On("CHAT_MSG_LOOT", function(line, _, _, _, _, _, _, _, _, _, _, guid)
   if p.kind == "allPassed" then return allPassed(p.item) end
   local k = keyOf(p.handle)
   if not k then return end
-  local record = obtain(k)
+  local record, run = obtain(k)
   if not record then return end
   if record.itemLink == nil then record.itemLink = text(p.item) end
   local g, name, class = actorOf(p, guid)
   if g then
     local c = choiceEntry(record, g, name, class)
     if p.kind == "won" then
-      if record.winner == nil then record.winner = g end
+      if record.winner == nil then
+        record.winner = g
+        -- a winner ends the roll: out of loot range LOOT_ROLLS_COMPLETE never comes (final review 2)
+        if not record.done then markDone(record, run) end
+      end
     else
       local choice = CHOICE[p.kind]
       if p.kind == "need" or p.kind == "greed" or p.kind == "pass" or c.choice == nil then c.choice = choice end
