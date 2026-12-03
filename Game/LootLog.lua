@@ -59,6 +59,7 @@ local addonName, ns = ...
 --
 -- Runs() -> the saved runs (read-only for callers; {} before ADDON_LOADED).
 -- Place() -> the name a roll opening now would file its run under.
+-- Ready() -> true once the load check has decided (the writers and Merge act).
 -- Clear(): removes every run. Clears() -> how many times Clear() ran since load
 --   (LootShare drops a request that a Clear has overtaken).
 -- OnChange(fn): fn() after every write to the runs, each under pcall.
@@ -205,13 +206,14 @@ end
 
 -- Marks each encounter of `run` whose records are all done, unless a record
 -- not yet tied to an encounter is still open (it may be that boss's).
--- Shared records (Task 11) are skipped: no event will complete one here, and an
--- encounter known only from them was never seen finishing by this client.
+-- Shared records (Task 11) are stored done, so they never hold an encounter
+-- back, and an encounter known only from them finishes too: its boss dropping
+-- again is then seen as a reset. LootNotice prints nothing for such an encounter.
 local function settle(run)
   local allDone = {}
   for _, r in ipairs(run.rolls) do
     local enc = r.encounterID
-    if r.shared then -- skipped
+    if r.shared and enc == nil then -- done; says nothing about any boss
     elseif enc == nil then
       if not r.done then return end
     elseif enc ~= 0 then
@@ -400,6 +402,10 @@ end
 
 function LootLog.Place() return placeName() end
 
+-- true once the saved data is loaded and the load check has decided: until then
+-- every writer, Merge included, does nothing.
+function LootLog.Ready() return ready() end
+
 function LootLog.OnChange(fn) listeners[#listeners + 1] = fn end
 
 local clears = 0 -- Clear() calls since load
@@ -458,12 +464,12 @@ local function copyChoices(choices)
 end
 
 -- The merge key's fallback (design 6.7): a record of `run` with the same
--- encounterID, item ID and winner GUID (nil compares equal to nil) is the same
--- roll seen under another handle. Boss rolls only (encounterID > 0): two trash
--- rolls of one item won by one player are two rolls, matched by handle alone.
--- Needs an item ID.
+-- encounterID, item ID and winner GUID is the same roll seen under another
+-- handle. Boss rolls only (encounterID > 0): two trash rolls of one item won by
+-- one player are two rolls, matched by handle alone. Needs an item ID and a
+-- winner: two rolls of one item that everyone passed are two rolls too.
 local function sameRoll(run, enc, itemId, winner)
-  if not run or not itemId or not enc or enc <= 0 then return false end
+  if not run or not itemId or not winner or not enc or enc <= 0 then return false end
   for _, r in ipairs(run.rolls) do
     if r.encounterID == enc and r.winner == winner and itemIdOf(r.itemLink) == itemId then return true end
   end
@@ -526,6 +532,39 @@ function LootLog.Merge(runName, records)
   return added
 end
 
+-- Item links. A shared record whose item the client hadn't loaded holds "item:<id>"
+-- (LootShare); asking the client for it loads it, and GET_ITEM_INFO_RECEIVED then
+-- swaps in the real link (saved, so the page shows the name).
+local function bareId(link)
+  return type(link) == "string" and ns.Addon.Readable(link) and tonumber(link:match("^item:(%d+)$")) or nil
+end
+
+-- The client's link for item `id`, or nil while it isn't loaded (asking starts the load).
+local function clientLink(id)
+  local get = type(C_Item) == "table" and C_Item.GetItemInfo or nil
+  if type(get) ~= "function" then get = GetItemInfo end
+  if type(get) ~= "function" then return nil end
+  local ok, _, link = pcall(get, id)
+  if ok and type(link) == "string" and link ~= "" and ns.Addon.Readable(link) then return link end
+end
+
+ns.Addon.On("GET_ITEM_INFO_RECEIVED", function(itemID)
+  local id = tonumber(itemID)
+  if not id or not ready() then return end
+  local link, any = nil, false
+  for _, run in ipairs(store().runs) do
+    for _, r in ipairs(run.rolls) do
+      if bareId(r.itemLink) == id then
+        link = link or clientLink(id)
+        if not link then return end
+        r.itemLink = link
+        any = true
+      end
+    end
+  end
+  if any then changed() end
+end)
+
 -- Events ------------------------------------------------------------------------------
 
 ns.Addon.On("ADDON_LOADED", function(name)
@@ -549,8 +588,10 @@ ns.Addon.On("ADDON_LOADED", function(name)
         local r = run.rolls[j]
         if type(r) ~= "table" or not keyOf(r.handle) then
           table.remove(run.rolls, j)
-        elseif type(r.choices) ~= "table" then
-          r.choices = {}
+        else
+          if type(r.choices) ~= "table" then r.choices = {} end
+          local id = bareId(r.itemLink)
+          if id then clientLink(id) end -- starts loading it: GET_ITEM_INFO_RECEIVED upgrades it
         end
       end
     end

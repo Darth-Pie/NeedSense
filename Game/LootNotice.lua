@@ -6,8 +6,10 @@ local addonName, ns = ...
 --     done and recapSettleSec passed quiet (LootLog owns that timer). On every
 --     LootLog change this prints one line per newly finished encounter:
 --     "<boss or Boss N>: <n> items, <k> to you. [Loot recap]". Trash
---     (encounterID 0) is never finished by LootLog, so it never prints. Off
---     with recapBossNotice.
+--     (encounterID 0) is never finished by LootLog, so it never prints. Nor
+--     does an encounter none of whose remaining rolls this client saw itself
+--     (all shared by another client, or trimmed by a cap: never "0 items").
+--     Off with recapBossNotice.
 --   Leaving the instance: on PLAYER_ENTERING_WORLD, IsInInstance was true and
 --     now is false and the newest run has rolls and is the instance just left
 --     (LootLog.Place() remembered at the PLAYER_ENTERING_WORLD that found us
@@ -123,14 +125,18 @@ local function announcedOf(run)
   return set
 end
 
+-- nil when this client saw none of the encounter's rolls itself (all shared, or
+-- all trimmed by a cap): nothing to announce.
 local function bossLine(run, enc)
-  local n, k, me = 0, 0, UnitGUID("player")
+  local n, k, own, me = 0, 0, 0, UnitGUID("player")
   for _, r in ipairs(run.rolls) do
     if r.encounterID == enc then
       n = n + 1
+      if not r.shared then own = own + 1 end
       if toYou(r, me) then k = k + 1 end
     end
   end
+  if own == 0 then return nil end
   local name = run.bosses and run.bosses[enc]
   if not ns.Addon.Readable(name) or name == "" then name = L.bossName:format(enc) end
   return L.boss:format(name, itemsText(n), k, LootNotice.Link())
@@ -151,7 +157,10 @@ local function onLogChange()
     end
   end
   if not ns.Defaults.recapBossNotice then return end
-  for _, f in ipairs(fresh) do ns.Print(bossLine(f.run, f.enc), "loot") end
+  for _, f in ipairs(fresh) do
+    local line = bossLine(f.run, f.enc)
+    if line then ns.Print(line, "loot") end
+  end
 end
 
 ns.LootLog.OnChange(onLogChange)

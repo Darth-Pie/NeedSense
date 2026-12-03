@@ -21,9 +21,10 @@ local _, ns = ...
 --   4), the roller's number says so: "Needed at +30% (stats a poor fit) while Kaelith gained +22%". others: every
 --   other player's gain and choice, best first ("Kaelith +22% (Need)"), wrapped on the page.
 -- PostLines() -> { line, ... }: "[NeedSense recap] <boss>: [item] -> <winner>, ..." per section of the newest run, oldest
---   boss first, Trash last; each under 255 bytes (what doesn't fit becomes "+N more"), at most 6 lines (the sixth says how
---   many entries were left out). No marks, no gains. Boss and winner names go through LootChat.Clean (no "|" escape
---   code or control character from stored text reaches chat; only the item links carry "|"; final review 5). The
+--   boss first, Trash last; each under 255 bytes (what doesn't fit becomes "+N more"), at most 6 lines: past that the
+--   oldest sections are left out and the first line says how many entries ("+N earlier"). No marks, no gains. Boss
+--   and winner names go through LootChat.Clean (no "|" escape code or control character from stored text reaches chat;
+--   only the item links carry "|"; final review 5). The
 --   prefix is not "[NeedSense]" on purpose: other clients treat that one as a peer's line (Announce's seen-line guard).
 -- Post() -> bool: sends PostLines() on Announce.Channel() (the user asked, so there is no election and announcing may be
 --   off), at most once per Defaults.recapPostCooldownSec.
@@ -53,6 +54,7 @@ local L = {
   emptySlot = "empty slot",
   cannotUse = "can't use",
   more = "+%d more",
+  earlier = "+%d earlier",
   needAt = "Needed at %s while %s gained %s",
   needAtEmpty = "Needed at %s while %s had an empty slot",
   needNoUpgrade = "Needed when it was no upgrade for anyone",
@@ -349,15 +351,15 @@ function LootPage.PostLines()
     end
     if #entries > 0 then sections[#sections + 1] = { name = C.Clean(s.name, C.BOSS_BYTES), entries = entries } end
   end
-  local lines = {}
-  for i, s in ipairs(sections) do
-    if i > MAX_LINES or (i == MAX_LINES and #sections > MAX_LINES) then
-      local left = 0
-      for j = MAX_LINES, #sections do left = left + #sections[j].entries end
-      lines[MAX_LINES] = L.prefix .. " " .. L.more:format(left)
-      break
-    end
-    lines[i] = buildLine(L.prefix .. " " .. s.name .. ":", s.entries)
+  local lines, first = {}, 1
+  if #sections > MAX_LINES then -- the oldest are left out, counted on the first line
+    first = #sections - MAX_LINES + 2
+    local left = 0
+    for j = 1, first - 1 do left = left + #sections[j].entries end
+    lines[1] = L.prefix .. " " .. L.earlier:format(left)
+  end
+  for i = first, #sections do
+    lines[#lines + 1] = buildLine(L.prefix .. " " .. sections[i].name .. ":", sections[i].entries)
   end
   return lines
 end

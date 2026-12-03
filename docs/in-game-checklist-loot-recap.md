@@ -82,7 +82,8 @@ Marks are the orange lines for a Need roll on an item that was far better for so
 ## 5. Post, Copy and Clear
 - [ ] **Post** (in a group): lines go to party or raid chat, each starting `[NeedSense recap]`, one per boss plus one
       `Trash:` line, at most 6, each with item links and winners (`[Item] → Zed`). No gains, no marks. 📸 Chat shows
-      them in order.
+      them in order. After more than five bosses, the first line reads `[NeedSense recap] +N earlier` and the lines
+      after it are the newest bosses and Trash.
 - [ ] Press **Post** again at once: it is greyed out for a minute and nothing more is posted.
 - [ ] Post with `Post advice in group chat` unticked in the menu: it still posts.
 - [ ] Out of a group, or with nothing recorded, **Post** says so in your own chat instead of posting.
@@ -127,9 +128,14 @@ Two people, both running NeedSense with `Post advice in group chat` on, in one d
       `/run local R=NeedSenseDB.loot.runs local r=R[#R] print(r and #r.rolls or 0)`
 - [ ] A raid-size roll (many players): the newcomer gets all of its choices, none missing. (The share messages are
       split to fit 255 bytes; this checks that Forever keeps them whole.) Note if the choices are cut short.
-- [ ] A newcomer who is still loading (log in and straight away join): note whether the rolls arrive anyway. If they
-      don't, say how many seconds after the world loaded the group request went out; a reply can be missed when it
-      lands before the first check.
+- [ ] A newcomer who is still loading (log in and straight away join): the rolls arrive anyway, perhaps a few seconds
+      later than usual (the request waits until NeedSense has decided whether to keep its saved rolls). If they don't,
+      say how many seconds after the world loaded you waited.
+- [ ] If a missed roll's item had never been seen by B's client, it may show as `item:<number>` for a moment; within
+      a few seconds (or after a `/reload`) it becomes the item's name. One that stays `item:<number>`, 📸.
+- [ ] After B joins late, the group resets the dungeon and kills a boss B only knows from A's share: the new kill's
+      loot goes into a new section list (a new run), not under the old boss section. B gets no boss notice for the
+      bosses it only got from A.
 - [ ] B unticks `Post advice in group chat` and then joins late: B gets nothing from A and keeps only what it saw
       itself. That is meant, not a failure. Then B ticks it again while inside: B asks again, and within about half a
       minute gets the missed rolls.

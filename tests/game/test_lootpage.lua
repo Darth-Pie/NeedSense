@@ -237,7 +237,9 @@ function TestLootPage:test_post_lines_format_and_limits()
   lu.assertTrue(shownCount >= 1)
 end
 
-function TestLootPage:test_post_lines_cap_at_six()
+-- Over six sections, the oldest bosses are the ones left out (counted on the first line): right after the last boss,
+-- the newest are what the group wants to see. The rest keep their order, Trash last.
+function TestLootPage:test_post_lines_cap_at_six_keeps_the_newest()
   local rolls = {}
   local bosses = {}
   for i = 1, 9 do
@@ -245,11 +247,23 @@ function TestLootPage:test_post_lines_cap_at_six()
     rolls[i] = { handle = 300 + i, itemLink = link(81000 + i, "Item " .. i), bop = true, encounterID = 500 + i,
       done = true, winner = ZED, choices = { [ZED] = choice("Zed", "WARRIOR", "need", i) } }
   end
+  rolls[10] = { handle = 310, itemLink = link(81010, "Item 10"), bop = true, encounterID = 0, done = true,
+    winner = ZED, choices = { [ZED] = choice("Zed", "WARRIOR", "need", 10) } }
   newest().rolls, newest().bosses = rolls, bosses
   local lines = self.ns.LootPage.PostLines()
+  local function line(name, i)
+    return "[NeedSense recap] " .. name .. ": " .. link(81000 + i, "Item " .. i) .. " " .. ARROW .. " Zed"
+  end
+  lu.assertEquals(lines, {
+    "[NeedSense recap] +5 earlier",
+    line("Boss 6", 6), line("Boss 7", 7), line("Boss 8", 8), line("Boss 9", 9), line("Trash", 10),
+  })
+  -- six sections or fewer: every one, oldest first, nothing counted
+  for i = 1, 4 do table.remove(rolls, 1) end
+  lines = self.ns.LootPage.PostLines()
   lu.assertEquals(#lines, 6)
-  lu.assertEquals(lines[1], "[NeedSense recap] Boss 1: " .. link(81001, "Item 1") .. " " .. ARROW .. " Zed") -- oldest first
-  lu.assertEquals(lines[6], "[NeedSense recap] +4 more")
+  lu.assertEquals(lines[1], line("Boss 5", 5))
+  lu.assertEquals(lines[6], line("Trash", 10))
 end
 
 function TestLootPage:test_recap_prefix_is_not_the_peer_prefix()

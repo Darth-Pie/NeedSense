@@ -143,7 +143,9 @@ end
 -- Schedules this session's request for the instance we are in, unless one is already
 -- waiting or went out for it. When the delay ends we must still be in the same
 -- session, inside, at the same place, with announcing on; otherwise the place is
--- freed so the next zone-in (or the setting turned on) schedules it again.
+-- freed so the next zone-in (or the setting turned on) schedules it again. While the
+-- loot log's load check is undecided (right after a login) it waits a second at a
+-- time: the log would drop the answers, and the count would not be known.
 local function maybeRequest()
   sync()
   if not ns.Defaults.announce or not ns.Announce.Channel() or not inInstance() then return end
@@ -151,12 +153,18 @@ local function maybeRequest()
   if requested[place] then return end
   local waiting = {}
   requested[place] = waiting
-  C_Timer.After(ns.Defaults.introDelaySec, function()
+  local function due()
     sync()
     if requested[place] ~= waiting then return end -- a new session, or announcing went off meanwhile
-    local sent = ns.Defaults.announce and inInstance() and ns.LootLog.Place() == place and sendRequest(place)
+    local still = ns.Defaults.announce and inInstance() and ns.LootLog.Place() == place
+    if still and not ns.LootLog.Ready() then
+      C_Timer.After(1, due)
+      return
+    end
+    local sent = still and sendRequest(place)
     requested[place] = sent and "sent" or nil
-  end)
+  end
+  C_Timer.After(ns.Defaults.introDelaySec, due)
 end
 
 -- Every rebuild: joining, a load, and every PLAYER_ENTERING_WORLD (a zone-in) rebuild the roster.

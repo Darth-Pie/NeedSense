@@ -539,6 +539,38 @@ function TestLootShare:test_success_code_read_from_the_client_enum()
   lu.assertEquals(#comms("LOOT"), 2, "7 is this client's success: both went in the burst")
 end
 
+-- Right after a login the loot log's load check may still be undecided (the party's GUIDs not known yet): it
+-- writes nothing then, so an answer arriving would be lost. The request waits for the check, then goes, with the
+-- kept run's count.
+function TestLootShare:test_request_waits_for_the_load_check()
+  local saved = {
+    instance = "Maraudon", startedAt = 1796100000, bosses = {}, finished = {},
+    rolls = { { handle = 100, itemLink = PANTS_API, encounterID = 425, openedAt = 1796100010, choices = {},
+      winner = ZED, done = true, shared = false } },
+  }
+  self.ns = WOW.boot(function()
+    NeedSenseDB = { loot = { runs = { saved }, members = { SELF, ZED, KAE } } }
+    WOW.zone.instance, WOW.zone.name = "Maraudon", "Maraudon"
+    local g = groupOf({ SELF, ZED, KAE })
+    g.members[2].guid, g.members[3].guid = nil, nil -- not known yet
+    WOW.group = g
+  end)
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  WOW.advance(self.ns.Defaults.introDelaySec + 2)
+  lu.assertEquals(comms("LOOTREQ"), {}, "the check is undecided: no request yet")
+  join({ SELF, ZED, KAE }) -- the GUIDs arrive: a saved member is here, the runs are kept
+  WOW.advance(1)
+  local reqId, run, count = ourRequest()
+  lu.assertEquals(run, "Maraudon")
+  lu.assertEquals(count, 1)
+  loot(ZED, reqId, 1, 1, ANSWER_2 .. ";30")
+  local rolls = runs()[1].rolls
+  lu.assertEquals(#rolls, 2, "the answer merged into the kept run")
+  lu.assertEquals(rolls[1].handle, 100)
+  lu.assertEquals(rolls[2].handle, 101)
+end
+
 -- Receiving ---------------------------------------------------------------------------------
 
 -- SELF asks; the test then answers as ZED.
@@ -778,6 +810,27 @@ function TestLootShare:test_uncached_item_stored_as_item_string()
   self.ns.Hub.Show("Loot")
   lu.assertStrContains(self.ns.LootPage.CopyText(), "- item:70099: Zed Ironfoot (Greed 12, ?).")
   lu.assertStrContains(self.ns.LootPage.PostLines()[1], "item:70099 " .. ARROW .. " Zed Ironfoot")
+  lu.assertEquals(WOW.errors, {})
+end
+
+-- Once the client loads the item (GET_ITEM_INFO_RECEIVED), the stored "item:<id>" becomes its real link, saved,
+-- and the page shows the name. Another item loading changes nothing.
+function TestLootShare:test_uncached_item_upgraded_when_loaded()
+  local GLOVES = "|cff1eff00|Hitem:70099::::::::60:::::|h[Mossy Gloves]|h|r"
+  local reqId = requesterReady(self)
+  WOW.items[GLOVES] = { name = "Mossy Gloves", quality = 2, cached = false }
+  loot(ZED, reqId, 1, 1, "300;70099;0;;" .. ZED .. ";" .. ZED .. ":G:12")
+  lu.assertEquals(runs()[1].rolls[1].itemLink, "item:70099", "control: not cached yet")
+  local changes = 0
+  self.ns.LootLog.OnChange(function() changes = changes + 1 end)
+  WOW.fire("GET_ITEM_INFO_RECEIVED", 6540, true) -- another item
+  lu.assertEquals(runs()[1].rolls[1].itemLink, "item:70099")
+  lu.assertEquals(changes, 0)
+  WOW.cacheItem(GLOVES)
+  lu.assertEquals(runs()[1].rolls[1].itemLink, GLOVES)
+  lu.assertEquals(changes, 1)
+  self.ns.Hub.Show("Loot")
+  lu.assertStrContains(self.ns.LootPage.CopyText(), "- Mossy Gloves: Zed Ironfoot (Greed 12, ?).")
   lu.assertEquals(WOW.errors, {})
 end
 

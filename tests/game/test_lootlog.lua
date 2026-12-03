@@ -778,6 +778,17 @@ function TestLootLog:test_merge_fallback_only_for_boss_rolls()
   lu.assertEquals(handles, { 301, 302, 303, 304, 305 })
 end
 
+-- A roll everyone passed has no winner to tell it apart: two of one item from one boss are two rolls, so the
+-- fallback key needs a winner and such rolls match by handle alone.
+function TestLootLog:test_merge_fallback_needs_a_winner()
+  local function rec(handle, winner)
+    return { handle = handle, itemLink = CLOAK_CHAT, encounterID = 425, winner = winner, choices = {} }
+  end
+  local added = self.ns.LootLog.Merge("Maraudon", { rec(301), rec(302), rec(303, ZED), rec(304, ZED) })
+  lu.assertEquals(added, 3)
+  lu.assertEquals(handles(runs()[1]), { 301, 302, 303 }, "the won one still matches under another handle")
+end
+
 -- Final review 11: a merged record goes where its openedAt puts it among the run's rolls, so an earlier boss's
 -- shared rolls don't show as the newest; the receiver's own records keep their order. No openedAt: now (the end).
 function TestLootLog:test_merge_inserts_by_opened_at()
@@ -823,7 +834,10 @@ function TestLootLog:test_merge_stores_clean_names()
   lu.assertEquals(run.rolls[1].choices[ZED], { name = "ZHxhed", choice = "need", roll = 4 })
 end
 
-function TestLootLog:test_settle_skips_shared_records()
+-- Shared records are done, so they never hold back an encounter. An encounter known only from shared records
+-- finishes too, so a reset is seen when that boss drops again; but no boss notice prints for it (this client
+-- never saw that boss's loot).
+function TestLootLog:test_settle_finishes_shared_only_encounters_without_a_notice()
   open(1, 100, PANTS_API)
   drop(426, 100)
   self.ns.LootLog.Merge("Maraudon", {
@@ -832,14 +846,21 @@ function TestLootLog:test_settle_skips_shared_records()
     { handle = 202, itemLink = RING_API, choices = {} }, -- not tied to an encounter
   })
   WOW.advance(self.ns.Defaults.recapSettleSec + 1)
-  lu.assertEquals(runs()[1].finished, {}, "control: our own open roll holds back its encounter")
+  lu.assertEquals(runs()[1].finished, { [425] = true }, "our own open roll holds back only its own encounter")
   complete(100)
   WOW.advance(self.ns.Defaults.recapSettleSec + 1)
-  -- 426 (our own) finishes; 425, known only from a shared record, never does
-  lu.assertEquals(runs()[1].finished, { [426] = true })
+  lu.assertEquals(runs()[1].finished, { [425] = true, [426] = true })
+  local notices = {}
   for _, line in ipairs(WOW.printed) do
-    lu.assertNil(line:find("Celebras", 1, true), "no boss notice for a shared-only encounter")
+    if line:find(" items?, %d+ to you") then notices[#notices + 1] = line end
   end
+  lu.assertEquals(#notices, 1, "control: our own boss gets its notice")
+  lu.assertStrContains(notices[1], "Boss 426")
+  -- the dungeon is reset and Celebras killed again: a new run, not more rolls under the old Celebras
+  open(2, 102, PANTS_API)
+  drop(425, 102)
+  lu.assertEquals(#runs(), 2)
+  lu.assertEquals(handles(runs()[2]), { 102 })
 end
 
 -- OnChange ------------------------------------------------------------------------------------
