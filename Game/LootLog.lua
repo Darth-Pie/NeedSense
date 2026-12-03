@@ -1,0 +1,613 @@
+local addonName, ns = ...
+
+-- The loot log (design 6.3, 6.5, 6.6): every group roll NeedSense sees, per
+-- instance run, saved as
+--   NeedSenseDB.loot = { runs = { run, ... }, members = { guid, ... } }
+--   run    = { instance, startedAt, bosses = { [encounterID] = name },
+--              finished = { [encounterID] = true }, rolls = { record, ... } }
+--            (runs oldest first, rolls in opening order)
+--   record = { handle, itemLink, bop, encounterID, openedAt, choices = { [guid] =
+--              { name, class, choice = "need"|"greed"|"pass"|nil, roll } },
+--              winner = guid|nil, done, gains, marks, shared }
+-- startedAt and openedAt are time() (wall clock, they outlive a reload).
+-- gains: LootMarks.Gains' rows for the roll's snapshot. marks: [guid] =
+-- LootMarks.For's result ({ kind, guess, best }) for each player who chose
+-- Need; display only (design 4), never posted or shared.
+--
+-- The key. A record is keyed by lootHandle, kept as a NUMBER: START_LOOT_ROLL
+-- and LOOT_HISTORY_UPDATE_DROP give numbers, LootChat.Parse a string ("100").
+-- Every reader and writer goes through keyOf. Handle 0 ("Everyone passed on:")
+-- keys nothing: that line finds the newest run's open record by item id.
+-- Items are compared by item id (chat links are colour-wrapped and differ from
+-- the roll API's), never by link string.
+--
+-- Inputs that write the log (design 6.3's list):
+--   START_LOOT_ROLL, LOOT_HISTORY_UPDATE_DROP, CHAT_MSG_LOOT: the first creates
+--     the record, the rest fill it; each fills only what is still missing (a
+--     repeated event keeps the earlier data, Review Focus 2).
+--   LootLog.Judged (the judge callback), LOOT_ROLLS_COMPLETE, ENCOUNTER_END
+--     (guarded, P47): update a record or run that exists, never create one.
+--   LootLog.Merge: adds shared records whose key isn't present.
+--   Clear, GROUP_LEFT, a roster rebuild with IsInGroup() false, and the load
+--     check (first roster rebuild after ADDON_LOADED): remove every run.
+--   recapMaxRuns / recapMaxRolls: trim the oldest.
+-- Review Focus 1: a record is created only while in a group and never for a
+-- handle removed by Clear, leaving or a cap; every other writer looks its
+-- record up by handle in the current runs and does nothing when it's absent.
+-- So a judge callback, chat line, LOOT_ROLLS_COMPLETE or settle timer that
+-- runs after the log was emptied writes nothing.
+--
+-- Runs (design 6.5). A new record goes to the newest run when the place is the
+-- same (GetInstanceInfo()'s name inside an instance, else GetRealZoneText()),
+-- else to a new run. An encounter is "finished" once every record tied to it is
+-- done, no record of the run is still open without an encounter, and nothing
+-- was created, tied or completed in the run for recapSettleSec. A drop for a
+-- finished encounter that ties a new record means the dungeon was reset: the
+-- record moves to a new run of the same name.
+--
+-- Runs() -> the saved runs (read-only for callers; {} before ADDON_LOADED).
+-- Clear(): removes every run.
+-- OnChange(fn): fn() after every write to the runs, each under pcall.
+-- Judged(handle, verdict, players): see below. Merge(runName, records) -> n added.
+local LootLog = {}
+ns.LootLog = LootLog
+
+local L = {
+  unknownPlace = "Unknown",
+}
+
+local GLOBALS = {
+  "LOOT_ROLL_NEED", "LOOT_ROLL_NEED_SELF", "LOOT_ROLL_GREED", "LOOT_ROLL_GREED_SELF",
+  "LOOT_ROLL_PASSED", "LOOT_ROLL_PASSED_SELF", "LOOT_ROLL_ROLLED_NEED", "LOOT_ROLL_ROLLED_GREED",
+  "LOOT_ROLL_WON", "LOOT_ROLL_YOU_WON", "LOOT_ROLL_ALL_PASSED",
+}
+
+-- what a parsed line's kind sets as the choice
+local CHOICE = { need = "need", greed = "greed", pass = "pass", rollNeed = "need", rollGreed = "greed" }
+
+local loaded = false   -- ADDON_LOADED seen: NeedSenseDB.loot is ours
+local checked = false  -- the load check ran (first roster rebuild after ADDON_LOADED)
+local listeners = {}
+local judged = {}      -- [handle] = { verdict, players }: memory only, never saved
+local forgotten = {}   -- [handle] = true: removed by Clear, leaving or a cap
+local bossNames = {}   -- [encounterID] = name, from ENCOUNTER_END
+local settleStamp = setmetatable({}, { __mode = "k" }) -- [run] = latest settle timer
+local patterns
+
+local function report(err) geterrorhandler()(err) end
+
+local function store()
+  if not loaded or type(NeedSenseDB) ~= "table" then return nil end
+  local loot = NeedSenseDB.loot
+  if type(loot) ~= "table" or type(loot.runs) ~= "table" then return nil end
+  return loot
+end
+
+local function ready() return checked and store() ~= nil end
+
+local function keyOf(handle)
+  local n = tonumber(handle)
+  if n and n ~= 0 then return n end
+end
+
+local function itemIdOf(link)
+  if not ns.Addon.Readable(link) then return nil end
+  return tonumber(link:match("item:(%d+)"))
+end
+
+local function now()
+  if type(time) == "function" then return time() end
+end
+
+local function text(v)
+  if ns.Addon.Readable(v) and v ~= "" then return v end
+end
+
+local function placeName()
+  local inside = true
+  if type(IsInInstance) == "function" then inside = IsInInstance() and true or false end
+  if inside and type(GetInstanceInfo) == "function" then
+    local name = text((GetInstanceInfo()))
+    if name then return name end
+  end
+  if type(GetRealZoneText) == "function" then
+    local zone = text(GetRealZoneText())
+    if zone then return zone end
+  end
+  return L.unknownPlace
+end
+
+local function changed()
+  for _, fn in ipairs(listeners) do
+    local ok, err = pcall(fn)
+    if not ok then report(err) end
+  end
+end
+
+local function chatPatterns()
+  if not patterns then
+    local strings = {}
+    for _, name in ipairs(GLOBALS) do strings[name] = _G[name] end
+    patterns = ns.LootChat.Patterns(strings)
+  end
+  return patterns
+end
+
+-- record, run for a key, newest first; nil when the current runs lack it.
+local function find(k)
+  local runs = store().runs
+  for i = #runs, 1, -1 do
+    local rolls = runs[i].rolls
+    for j = #rolls, 1, -1 do
+      if keyOf(rolls[j].handle) == k then return rolls[j], runs[i] end
+    end
+  end
+end
+
+local function present(run)
+  local loot = store()
+  if not loot then return false end
+  for _, r in ipairs(loot.runs) do
+    if r == run then return true end
+  end
+  return false
+end
+
+local function cap(key)
+  local n = math.floor(tonumber(ns.Defaults[key]) or 1)
+  if n < 1 then n = 1 end
+  return n
+end
+
+local function forget(record)
+  local k = keyOf(record.handle)
+  if k then
+    forgotten[k] = true
+    judged[k] = nil
+  end
+end
+
+local function trimRuns()
+  local runs = store().runs
+  while #runs > cap("recapMaxRuns") do
+    for _, r in ipairs(table.remove(runs, 1).rolls) do forget(r) end
+  end
+end
+
+local function trimRolls(run)
+  while #run.rolls > cap("recapMaxRolls") do forget(table.remove(run.rolls, 1)) end
+end
+
+local function newRun(name)
+  local run = { instance = name, startedAt = now(), bosses = {}, finished = {}, rolls = {} }
+  local runs = store().runs
+  runs[#runs + 1] = run
+  trimRuns()
+  return run
+end
+
+-- Marks each encounter of `run` whose records are all done, unless a record
+-- not yet tied to an encounter is still open (it may be that boss's).
+local function settle(run)
+  local allDone = {}
+  for _, r in ipairs(run.rolls) do
+    local enc = r.encounterID
+    if enc == nil then
+      if not r.done then return end
+    elseif enc ~= 0 then
+      if allDone[enc] == nil then allDone[enc] = true end
+      if not r.done then allDone[enc] = false end
+    end
+  end
+  local any = false
+  for enc, done in pairs(allDone) do
+    if done and not run.finished[enc] then
+      run.finished[enc] = true
+      any = true
+    end
+  end
+  if any then changed() end
+end
+
+-- Something was created, tied or completed in `run`: check it again once it has
+-- been quiet for recapSettleSec. Only the latest timer per run counts, and it
+-- does nothing once the run is gone (cleared, trimmed).
+local function bump(run)
+  local stamp = (settleStamp[run] or 0) + 1
+  settleStamp[run] = stamp
+  local sec = tonumber(ns.Defaults.recapSettleSec) or 0
+  if sec < 0 then sec = 0 end
+  C_Timer.After(sec, function()
+    if settleStamp[run] ~= stamp or not checked or not present(run) then return end
+    settle(run)
+  end)
+end
+
+local function create(k)
+  local name = placeName()
+  local runs = store().runs
+  local run = runs[#runs]
+  if not run or run.instance ~= name then run = newRun(name) end
+  local record = { handle = k, openedAt = now(), choices = {}, done = false, shared = false }
+  run.rolls[#run.rolls + 1] = record
+  trimRolls(run)
+  bump(run)
+  return record, run
+end
+
+-- record, run, created: the record for `k`, created when the current runs lack
+-- it, the player is in a group and the handle wasn't removed.
+local function obtain(k)
+  local record, run = find(k)
+  if record then return record, run, false end
+  if forgotten[k] or not IsInGroup() then return nil end
+  record, run = create(k)
+  return record, run, true
+end
+
+-- Ties a record to its encounter (once). A finished encounter dropping again
+-- is a reset: the record moves to a new run of the same name.
+local function tie(record, run, enc)
+  if enc ~= 0 and run.finished[enc] then
+    for i, r in ipairs(run.rolls) do
+      if r == record then
+        table.remove(run.rolls, i)
+        break
+      end
+    end
+    local runs = store().runs
+    local dest = runs[#runs]
+    if dest == run or dest == nil or dest.instance ~= run.instance or dest.finished[enc] then
+      dest = newRun(run.instance)
+    end
+    dest.rolls[#dest.rolls + 1] = record
+    trimRolls(dest)
+    run = dest
+  end
+  record.encounterID = enc
+  if enc ~= 0 and bossNames[enc] and run.bosses[enc] == nil then run.bosses[enc] = bossNames[enc] end
+  bump(run)
+end
+
+local function choiceEntry(record, guid, name, class)
+  local c = record.choices[guid]
+  if not c then
+    c = {}
+    record.choices[guid] = c
+  end
+  if c.name == nil then c.name = name end
+  if c.class == nil then c.class = class end
+  return c
+end
+
+-- guid, name, class of the player a parsed line is about: the player for the
+-- self forms, else arg 12's GUID, else the roster member with the line's name.
+local function actorOf(p, guid)
+  local members = ns.Roster.Members()
+  local g
+  if p.self then
+    g = UnitGUID("player")
+  elseif text(guid) then
+    g = guid
+  elseif text(p.name) then
+    for mg, m in pairs(members) do
+      if m.name == p.name then
+        g = mg
+        break
+      end
+    end
+  end
+  if not text(g) then return nil end
+  local m = members[g]
+  local name = (m and m.name) or (not p.self and text(p.name)) or nil
+  return g, name, m and m.class
+end
+
+-- A Need roller's mark, once both the choice and the verdict exist.
+local function mark(record, guid)
+  local k = keyOf(record.handle)
+  local j = k and judged[k]
+  if not j or record.shared then return end
+  if record.marks and record.marks[guid] then return end
+  local m = ns.LootMarks.For(guid, j.players, j.verdict, ns.Data)
+  if m then
+    record.marks = record.marks or {}
+    record.marks[guid] = m
+  end
+end
+
+local function markDone(record, run)
+  record.done = true
+  local k = keyOf(record.handle)
+  if k then judged[k] = nil end -- no choice can follow
+  bump(run)
+end
+
+-- "Everyone passed on: <item>" (handle 0): the newest run's open record for
+-- that item, preferring one whose every choice so far is a pass.
+local function allPassed(item)
+  local id = itemIdOf(item)
+  local runs = store().runs
+  local run = runs[#runs]
+  if not id or not run then return end
+  local pick
+  for _, r in ipairs(run.rolls) do
+    if not r.done and itemIdOf(r.itemLink) == id then
+      pick = pick or r
+      local allPass = next(r.choices) ~= nil
+      for _, c in pairs(r.choices) do
+        if c.choice ~= "pass" then
+          allPass = false
+          break
+        end
+      end
+      if allPass then
+        pick = r
+        break
+      end
+    end
+  end
+  if not pick then return end
+  markDone(pick, run)
+  changed()
+end
+
+local function clearRuns()
+  judged = {}
+  local loot = store()
+  if not loot or #loot.runs == 0 then return false end
+  local runs = loot.runs
+  for i = #runs, 1, -1 do
+    for _, r in ipairs(runs[i].rolls) do forget(r) end
+    runs[i] = nil
+  end
+  return true
+end
+
+local function memberList()
+  local list = {}
+  for guid in pairs(ns.Roster.Members()) do list[#list + 1] = guid end
+  table.sort(list)
+  return list
+end
+
+-- Public -------------------------------------------------------------------------
+
+function LootLog.Runs()
+  local loot = store()
+  return loot and loot.runs or {}
+end
+
+function LootLog.OnChange(fn) listeners[#listeners + 1] = fn end
+
+function LootLog.Clear()
+  if clearRuns() then changed() end
+end
+
+-- The judge callback (design 6.2): verdict is Rank.Evaluate's table for the
+-- snapshot `players` taken when the roll opened, or a reason string ("notgear",
+-- "uncached"), which writes nothing. Sets gains once and the mark of every
+-- player whose choice is already Need; the verdict and snapshot stay in memory
+-- by handle until the roll is done, so a later Need choice gets its mark then.
+function LootLog.Judged(handle, verdict, players)
+  if not ready() then return end
+  local k = keyOf(handle)
+  local record = k and find(k)
+  if not record or record.shared then return end
+  if type(verdict) ~= "table" or type(verdict.item) ~= "table" then return end
+  if not judged[k] then judged[k] = { verdict = verdict, players = players or {} } end
+  local j = judged[k]
+  if record.gains == nil then record.gains = ns.LootMarks.Gains(j.verdict.item, j.players, ns.Data) end
+  for guid, c in pairs(record.choices) do
+    if c.choice == "need" then mark(record, guid) end
+  end
+  if record.done then judged[k] = nil end
+  changed()
+end
+
+local function copyChoices(choices)
+  local out = {}
+  if type(choices) ~= "table" then return out end
+  for guid, c in pairs(choices) do
+    if type(guid) == "string" and type(c) == "table" then
+      out[guid] = { name = c.name, class = c.class, choice = CHOICE[c.choice], roll = tonumber(c.roll) }
+    end
+  end
+  return out
+end
+
+-- Shared records (design 6.7, Task 11): adds each record whose handle the log
+-- doesn't hold (or removed) to the newest run named runName (a new run when
+-- none is), as shared = true, without gains or marks. Only in a group.
+function LootLog.Merge(runName, records)
+  if not ready() or not IsInGroup() or not text(runName) or type(records) ~= "table" then return 0 end
+  local runs = store().runs
+  local run
+  for i = #runs, 1, -1 do
+    if runs[i].instance == runName then
+      run = runs[i]
+      break
+    end
+  end
+  local added = 0
+  for _, r in ipairs(records) do
+    local k = type(r) == "table" and keyOf(r.handle)
+    if k and not forgotten[k] and not find(k) then
+      run = run or newRun(runName)
+      local enc = tonumber(r.encounterID)
+      run.rolls[#run.rolls + 1] = {
+        handle = k, itemLink = text(r.itemLink), bop = r.bop, encounterID = enc,
+        openedAt = tonumber(r.openedAt) or now(), choices = copyChoices(r.choices),
+        winner = text(r.winner), done = r.done == true, shared = true,
+      }
+      if enc and enc ~= 0 and text(r.bossName) and run.bosses[enc] == nil then run.bosses[enc] = r.bossName end
+      added = added + 1
+    end
+  end
+  if added > 0 then
+    trimRolls(run)
+    bump(run)
+    changed()
+  end
+  return added
+end
+
+-- Events ------------------------------------------------------------------------------
+
+ns.Addon.On("ADDON_LOADED", function(name)
+  if name ~= addonName then return end
+  if type(NeedSenseDB) ~= "table" then NeedSenseDB = {} end
+  local loot = NeedSenseDB.loot
+  if type(loot) ~= "table" then
+    loot = {}
+    NeedSenseDB.loot = loot
+  end
+  if type(loot.runs) ~= "table" then loot.runs = {} end
+  if type(loot.members) ~= "table" then loot.members = {} end
+  for i = #loot.runs, 1, -1 do
+    local run = loot.runs[i]
+    if type(run) ~= "table" or type(run.rolls) ~= "table" then
+      table.remove(loot.runs, i)
+    else
+      if type(run.bosses) ~= "table" then run.bosses = {} end
+      if type(run.finished) ~= "table" then run.finished = {} end
+      for j = #run.rolls, 1, -1 do
+        local r = run.rolls[j]
+        if type(r) ~= "table" or not keyOf(r.handle) then
+          table.remove(run.rolls, j)
+        elseif type(r.choices) ~= "table" then
+          r.choices = {}
+        end
+      end
+    end
+  end
+  loaded, checked = true, false
+end)
+
+-- The load check (design 6.6) on the first rebuild after ADDON_LOADED: the runs
+-- stay only in a group holding one of the saved members other than the player.
+-- Afterwards a rebuild out of a group removes every run. members follows the
+-- roster on every rebuild ({} out of a group).
+ns.Roster.OnChange(function()
+  local loot = store()
+  if not loot then return end
+  local inGroup = IsInGroup() and true or false
+  if not checked then
+    checked = true
+    local keep = false
+    if inGroup then
+      local me, roster = UnitGUID("player"), ns.Roster.Members()
+      for _, guid in ipairs(loot.members) do
+        if guid ~= me and roster[guid] then
+          keep = true
+          break
+        end
+      end
+    end
+    if keep then
+      local newest = loot.runs[#loot.runs]
+      if newest then bump(newest) end -- a finish pending at the reload
+    elseif clearRuns() then
+      changed()
+    end
+  elseif not inGroup and clearRuns() then
+    changed()
+  end
+  loot.members = inGroup and memberList() or {}
+end)
+
+-- GROUP_LEFT may not exist on Forever (P47); a rebuild out of a group covers it.
+ns.Addon.On("GROUP_LEFT", function()
+  if ready() and clearRuns() then changed() end
+end)
+
+ns.Addon.On("START_LOOT_ROLL", function(rollID, _, lootHandle)
+  if not ready() then return end
+  local k = keyOf(lootHandle)
+  if not k then return end
+  local record, _, created = obtain(k)
+  if not record then return end
+  local wrote = created
+  if record.itemLink == nil then
+    record.itemLink = text(GetLootRollItemLink(rollID))
+    wrote = wrote or record.itemLink ~= nil
+  end
+  if record.bop == nil then
+    local bop = select(5, GetLootRollItemInfo(rollID))
+    if bop ~= nil then
+      record.bop = bop and true or false
+      wrote = true
+    end
+  end
+  if wrote then changed() end
+end)
+
+ns.Addon.On("LOOT_HISTORY_UPDATE_DROP", function(encounterID, lootHandle)
+  if not ready() then return end
+  local k = keyOf(lootHandle)
+  if not k then return end
+  local record, run, created = obtain(k)
+  if not record then return end
+  local enc = tonumber(encounterID)
+  local tied = record.encounterID == nil and enc ~= nil
+  if tied then tie(record, run, enc) end
+  if created or tied then changed() end
+end)
+
+ns.Addon.On("CHAT_MSG_LOOT", function(line, _, _, _, _, _, _, _, _, _, _, guid)
+  if not ready() or not ns.Addon.Readable(line) then return end
+  local p = ns.LootChat.Parse(line, chatPatterns())
+  if not p then return end
+  if p.kind == "allPassed" then return allPassed(p.item) end
+  local k = keyOf(p.handle)
+  if not k then return end
+  local record = obtain(k)
+  if not record then return end
+  if record.itemLink == nil then record.itemLink = text(p.item) end
+  local g, name, class = actorOf(p, guid)
+  if g then
+    local c = choiceEntry(record, g, name, class)
+    if p.kind == "won" then
+      if record.winner == nil then record.winner = g end
+    else
+      local choice = CHOICE[p.kind]
+      if p.kind == "need" or p.kind == "greed" or p.kind == "pass" or c.choice == nil then c.choice = choice end
+      if p.roll and c.roll == nil then c.roll = p.roll end
+      if c.choice == "need" then mark(record, g) end
+    end
+  end
+  changed()
+end)
+
+ns.Addon.On("LOOT_ROLLS_COMPLETE", function(lootHandle)
+  if not ready() then return end
+  local k = keyOf(lootHandle)
+  if not k then return end
+  local record, run = find(k)
+  if not record or record.done then return end
+  markDone(record, run)
+  changed()
+end)
+
+-- ENCOUNTER_END (P47: the client may reject it): the boss name for drops tied
+-- to that encounter later, and for the runs already holding its rolls.
+ns.Addon.On("ENCOUNTER_END", function(encounterID, encounterName)
+  local enc = tonumber(encounterID)
+  local name = text(encounterName)
+  if not enc or enc == 0 or not name then return end
+  bossNames[enc] = name
+  if not ready() then return end
+  local any = false
+  for _, run in ipairs(store().runs) do
+    if run.bosses[enc] == nil then
+      for _, r in ipairs(run.rolls) do
+        if r.encounterID == enc then
+          run.bosses[enc] = name
+          any = true
+          break
+        end
+      end
+    end
+  end
+  if any then changed() end
+end)

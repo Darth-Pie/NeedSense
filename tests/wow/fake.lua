@@ -108,6 +108,16 @@
 --                          (WOW.fire("INSPECT_READY", guid)). Reset to {}.
 --   WOW.inspectsCleared    Count of ClearInspectPlayer() calls. Reset to 0.
 --   WOW.inCombat           What InCombatLockdown() returns. Reset to false.
+--   WOW.zone               Where the player is (loot recap, Task 6): { name = "Desolace",
+--                          continent = "Kalimdor", instance = nil, instanceType = nil } after a
+--                          reset. Backs IsInInstance() (true, instanceType or "party" while
+--                          instance is set; else false, "none"), GetInstanceInfo() (instance,
+--                          instanceType or "party", 1 while set; else continent, "none", 0, as
+--                          the client names the continent outside an instance) and
+--                          GetRealZoneText() (name; the client gives the instance's zone name
+--                          inside one, tests set it). A test may nil any of the three.
+--   WOW.epoch              What time() returns at WOW.now = 0 (reset to 1796169600, 2 Dec
+--                          2026 00:00 UTC); time() = WOW.epoch + floor(WOW.now).
 --   WOW.realPrint          The real print, for debugging a test.
 --   (LuaUnit keeps the real print on its own; tests/run.lua's header explains,
 --   and documents RUNNER.tocFiles / RUNNER.listDir for test files.)
@@ -157,7 +167,20 @@
 --   C_ChatInfo.RegisterAddonMessagePrefix(prefix) -> true (recorded in WOW.addonPrefixes)
 --   LE_PARTY_CATEGORY_HOME = 1, LE_PARTY_CATEGORY_INSTANCE = 2 (see WOW.group)
 --   (Chat events are not faked: tests fire CHAT_MSG_ADDON / CHAT_MSG_PARTY ... with
---   WOW.fire and the client's argument order. Sending never echoes an event.)
+--   WOW.fire and the client's argument order. Sending never echoes an event.
+--   CHAT_MSG_LOOT's order: text, playerName, languageName, channelName, playerName2,
+--   specialFlags, zoneChannelID, channelIndex, channelBaseName, languageID, lineID,
+--   guid (arg 12, the GUID of the player the line is about; client notes #9).
+--   LOOT_HISTORY_UPDATE_DROP(encounterID, lootHandle), LOOT_ROLLS_COMPLETE(lootHandle)
+--   and ENCOUNTER_END(encounterID, encounterName, difficultyID, groupSize, success)
+--   are fired the same way.)
+--   LOOT_ROLL_NEED, LOOT_ROLL_NEED_SELF, LOOT_ROLL_GREED, LOOT_ROLL_GREED_SELF,
+--   LOOT_ROLL_PASSED, LOOT_ROLL_PASSED_SELF, LOOT_ROLL_ROLLED_NEED,
+--   LOOT_ROLL_ROLLED_GREED, LOOT_ROLL_WON, LOOT_ROLL_YOU_WON, LOOT_ROLL_ALL_PASSED
+--                           The client's global strings, in their classic English text
+--                           ("%s has selected Need for: %s", "Need Roll - %d for %s by %s",
+--                           ...; Core/LootChat's tests use the same). A test may nil one.
+--   IsInInstance, GetInstanceInfo, GetRealZoneText (see WOW.zone), time() (see WOW.epoch)
 --   print(...)              captured into WOW.printed
 --   geterrorhandler()       -> function(err) that appends err to WOW.errors
 --   issecretvalue(v)        -> true for a string listed in WOW.secrets ([s] = true; reset to {})
@@ -462,6 +485,30 @@ local function defineGlobals()
 
   SlashCmdList = {}
 
+  IsInInstance = function()
+    if WOW.zone.instance then return true, WOW.zone.instanceType or "party" end
+    return false, "none"
+  end
+  GetInstanceInfo = function()
+    local z = WOW.zone
+    if z.instance then return z.instance, z.instanceType or "party", 1 end
+    return z.continent, "none", 0
+  end
+  GetRealZoneText = function() return WOW.zone.name end
+  time = function() return WOW.epoch + math.floor(WOW.now) end
+
+  LOOT_ROLL_NEED = "%s has selected Need for: %s"
+  LOOT_ROLL_NEED_SELF = "You have selected Need for: %s"
+  LOOT_ROLL_GREED = "%s has selected Greed for: %s"
+  LOOT_ROLL_GREED_SELF = "You have selected Greed for: %s"
+  LOOT_ROLL_PASSED = "%s passed on: %s"
+  LOOT_ROLL_PASSED_SELF = "You passed on: %s"
+  LOOT_ROLL_ROLLED_NEED = "Need Roll - %d for %s by %s"
+  LOOT_ROLL_ROLLED_GREED = "Greed Roll - %d for %s by %s"
+  LOOT_ROLL_WON = "%s won: %s"
+  LOOT_ROLL_YOU_WON = "You won: %s"
+  LOOT_ROLL_ALL_PASSED = "Everyone passed on: %s"
+
   local function metadata(addon, field)
     local entry = WOW.metadata[addon]
     return entry and entry[field]
@@ -499,6 +546,8 @@ function WOW.reset()
   WOW.cursor = { 0, 0 }
   WOW.minimapScale = 1
   WOW.tooltip = { lines = {}, shown = false }
+  WOW.zone = { name = "Desolace", continent = "Kalimdor" }
+  WOW.epoch = 1796169600
   WOW.defaultPlayer = { unit = "player", guid = "Player-1-SELF", first = "Self", classToken = "WARRIOR", level = 60 }
   NeedSenseDB = nil
   defineGlobals()
