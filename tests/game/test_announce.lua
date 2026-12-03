@@ -724,3 +724,52 @@ function TestAnnounce:test_backup_respects_deadline()
   WOW.advance(60)
   lu.assertEquals(sentTexts(), { "[NeedSense] [Late]" })
 end
+
+function TestAnnounce:test_bye_removes_peer()
+  join(party({ LOW }, HIGH))
+  hello(LOW)
+  -- LOW is a known user with the lower GUID: we wait as its backup
+  lu.assertFalse(self.A.Post({ "[NeedSense] one" }, LINK))
+  WOW.advance(0)
+  lu.assertFalse(self.A.IsAnnouncer())
+  peerSays("BYE", LOW)
+  lu.assertTrue(self.A.IsAnnouncer()) -- LOW is no longer a known user
+  lu.assertTrue(self.A.Post({ "[NeedSense] two" }, "[Other]")) -- posts at once, no backup delay
+  lu.assertEquals(sentTexts()[#sentTexts()], "[NeedSense] two")
+end
+
+function TestAnnounce:test_bye_edge_cases()
+  join(party({ LOW }, HIGH))
+  local before = #WOW.addonSent
+  peerSays("BYE", LOW) -- never a peer: nothing to remove, nothing sent
+  peerSays("BYE", SELF) -- our own: ignored
+  peerSays("BYE", LOW, "PARTY", "Other") -- foreign prefix
+  peerSays("BYE", LOW, "GUILD")
+  hello(LOW)
+  peerSays("BYE", LOW, "GUILD") -- wrong channel: LOW stays
+  lu.assertFalse(self.A.IsAnnouncer())
+  WOW.fire("CHAT_MSG_ADDON", "NeedSense", "BYE test", "PARTY", "Peer-Realm") -- no GUID
+  lu.assertFalse(self.A.IsAnnouncer())
+  peerSays("BYE", LOW, "PARTY", nil, "extra tokens") -- a newer version's longer message
+  lu.assertTrue(self.A.IsAnnouncer())
+  lu.assertEquals(#WOW.addonSent, before + 1) -- only the HERE answering our one HELLO
+end
+
+function TestAnnounce:test_bye_is_never_answered()
+  join(party({ LOW }, HIGH))
+  hello(LOW)
+  local before = #WOW.addonSent
+  peerSays("BYE", LOW)
+  lu.assertEquals(#WOW.addonSent, before)
+end
+
+function TestAnnounce:test_set_announce_off_sends_bye_while_on()
+  join(party({ LOW }, SELF))
+  WOW.addonSent = {}
+  self.A.SetAnnounce(false)
+  lu.assertEquals(WOW.addonSent, { { prefix = "NeedSense", msg = "BYE test " .. SELF, chatType = "PARTY" } })
+  lu.assertEquals(self.ns.Defaults.announce, false)
+  self.A.SetAnnounce(true)
+  lu.assertEquals(#comms("HELLO"), 1) -- sent on switching back on (the join's was cleared above)
+  lu.assertEquals(self.ns.Defaults.announce, true)
+end

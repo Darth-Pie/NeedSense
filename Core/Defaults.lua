@@ -16,4 +16,6 @@ ns.Defaults = {
   announceSeenSec = 30, introDelaySec = 3, -- Game/Announce.lua: seen-line window, intro delay
   announceBackupSec = 2, -- Game/Announce.lua: backup poster's wait per rank (P30)
   helpReplySec = 10, -- Game/Commands.lua: at most one !ns whisper per member in this window
+  recapBossNotice = true, recapLeaveNotice = true, -- the loot recap's chat notices (design 6.4)
+  recapSettleSec = 3, recapPostCooldownSec = 60, recapMaxRuns = 10, recapMaxRolls = 200,
 }

@@ -27,6 +27,7 @@ Game\Roster.lua
 Game\Inspect.lua
 Game\Players.lua
 Game\Announce.lua
+Game\Settings.lua
 Game\Rolls.lua
 Game\Commands.lua
 UI\Skin.lua

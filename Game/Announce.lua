@@ -45,7 +45,10 @@ local _, ns = ...
 --     our own session's intro done). Every HELLO from another GUID gets exactly
 --     one HERE; a HERE is never answered, so no ping-pong. Tokens after these are
 --     ignored (a newer version's longer message still counts).
--- Both add the sender to the session's peers (at most MAX_PEERS GUIDs). With
+--   "BYE <version> <guid>": I stopped announcing (SetAnnounce(false) sends it while
+--     the flag is still on). The receiver removes that GUID from the session's peers,
+--     sends nothing, and a later HELLO from it adds it back.
+-- HELLO and HERE add the sender to the session's peers (at most MAX_PEERS GUIDs). With
 -- Defaults.announce off nothing is sent (P31): a silent client is invisible to
 -- the others' election, so it can't be elected and then stay quiet.
 local Announce = {}
@@ -268,12 +271,13 @@ local function onRosterChange()
   end
 end
 
--- "HELLO <version> <guid>" or "HERE <version> <guid> [<intro>]" -> kind, guid, intro.
+-- "HELLO <version> <guid>", "BYE <version> <guid>" or "HERE <version> <guid> [<intro>]"
+-- -> kind, guid, intro.
 -- Trailing tokens are ignored (M5): a newer version's longer message still counts.
 local function parseComm(text)
   local kind, _, guid, rest = text:match("^(%u+) (%S+) (%S+)(.*)$")
   if not kind or (rest ~= "" and rest:sub(1, 1) ~= " ") then return nil end
-  if kind == "HELLO" then return kind, guid, false end
+  if kind == "HELLO" or kind == "BYE" then return kind, guid, false end
   if kind == "HERE" then return kind, guid, rest:match("^ (%S+)") == "1" end
   return nil
 end
@@ -294,6 +298,13 @@ local function onAddonMessage(prefix, text, channel)
   local kind, guid, intro = parseComm(text)
   if not kind or guid == myGuid() then return end
   syncSession()
+  if kind == "BYE" then -- the sender stopped announcing: it can't be elected (P31)
+    if peers[guid] then
+      peers[guid] = nil
+      peerCount = peerCount - 1
+    end
+    return
+  end
   if not Announce.Channel() then return end
   if not addPeer(guid) then return end
   if intro then ns.Roster.Session().introDone = true end
@@ -320,6 +331,24 @@ local function onGroupChat(text, ...)
   if healHelloAt == nil or now - healHelloAt >= ns.Defaults.announceSeenSec then
     healHelloAt = now
     sendComm("HELLO")
+  end
+end
+
+-- SetAnnounce(on): flips Defaults.announce with the election's side effects (design
+-- 6.4). Off: BYE goes out first, while the flag is still on (sendComm sends nothing
+-- once it is off, P31), then the flag flips. On: the flag flips, then HELLO. No change,
+-- no message. Settings.Set is the caller; it saves the value.
+function Announce.SetAnnounce(on)
+  on = on and true or false
+  if (ns.Defaults.announce and true or false) == on then return end
+  if on then
+    ns.Defaults.announce = true
+    syncSession()
+    if Announce.Channel() then helloSessionId = sessionId end -- this session's HELLO is this one
+    sendComm("HELLO")
+  else
+    sendComm("BYE")
+    ns.Defaults.announce = false
   end
 end
 

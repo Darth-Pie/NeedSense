@@ -22,6 +22,15 @@ function TestDefaults:test_values()
   lu.assertEquals(NS.Defaults.announceBackupSec, 2)
 end
 
+function TestDefaults:test_defaults_recap_keys()
+  lu.assertEquals(NS.Defaults.recapBossNotice, true)
+  lu.assertEquals(NS.Defaults.recapLeaveNotice, true)
+  lu.assertEquals(NS.Defaults.recapSettleSec, 3)
+  lu.assertEquals(NS.Defaults.recapPostCooldownSec, 60)
+  lu.assertEquals(NS.Defaults.recapMaxRuns, 10)
+  lu.assertEquals(NS.Defaults.recapMaxRolls, 200)
+end
+
 function TestDefaults:test_fixtures()
   lu.assertEquals(type(F.player{}.equipped), "table")
   lu.assertEquals(F.data.Specs.MAGE_FROST.class, "MAGE")
