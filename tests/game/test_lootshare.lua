@@ -279,9 +279,12 @@ function TestLootShare:test_candidate_answers_after_rank_delay()
   WOW.advance(2 * self.ns.Defaults.announceBackupSec - 0.01)
   lu.assertEquals(comms("LOOT"), {})
   WOW.advance(0.01)
+  -- each message ends with the roll's age in seconds (time() now minus its openedAt)
+  local own = runs()[1].rolls
+  local age1, age2 = time() - own[1].openedAt, time() - own[2].openedAt
   lu.assertEquals(comms("LOOT"), {
-    "LOOT test " .. SELF .. " abc123 1/1 " .. ANSWER_1, -- seq/total numbers one roll's messages
-    "LOOT test " .. SELF .. " abc123 1/1 " .. ANSWER_2,
+    "LOOT test " .. SELF .. " abc123 1/1 " .. ANSWER_1 .. ";" .. age1, -- seq/total numbers one roll's messages
+    "LOOT test " .. SELF .. " abc123 1/1 " .. ANSWER_2 .. ";" .. age2,
   })
   lu.assertEquals(WOW.addonSent[1].chatType, "PARTY")
 end
@@ -294,11 +297,54 @@ function TestLootShare:test_answer_sends_only_done_records_without_gains_or_mark
   lu.assertEquals(#sent, 2)
   lu.assertStrContains(sent[1], " 1/1 100;")
   lu.assertStrContains(sent[2], " 1/1 101;")
-  -- the fields are exactly the design's list: six, none of them a gain, mark or advice
+  -- the fields are exactly the design's list plus the roll's age: seven, none of them a gain, mark or advice
   for _, msg in ipairs(sent) do
     local fields = msg:match("^LOOT %S+ %S+ %S+ %S+ (.*)$")
     local n = select(2, fields:gsub(";", ";")) + 1
-    lu.assertEquals(n, 6, msg)
+    lu.assertEquals(n, 7, msg)
+    lu.assertStrMatches(fields, ".*;%d+$")
+  end
+end
+
+-- The 7th field is the roll's age in whole seconds when its message goes out (a relative
+-- time: two players' clocks needn't agree), so the requester can place the roll in time.
+-- A message held back in the queue carries its age at sending, not at queueing.
+function TestLootShare:test_answer_carries_each_roll_age()
+  self.ns = boot({ SELF, ZED, KAE, GROK })
+  hello(ZED)
+  hello(KAE)
+  hello(GROK)
+  open(1, 100, PANTS_API)
+  drop(425, 100)
+  chat("100", "Zed Ironfoot has selected Need for: " .. PANTS_CHAT, ZED)
+  chat("100", "Zed Ironfoot won: " .. PANTS_CHAT, ZED)
+  WOW.advance(300)
+  open(2, 101, CLOAK_API)
+  drop(0, 101)
+  chat("101", "Kaelith has selected Greed for: " .. CLOAK_CHAT, KAE)
+  chat("101", "Kaelith won: " .. CLOAK_CHAT, KAE)
+  WOW.advance(40)
+  WOW.addonSent = {}
+  local opened = { [100] = runs()[1].rolls[1].openedAt, [101] = runs()[1].rolls[2].openedAt }
+  -- the client refuses the second message for its first 20 seconds in the queue
+  local real, sentAt, refuseUntil = C_ChatInfo.SendAddonMessage, {}, nil
+  C_ChatInfo.SendAddonMessage = function(prefix, msg, chatType)
+    if msg:find(" 1/1 101;", 1, true) then
+      refuseUntil = refuseUntil or time() + 20
+      if time() < refuseUntil then return false end
+    end
+    if msg:sub(1, 5) == "LOOT " then sentAt[#sentAt + 1] = time() end
+    return real(prefix, msg, chatType)
+  end
+  request(KAE, "abc123", "Maraudon", 0)
+  WOW.advance(40)
+  local sent = comms("LOOT")
+  lu.assertEquals(#sent, 2)
+  lu.assertTrue(sentAt[2] - sentAt[1] >= 20, "control: the second message waited")
+  for i, handle in ipairs({ 100, 101 }) do
+    local age = tonumber(sent[i]:match(" 1/1 " .. handle .. ";.*;(%d+)$"))
+    lu.assertNotNil(age, sent[i])
+    lu.assertEquals(age, sentAt[i] - opened[handle], sent[i])
   end
 end
 
@@ -492,6 +538,41 @@ function TestLootShare:test_merge_adds_missing_keeps_own()
     },
   })
   lu.assertEquals(runs()[1].bosses, { [425] = "Celebras the Cursed" })
+end
+
+-- The 7th field is the roll's age when sent: the requester stores openedAt = time() - age,
+-- so a roll opened before our own sits before it, whatever order the answers arrive in.
+function TestLootShare:test_merge_places_roll_by_its_age()
+  local reqId = requesterReady(self, true)
+  local ownAt = runs()[1].rolls[1].openedAt
+  lu.assertEquals(ownAt, WOW.epoch, "control: our own roll opened at the start")
+  WOW.advance(5)
+  local age = time() - ownAt + 60 -- opened a minute before ours
+  loot(ZED, reqId, 1, 1, ANSWER_2 .. ";" .. age)
+  local rolls = runs()[1].rolls
+  lu.assertEquals(#rolls, 2)
+  lu.assertEquals(rolls[1].handle, 101)
+  lu.assertEquals(rolls[1].openedAt, WOW.epoch - 60)
+  lu.assertEquals(rolls[2].handle, 100)
+end
+
+-- An age that is missing (an older sender), not a whole number, negative or over a day
+-- is ignored: the roll is stored as opened now, after everything we hold.
+function TestLootShare:test_merge_ignores_bad_age()
+  local reqId = requesterReady(self, true)
+  WOW.advance(5)
+  local now = time()
+  local tails = { "", ";", ";abc", ";-5", ";1.5", ";86401", ";99999999999999999999" }
+  for i, tail in ipairs(tails) do
+    loot(ZED, reqId, 1, 1, (ANSWER_2:gsub("^101;", (200 + i) .. ";")) .. tail)
+  end
+  local rolls = runs()[1].rolls
+  lu.assertEquals(#rolls, 1 + #tails)
+  lu.assertEquals(rolls[1].handle, 100)
+  for i = 1, #tails do
+    lu.assertEquals(rolls[1 + i].handle, 200 + i, "tail " .. tails[i])
+    lu.assertEquals(rolls[1 + i].openedAt, now, "tail " .. tails[i])
+  end
 end
 
 -- The main user of sharing joined mid-run, often in place of someone who left: that
@@ -698,6 +779,40 @@ for i = 1, 40 do
   PEOPLE[guid] = { first = string.format("Raider%02d", i), class = "PRIEST" }
 end
 
+-- The age is added at sending, after the split: the split keeps room for the longest
+-- age sent (five digits, capped at 99999), so even a roll over a day old fits 255 bytes,
+-- with the longest seq/total ("20/20") too. The boss name's length is swept over one
+-- choice entry's size, so some part is filled right up to the room the split allows.
+function TestLootShare:test_long_roll_split_fits_the_longest_age()
+  local tightest = 0
+  for pad = 0, 29 do
+    local boss = "Celebras the Cursed" .. string.rep("x", pad)
+    local sent = answerOf(RAID, true, function()
+      open(1, 100, PANTS_API)
+      drop(425, 100)
+      for i = 1, 40 do
+        local name = string.format("Raider%02d", i)
+        chat("100", (i == 1 and "You have" or (name .. " has")) .. " selected Greed for: " .. PANTS_CHAT, RAID[i])
+        chat("100", "Greed Roll - " .. i .. " for " .. PANTS_CHAT .. " by " .. name, RAID[i])
+      end
+      chat("100", "Raider40 won: " .. PANTS_CHAT, RAID[40])
+      complete(100)
+      WOW.fire("ENCOUNTER_END", 425, boss, 1, 40, 1)
+      WOW.advance(200000)
+    end)
+    lu.assertTrue(#sent >= 2, "control: the roll was split")
+    for i, msg in ipairs(sent) do
+      lu.assertStrContains(msg, ";" .. boss .. ";")
+      lu.assertStrMatches(msg, ".*;99999$")
+      -- the length this part would have with the longest seq/total
+      local worst = #msg + #"20/20" - #msg:match(" (%d+/%d+) ")
+      lu.assertTrue(worst <= 255, "pad " .. pad .. " message " .. i .. " would be " .. worst .. " bytes")
+      tightest = math.max(tightest, worst)
+    end
+  end
+  lu.assertTrue(tightest >= 250, "control: some part was filled close to the limit (" .. tightest .. ")")
+end
+
 function TestLootShare:test_long_roll_splits()
   local function build()
     open(1, 100, PANTS_API)
@@ -718,6 +833,7 @@ function TestLootShare:test_long_roll_splits()
   for i, msg in ipairs(sent) do
     lu.assertTrue(#msg <= 255, "message " .. i .. " is " .. #msg .. " bytes")
     lu.assertStrContains(msg, " abc123 " .. i .. "/" .. n .. " 100;6540;425;Celebras the Cursed;" .. RAID[40] .. ";")
+    lu.assertStrMatches(msg, ".*;%d+$") -- every part ends with the roll's age
     for guid, roll in msg:gmatch("(Player%-1%-%d+):G:(%d+)") do seen[guid] = tonumber(roll) end
   end
   for i = 1, 40 do lu.assertEquals(seen[RAID[i]], i) end
@@ -755,10 +871,11 @@ function TestLootShare:test_names_with_separators_round_trip()
     complete(100)
     WOW.fire("ENCOUNTER_END", 425, BOSS, 1, 5, 1)
   end)
-  lu.assertEquals(sent, {
+  lu.assertEquals(#sent, 1)
+  lu.assertStrMatches(sent[1], ".*;%d+$") -- the roll's age, checked in test_answer_carries_each_roll_age
+  lu.assertEquals(sent[1]:gsub(";%d+$", ""),
     "LOOT test " .. ZED .. " abc123 1/1 100;6540;425;Celebras%3B the%2C Cursed 100%25 %7Cx;" .. KAE .. ";"
-      .. ODD .. ":P::Ka%3Ae%2Cl%3B%25," .. KAE .. ":G:30:Kaelith",
-  })
+      .. ODD .. ":P::Ka%3Ae%2Cl%3B%25," .. KAE .. ":G:30:Kaelith")
   -- the requester's group no longer holds Kaelith or the odd name: the sent names stay
   -- (final review 5: a "|" never survives receipt, so the boss loses it)
   replay({ SELF, ZED }, false, sent)

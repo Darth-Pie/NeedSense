@@ -17,16 +17,21 @@ local _, ns = ...
 --     digits. run: LootLog.Place(), escaped (below). count: the rolls of our
 --     newest run of that name (0 when none).
 --   LOOT <version> <guid> <reqId> <seq>/<total> <fields>
---     fields = handle;itemID;encounterID;bossName;winnerGuid;choices, choices =
+--     fields = handle;itemID;encounterID;bossName;winnerGuid;choices;age, choices =
 --     guid:L:roll:name joined by ",", L = N (Need), G (Greed) or P (Pass), roll
 --     empty when none, name the chooser's name without its realm (left out with
 --     its ":" when unknown), so a requester whose group no longer holds them
 --     still shows it; a choice with no Need/Greed/Pass yet is left out; an empty
---     field is a missing value. seq/total numbers the messages that carry ONE
+--     field is a missing value. age (added after version 1 shipped without it) is
+--     the roll's age in whole seconds when the message is built, so the requester
+--     can place it in time without the two clocks agreeing; the receiver takes
+--     openedAt = time() - age, and ignores an age that is missing, not a whole
+--     number or over a day (the roll is then taken as opened on arrival).
+--     seq/total numbers the messages that carry ONE
 --     roll: 1/1 for a roll that fits one message. Each message stays within 255
 --     bytes: a roll whose choices don't fit is split (1/3, 2/3, 3/3), every part
---     repeating the first five fields. A boss name over 60 bytes escaped is sent
---     empty. Never gains, marks or advice (design 4).
+--     repeating the first five fields and ending with the age. A boss name over 60
+--     bytes escaped is sent empty. Never gains, marks or advice (design 4).
 --
 -- Escaping (run, boss and chooser names): "%", ";", ",", "|", control characters,
 -- in a chooser's name also ":", and in the LOOTREQ run name also " " are written
@@ -73,6 +78,9 @@ local MAX_BOSS_BYTES = 60    -- an escaped boss name longer than this is sent em
 local MAX_PARTS = 20         -- a roll announcing more messages is ignored (40 choices take ~6)
 local MAX_OPEN_ROLLS = 20    -- incomplete rolls held at once
 local MAX_SEEN = 200         -- reqIds remembered per session
+local MAX_AGE_SEC = 86400    -- a received roll age over a day is ignored
+local MAX_SENT_AGE = 99999   -- a sent roll age is capped here: five digits
+local AGE_RESERVE = 6        -- bytes kept in each LOOT message for ";" and the age
 local LETTER = { need = "N", greed = "G", pass = "P" }
 local CHOICE = { N = "need", G = "greed", P = "pass" }
 
@@ -189,12 +197,23 @@ local function choicesOf(record)
   return out
 end
 
+-- The 7th field, ";" and the roll's age in whole seconds at sending: a relative time,
+-- since two players' clocks needn't agree. Capped at MAX_SENT_AGE so it fits the
+-- AGE_RESERVE bytes kept for it (a receiver ignores anything over a day anyway);
+-- just ";" when the record holds no opening time.
+local function ageField(openedAt)
+  if not openedAt or type(time) ~= "function" then return ";" end
+  return ";" .. math.min(MAX_SENT_AGE, math.max(0, math.floor(time() - openedAt)))
+end
+
 -- The bodies (fields) of the messages answering for `run`, one list per done roll,
--- `room` bytes each at most.
+-- `room` bytes each at most once ageField is added at sending. Each list carries the
+-- roll's openedAt.
 local function bodiesFor(run, room)
   local perRoll = {}
+  room = room - AGE_RESERVE
   for _, r in ipairs(run.rolls) do
-    local bodies = {}
+    local bodies = { openedAt = tonumber(r.openedAt) }
     if r.done then
       local enc = tonumber(r.encounterID)
       local boss = enc and type(run.bosses) == "table" and run.bosses[enc]
@@ -225,7 +244,7 @@ end
 -- however many answers are queued. A send the client refuses stays at the head and is
 -- tried on the next tick. Entries of an older group session are dropped; announcing
 -- off drops the whole queue.
-local queue = {}             -- { { text, session }, ... } in sending order
+local queue = {}             -- { { text, openedAt, session }, ... } in sending order
 local tokens, tokensAt = BURST, nil
 local ticking = false
 
@@ -242,7 +261,7 @@ local function tick()
   while queue[1] do
     if queue[1].session ~= current then
       table.remove(queue, 1)
-    elseif tokens < 1 or not ns.Announce.SendComm("LOOT", queue[1].text) then
+    elseif tokens < 1 or not ns.Announce.SendComm("LOOT", queue[1].text .. ageField(queue[1].openedAt)) then
       break
     else
       table.remove(queue, 1)
@@ -255,8 +274,8 @@ local function tick()
   end
 end
 
-local function enqueue(texts, id)
-  for _, text in ipairs(texts) do queue[#queue + 1] = { text = text, session = id } end
+local function enqueue(entries, id)
+  for _, e in ipairs(entries) do queue[#queue + 1] = { text = e.text, openedAt = e.openedAt, session = id } end
   if not ticking then tick() end
 end
 
@@ -266,11 +285,13 @@ local function answer(reqId, name, id)
   local head = ns.Announce.CommHead("LOOT")
   if not run or run.instance ~= name or not head then return end
   local room = MAX_COMM - #head - #reqId - SEQ_RESERVE - 3 -- three spaces
-  local texts = {}
+  local entries = {}
   for _, bodies in ipairs(bodiesFor(run, room)) do
-    for i, body in ipairs(bodies) do texts[#texts + 1] = reqId .. " " .. i .. "/" .. #bodies .. " " .. body end
+    for i, body in ipairs(bodies) do
+      entries[#entries + 1] = { text = reqId .. " " .. i .. "/" .. #bodies .. " " .. body, openedAt = bodies.openedAt }
+    end
   end
-  enqueue(texts, id)
+  enqueue(entries, id)
 end
 
 -- Our 1-based place among the known users minus the requester.
@@ -326,6 +347,10 @@ local function recordOf(handle, bodies)
     handle = handle, itemLink = itemId and linkFor(itemId) or nil, encounterID = tonumber(f[3]),
     bossName = boss ~= "" and boss or nil, winner = f[5] ~= "" and f[5] or nil, choices = {},
   }
+  -- the 7th field, the roll's age when sent: a whole number of seconds up to a day, or
+  -- ignored (an older sender sends none), and Merge then takes the roll as opened now
+  local age = f[7] and f[7]:match("^%d+$") and tonumber(f[7])
+  if age and age <= MAX_AGE_SEC and type(time) == "function" then rec.openedAt = time() - age end
   for _, part in ipairs(bodies) do
     for _, entry in ipairs(split(part[6] or "", ",")) do
       local guid, letter, roll, name = entry:match("^([^:]+):(%a?):(%d*):?([^:]*)")

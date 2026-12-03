@@ -1,6 +1,7 @@
 # In-game check: loot recap, notices, Loot page, sharing and class icons
 
-For `main` at commit 1de7fc2 (version `0.2.0-dev`). None of these steps has been run in game yet. Do the minimap list
+For `main` at commit 1de7fc2 or later (version `0.2.0-dev`); step 7's order check needs the later commit that adds
+roll ages to the share messages, on both clients. None of these steps has been run in game yet. Do the minimap list
 (`in-game-checklist-minimap.md`) first: this one uses its menu. Mark each step, and take a screenshot where it says 📸.
 Send the screenshots, any chat lines it asks for, and anything that looked wrong. The numbered checks 31 to 39 in
 `forever-client-notes.md` are the same facts in short form; this list is the order to do them in.
@@ -115,8 +116,9 @@ Two people, both running NeedSense with `Post advice in group chat` on, in one d
       about half a minute of zoning in, B's Loot page fills in with the rolls it missed. They carry no gains (`?`) and
       no marks. 📸 Players who were in the group earlier but have left show by their name, not as `?`.
 - [ ] Also try: B logs in again while inside the instance; B gets the missed rolls the same way.
-- [ ] The rolls B received may sit at the bottom of B's list (a boss shared to B can show as the newest section even
-      if it was killed first). That is known; note it, but it is not a failure. Missing rolls or wrong winners are.
+- [ ] The rolls B received sit in time order among B's own: a boss killed before B joined shows below the bosses B
+      saw (sections are newest first), not at the top. 📸 B's page next to A's: the sections come in the same order.
+      If A runs a NeedSense older than this one, A's rolls land at the top of B's list instead; that is expected.
 - [ ] Count check (the share messages are paced to fit the client's limit on hidden messages: 4 at once, then 1 a
       second): once the newcomer's page has stopped filling in (wait about one second per missed roll, plus half a
       minute), both type this as one line and send both numbers. With no roll still open, the newcomer's count should equal the other's; fewer means some share
