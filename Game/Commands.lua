@@ -5,7 +5,7 @@ local _, ns = ...
 -- /ns                      toggles the hub window (ns.Hub.Toggle, when it exists), else help.
 -- /ns help                 lists the commands. Unknown subcommands print it too.
 -- /ns minimap              shows or hides the minimap button (ns.Minimap.Toggle, which saves it).
--- /ns loot                 listed in help (open the loot recap); the command itself comes later, until then it prints help.
+-- /ns loot                 opens the hub's Loot page (the loot recap), ns.Hub.Show("Loot"); help lists it.
 -- Every local print goes through ns.Print (icon + NeedSense prefix), except the !ns help lines and reply()'s.
 -- /ns test <item link>     judges the item for the group (or just the player) and prints
 --                          the lines locally, then each tooltip line it couldn't score as
@@ -161,6 +161,7 @@ local function onSlash(msg)
   if cmd == "test" then cmdTest(rest)
   elseif cmd == "set" then cmdSet(rest)
   elseif cmd == "minimap" and ns.Minimap then ns.Minimap.Toggle()
+  elseif cmd == "loot" and ns.Hub then ns.Hub.Show("Loot")
   else printHelp() end
 end
 

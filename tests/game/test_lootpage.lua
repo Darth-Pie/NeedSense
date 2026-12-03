@@ -1,0 +1,415 @@
+local lu = require("luaunit")
+
+-- The Loot page (UI/LootPage.lua, design 6.7 to 6.9): its model, the Post and Copy
+-- texts, the Post button's rules and the page's rows. The saved runs are written
+-- straight into NeedSenseDB.loot (the shape Game/LootLog.lua documents); Clear runs
+-- the real LootLog writer. Names and GUIDs are invented.
+TestLootPage = {}
+
+local SELF, ZED, KAE, GRO = "Player-1-00000001", "Player-1-00000002", "Player-1-00000003", "Player-1-00000004"
+local ARROW = "\226\134\146"
+local DOT = "\194\183"
+
+local function member(unit, guid, first, class)
+  return { unit = unit, guid = guid, first = first, classToken = class, level = 60, leader = unit == "player" }
+end
+
+local function link(id, name) return "|cff0070dd|Hitem:" .. id .. "::::::::60:::::|h[" .. name .. "]|h|r" end
+local RIPPER, PANTS, CLOAK, RING = link(70001, "Gutgore Ripper"), link(6540, "Willow Pants"),
+  link(70011, "Thornweave Cloak"), link(70012, "Band of Dim Embers")
+
+local function row(guid, name, class, pct, extra)
+  local r = { guid = guid, name = name, class = class, gainPct = pct, canUse = true, guess = false, emptySlot = false }
+  for k, v in pairs(extra or {}) do r[k] = v end
+  return r
+end
+
+local function choice(name, class, what, roll) return { name = name, class = class, choice = what, roll = roll } end
+
+-- Maraudon: Celebras (rolls 1 and 2), trash (3), Landslide (4); an older Zul'Farrak run.
+local function fixtureRuns()
+  local newest = {
+    instance = "Maraudon", startedAt = WOW.epoch, bosses = { [425] = "Celebras the Cursed", [426] = "Landslide" },
+    finished = {}, rolls = {
+      { handle = 100, itemLink = RIPPER, bop = true, encounterID = 425, openedAt = WOW.epoch, done = true, winner = ZED,
+        choices = { [ZED] = choice("Zed", "WARRIOR", "need", 46), [KAE] = choice("Kaelith", "MAGE", "greed", 12),
+          [SELF] = choice("Leaf", "DRUID", "pass") },
+        said = "Kaelith is the best fit (+22%) / then Grok (+19%)",
+        gains = { row(ZED, "Zed", "WARRIOR", 2), row(KAE, "Kaelith", "MAGE", 22), row(GRO, "Grok", "SHAMAN", 19),
+          row(SELF, "Leaf", "DRUID", nil) },
+        marks = { [ZED] = { kind = "bigger", guess = false, best = { guid = KAE, name = "Kaelith", gainPct = 22 } } } },
+      { handle = 101, itemLink = PANTS, bop = false, encounterID = 425, openedAt = WOW.epoch, done = true, winner = SELF,
+        choices = { [ZED] = choice("Zed", "WARRIOR", "need", 40), [SELF] = choice("Leaf", "DRUID", "greed", 55) },
+        said = "nobody gains from this",
+        gains = { row(ZED, "Zed", "WARRIOR", -4), row(KAE, "Kaelith", "MAGE", nil, { emptySlot = true }),
+          row(SELF, "Leaf", "DRUID", nil) },
+        marks = { [ZED] = { kind = "greed", guess = false } } },
+      { handle = 102, itemLink = CLOAK, bop = true, encounterID = 0, openedAt = WOW.epoch, done = true, winner = KAE,
+        choices = { [KAE] = choice("Kaelith", "MAGE", "greed", 30) },
+        gains = { row(KAE, "Kaelith", "MAGE", 5) } },
+      { handle = 103, itemLink = RING, bop = true, encounterID = 426, openedAt = WOW.epoch, done = true,
+        choices = { [ZED] = choice("Zed", "WARRIOR", "pass") } },
+    },
+  }
+  local older = {
+    instance = "Zul'Farrak", startedAt = WOW.epoch - 86400, bosses = { [7] = "Gahz'rilla" }, finished = {},
+    rolls = { { handle = 50, itemLink = CLOAK, bop = true, encounterID = 7, done = true, winner = ZED,
+      choices = { [ZED] = choice("Zed", "WARRIOR", "need", 90) } } },
+  }
+  return { older, newest }
+end
+
+function TestLootPage:setUp()
+  self.ns = WOW.boot(function()
+    WOW.group = { raid = false, members = {
+      member("player", SELF, "Leaf", "DRUID"),
+      member("party1", ZED, "Zed", "WARRIOR"),
+      member("party2", KAE, "Kaelith", "MAGE"),
+    } }
+  end)
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  NeedSenseDB.loot.runs = fixtureRuns()
+  WOW.printed = {}
+end
+
+local function newest() return NeedSenseDB.loot.runs[#NeedSenseDB.loot.runs] end
+
+local function page() return NeedSenseHub.pages.loot end
+
+local function shown(frames)
+  local out = {}
+  for _, f in ipairs(frames) do
+    if f:IsShown() then out[#out + 1] = f end
+  end
+  return out
+end
+
+-- Model ---------------------------------------------------------------------------------
+
+function TestLootPage:test_model_header_and_sections()
+  local m = self.ns.LootPage.Model()
+  lu.assertEquals(m.title, "Maraudon (Dec 2)")
+  lu.assertEquals(m.summary, "4 rolls " .. DOT .. " 1 to you " .. DOT .. " cleared when you leave the group")
+  lu.assertEquals(m.olderRuns, 1)
+  local names, folded = {}, {}
+  for i, s in ipairs(m.sections) do names[i], folded[i] = s.name, s.folded and true or false end
+  lu.assertEquals(names, { "Landslide", "Celebras the Cursed", "Trash" }) -- newest boss first, Trash last
+  lu.assertEquals(folded, { false, false, true })
+end
+
+function TestLootPage:test_model_roll_rows()
+  local m = self.ns.LootPage.Model()
+  local ripper, pants = m.sections[2].rolls[1], m.sections[2].rolls[2]
+  lu.assertEquals(ripper.item, RIPPER)
+  lu.assertEquals(ripper.said, "NeedSense: Kaelith is the best fit (+22%)") -- the first line, labelled
+  lu.assertEquals(ripper.winner, { name = "Zed", choice = "need", roll = 46, gainText = "+2%" })
+  lu.assertEquals(#ripper.marks, 1)
+  lu.assertEquals(ripper.marks[1].text, "Needed at +2% while Kaelith gained +22%")
+  lu.assertEquals(ripper.marks[1].name, "Zed")
+  lu.assertEquals(ripper.others, "Kaelith +22%, Grok +19%, Leaf ?") -- unchecked player: "?"
+  -- BoE: never announced, whatever advice was stored
+  lu.assertEquals(pants.said, "BoE " .. DOT .. " not announced")
+  lu.assertEquals(pants.winner.gainText, "?") -- Leaf, unchecked
+  lu.assertEquals(pants.marks[1].text, "Needed when it was no upgrade for anyone")
+  lu.assertEquals(pants.others, "Kaelith empty slot, Zed -4%") -- an empty slot is not "?"
+  -- no winner
+  local ring = m.sections[1].rolls[1]
+  lu.assertNil(ring.winner)
+  lu.assertEquals(ring.result, "Everyone passed")
+  lu.assertEquals(ring.marks, {})
+  lu.assertNil(ring.said)
+  -- trash
+  lu.assertEquals(m.sections[3].rolls[1].winner.gainText, "+5%")
+end
+
+function TestLootPage:test_model_mark_uses_the_marks_own_numbers_and_guess()
+  local rolls = newest().rolls
+  rolls[1].marks[ZED].guess = true
+  rolls[1].marks[ZED].best.gainPct = 17 -- the mark's own value, not the Gains row's 22
+  local text = self.ns.LootPage.Model().sections[2].rolls[1].marks[1].text
+  lu.assertEquals(text, "Needed at +2%? while Kaelith gained +17%")
+  rolls[1].gains[1].gainPct = nil -- the roller went unchecked
+  text = self.ns.LootPage.Model().sections[2].rolls[1].marks[1].text
+  lu.assertEquals(text, "Needed at ? while Kaelith gained +17%")
+end
+
+function TestLootPage:test_model_best_with_empty_slot()
+  local rolls = newest().rolls
+  rolls[1].marks[ZED].best.gainPct = nil
+  rolls[1].gains[2].gainPct, rolls[1].gains[2].emptySlot = nil, true
+  lu.assertEquals(self.ns.LootPage.Model().sections[2].rolls[1].marks[1].text,
+    "Needed at +2% while Kaelith had an empty slot")
+end
+
+function TestLootPage:test_model_unassigned_rolls_sit_before_trash()
+  newest().rolls[4].encounterID = nil
+  local names = {}
+  for i, s in ipairs(self.ns.LootPage.Model().sections) do names[i] = s.name end
+  lu.assertEquals(names, { "Celebras the Cursed", "Other", "Trash" })
+end
+
+function TestLootPage:test_model_without_runs()
+  NeedSenseDB.loot.runs = {}
+  local m = self.ns.LootPage.Model()
+  lu.assertEquals(m.sections, {})
+  lu.assertEquals(m.olderRuns, 0)
+  lu.assertEquals(self.ns.LootPage.PostLines(), {})
+  lu.assertEquals(self.ns.LootPage.CopyText(), "")
+end
+
+-- Post and Copy texts ----------------------------------------------------------------------
+
+function TestLootPage:test_post_lines_format_and_limits()
+  local P = "[NeedSense recap] "
+  lu.assertEquals(self.ns.LootPage.PostLines(), {
+    P .. "Celebras the Cursed: " .. RIPPER .. " " .. ARROW .. " Zed, " .. PANTS .. " " .. ARROW .. " Leaf",
+    P .. "Landslide: " .. RING .. " " .. ARROW .. " everyone passed",
+    P .. "Trash: " .. CLOAK .. " " .. ARROW .. " Kaelith",
+  })
+  for _, line in ipairs(self.ns.LootPage.PostLines()) do
+    lu.assertFalse(line:find("Needed", 1, true) ~= nil, "no marks")
+    lu.assertFalse(line:find("%%") ~= nil, "no gains")
+  end
+  -- entries that don't fit become "+N more"; every line is under 255 bytes
+  local long = {}
+  for i = 1, 12 do
+    long[i] = { handle = 200 + i, itemLink = link(80000 + i, "A Very Long Item Name Number " .. i .. " Of The Deep"),
+      bop = true, encounterID = 425, done = true, winner = ZED,
+      choices = { [ZED] = choice("Zed", "WARRIOR", "need", i) } }
+  end
+  newest().rolls = long
+  local lines = self.ns.LootPage.PostLines()
+  lu.assertEquals(#lines, 1)
+  lu.assertTrue(#lines[1] < 255, "length " .. #lines[1])
+  local shownCount = select(2, lines[1]:gsub(ARROW, ""))
+  local more = tonumber(lines[1]:match("%+(%d+) more$"))
+  lu.assertNotNil(more)
+  lu.assertEquals(shownCount + more, 12)
+  lu.assertTrue(shownCount >= 1)
+end
+
+function TestLootPage:test_post_lines_cap_at_six()
+  local rolls = {}
+  local bosses = {}
+  for i = 1, 9 do
+    bosses[500 + i] = "Boss " .. i
+    rolls[i] = { handle = 300 + i, itemLink = link(81000 + i, "Item " .. i), bop = true, encounterID = 500 + i,
+      done = true, winner = ZED, choices = { [ZED] = choice("Zed", "WARRIOR", "need", i) } }
+  end
+  newest().rolls, newest().bosses = rolls, bosses
+  local lines = self.ns.LootPage.PostLines()
+  lu.assertEquals(#lines, 6)
+  lu.assertEquals(lines[1], "[NeedSense recap] Boss 1: " .. link(81001, "Item 1") .. " " .. ARROW .. " Zed") -- oldest first
+  lu.assertEquals(lines[6], "[NeedSense recap] +4 more")
+end
+
+function TestLootPage:test_recap_prefix_is_not_the_peer_prefix()
+  local prefix = "[NeedSense recap]"
+  lu.assertNotEquals(prefix:sub(1, #"[NeedSense]"), "[NeedSense]")
+  for _, line in ipairs(self.ns.LootPage.PostLines()) do
+    lu.assertNotEquals(line:sub(1, #"[NeedSense]"), "[NeedSense]")
+    lu.assertEquals(line:sub(1, #prefix), prefix)
+  end
+end
+
+-- What another client's Announce does with a line from a roster member: a "[NeedSense]" line makes the sender a
+-- peer (we answer with a HELLO), a recap line must not.
+local function helloAfter(ns, text)
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  WOW.advance(60)
+  WOW.addonSent = {}
+  WOW.fire("CHAT_MSG_PARTY", text, "Kaelith", "", "", "", "", 0, 0, "", 0, 1, KAE)
+  local hellos = 0
+  for _, m in ipairs(WOW.addonSent) do
+    if m.msg:find("^HELLO") then hellos = hellos + 1 end
+  end
+  return hellos
+end
+
+function TestLootPage:test_recap_line_does_not_make_a_peer()
+  lu.assertEquals(helloAfter(self.ns, "[NeedSense] Willow Pants: Zed"), 1, "positive control: a peer line is noticed")
+end
+
+function TestLootPage:test_recap_line_from_another_player_is_ignored_by_the_seen_guard()
+  local line = self.ns.LootPage.PostLines()[1]
+  lu.assertEquals(helloAfter(self.ns, line), 0)
+end
+
+function TestLootPage:test_copy_text_plain_no_marks()
+  local text = self.ns.LootPage.CopyText()
+  lu.assertEquals(text, table.concat({
+    "Maraudon (Dec 2)",
+    "Celebras the Cursed",
+    "- Gutgore Ripper: Zed (Need 46, +2%). Kaelith +22%, Grok +19%, Leaf ?.",
+    "- Willow Pants: Leaf (Greed 55, ?). Kaelith empty slot, Zed -4%.",
+    "Landslide",
+    "- Band of Dim Embers: everyone passed.",
+    "Trash",
+    "- Thornweave Cloak: Kaelith (Greed 30, +5%).",
+  }, "\n"))
+  lu.assertNil(text:find("|c", 1, true))
+  lu.assertNil(text:find("|H", 1, true))
+  lu.assertNil(text:find("|T", 1, true))
+  lu.assertNil(text:find("Needed", 1, true))
+  lu.assertNil(text:find("NeedSense", 1, true)) -- the advice is not a fact about the roll either
+end
+
+-- The Post button -----------------------------------------------------------------------
+
+local function recapSent()
+  local out = {}
+  for _, s in ipairs(WOW.sent) do
+    if s.msg:find("[NeedSense recap]", 1, true) then out[#out + 1] = s end
+  end
+  return out
+end
+
+function TestLootPage:test_post_sends_on_channel_with_announce_off()
+  self.ns.Defaults.announce = false
+  lu.assertTrue(self.ns.LootPage.Post())
+  local sent = recapSent()
+  lu.assertEquals(#sent, 3)
+  for _, s in ipairs(sent) do lu.assertEquals(s.chatType, "PARTY") end
+  lu.assertEquals(WOW.addonSent, {}) -- nothing hidden: marks and gains stay on screen
+  for _, s in ipairs(WOW.sent) do lu.assertNil(s.msg:find("Needed", 1, true)) end
+end
+
+function TestLootPage:test_post_uses_the_raid_channel_in_a_raid()
+  WOW.group.raid = true
+  lu.assertTrue(self.ns.LootPage.Post())
+  lu.assertEquals(recapSent()[1].chatType, "RAID")
+end
+
+function TestLootPage:test_post_without_group_or_rolls_sends_nothing()
+  WOW.group = nil
+  lu.assertFalse(self.ns.LootPage.Post())
+  lu.assertEquals(WOW.sent, {})
+  WOW.group = { raid = false, members = { member("player", SELF, "Leaf", "DRUID"), member("party1", ZED, "Zed", "WARRIOR") } }
+  NeedSenseDB.loot.runs = {}
+  lu.assertFalse(self.ns.LootPage.Post())
+  lu.assertEquals(WOW.sent, {})
+end
+
+function TestLootPage:test_post_cooldown()
+  local cooldown = self.ns.Defaults.recapPostCooldownSec
+  self.ns.Hub.Show("Loot")
+  local button = page().post
+  lu.assertTrue(button:IsEnabled())
+  button:Click()
+  lu.assertEquals(#recapSent(), 3)
+  lu.assertFalse(button:IsEnabled(), "disabled after a press")
+  lu.assertFalse(self.ns.LootPage.Post(), "and refused by the function too")
+  lu.assertEquals(#recapSent(), 3)
+  WOW.advance(cooldown - 1)
+  lu.assertFalse(self.ns.LootPage.Post())
+  WOW.advance(2)
+  lu.assertTrue(button:IsEnabled(), "re-enabled when the cooldown is over")
+  lu.assertTrue(self.ns.LootPage.Post())
+  lu.assertEquals(#recapSent(), 6)
+end
+
+function TestLootPage:test_copy_button_opens_a_preselected_popup()
+  self.ns.Hub.Show("Loot")
+  page().copy:Click()
+  local popup = _G.NeedSenseLootCopy
+  lu.assertNotNil(popup)
+  lu.assertTrue(popup:IsShown())
+  lu.assertEquals(popup.edit:GetText(), self.ns.LootPage.CopyText())
+  lu.assertTrue(WOW.state(popup.edit).highlighted)
+  lu.assertTrue(WOW.state(popup.edit).focused)
+  lu.assertEquals(popup.label:GetText(), "Ctrl+C to copy")
+  -- typing into it puts the text back
+  popup.edit:SetText("changed")
+  popup.edit:GetScript("OnTextChanged")(popup.edit, true)
+  lu.assertEquals(popup.edit:GetText(), self.ns.LootPage.CopyText())
+  -- Escape closes it
+  local listed = false
+  for _, name in ipairs(UISpecialFrames) do
+    if name == "NeedSenseLootCopy" then listed = true end
+  end
+  lu.assertTrue(listed)
+  popup.edit:GetScript("OnEscapePressed")(popup.edit)
+  lu.assertFalse(popup:IsShown())
+end
+
+-- The page ---------------------------------------------------------------------------
+
+function TestLootPage:test_clear_button_clears_log()
+  self.ns.Hub.Show("Loot")
+  lu.assertEquals(#NeedSenseDB.loot.runs, 2)
+  page().clear:Click()
+  lu.assertEquals(NeedSenseDB.loot.runs, {}) -- the real writer ran on the saved variable
+  lu.assertEquals(#shown(page().rows), 0)
+  lu.assertTrue(page().empty:IsShown())
+end
+
+function TestLootPage:test_page_draws_rows_marks_and_folds()
+  self.ns.Hub.Show("Loot")
+  local p = page()
+  lu.assertEquals(p.title:GetText(), "Maraudon (Dec 2)")
+  lu.assertTrue(p.summary:GetText():find("4 rolls", 1, true) ~= nil)
+  local heads = shown(p.heads)
+  lu.assertEquals(#heads, 4) -- Landslide, Celebras, Trash, and the older run
+  lu.assertEquals(#shown(p.rows), 3) -- Trash is folded
+  local rows = shown(p.rows)
+  local ripper = rows[2]
+  lu.assertEquals(ripper.item:GetText(), RIPPER)
+  lu.assertEquals(ripper.said:GetText(), "NeedSense: Kaelith is the best fit (+22%)")
+  lu.assertEquals(ripper.winner:GetText(), "Zed " .. DOT .. " Need 46 " .. DOT .. " +2%")
+  lu.assertEquals(ripper.marks[1]:GetText(), "Zed: Needed at +2% while Kaelith gained +22%")
+  lu.assertEquals(WOW.state(ripper.marks[1]).textColor, { self.ns.skin.color("warning") })
+  lu.assertEquals(ripper.others:GetText(), "Kaelith +22%, Grok +19%, Leaf ?")
+  lu.assertEquals(WOW.state(ripper.others).textColor, { self.ns.skin.color("dim") })
+  -- unfolding Trash adds its row; a second click folds it again
+  heads[3]:Click()
+  lu.assertEquals(#shown(p.rows), 4)
+  shown(p.heads)[3]:Click()
+  lu.assertEquals(#shown(p.rows), 3)
+  -- the older run is folded until opened
+  shown(p.heads)[4]:Click()
+  lu.assertEquals(#shown(p.rows), 4)
+  lu.assertEquals(#shown(p.heads), 5) -- its own boss header appears
+  lu.assertEquals(WOW.errors, {})
+end
+
+function TestLootPage:test_item_hover_shows_the_tooltip()
+  self.ns.Hub.Show("Loot")
+  local row = shown(page().rows)[2]
+  row.hit:GetScript("OnEnter")(row.hit)
+  lu.assertEquals(WOW.tooltip.hyperlink, RIPPER)
+  lu.assertTrue(WOW.tooltip.shown)
+  row.hit:GetScript("OnLeave")(row.hit)
+  lu.assertFalse(WOW.tooltip.shown)
+  GameTooltip = nil -- a client without it: no error
+  row.hit:GetScript("OnEnter")(row.hit)
+  row.hit:GetScript("OnLeave")(row.hit)
+  lu.assertEquals(WOW.errors, {})
+end
+
+function TestLootPage:test_page_redraws_on_log_change()
+  self.ns.Hub.Show("Loot")
+  local calls = 0
+  local refresh = self.ns.Hub.Refresh
+  self.ns.Hub.Refresh = function(...)
+    calls = calls + 1
+    return refresh(...)
+  end
+  self.ns.LootLog.Clear()
+  lu.assertEquals(calls, 1)
+  lu.assertEquals(#shown(page().rows), 0)
+end
+
+function TestLootPage:test_slash_loot_opens_page()
+  lu.assertTrue(WOW.slash("/ns loot"))
+  lu.assertTrue(NeedSenseHub:IsShown())
+  lu.assertTrue(page():IsShown())
+  lu.assertFalse(NeedSenseHub.pages.group:IsShown())
+  lu.assertEquals(NeedSenseHub.pageTitle:GetText(), "Loot")
+end
+
+function TestLootPage:test_hub_lists_loot_between_group_and_about()
+  self.ns.Hub.Show()
+  local nav = {}
+  for i, item in ipairs(NeedSenseHub.nav) do nav[i] = item:GetText() end
+  lu.assertEquals(nav, { "Group", "Loot", "About" })
+end

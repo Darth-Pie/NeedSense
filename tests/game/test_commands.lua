@@ -97,6 +97,14 @@ function TestCommands:test_no_args_toggles_hub()
   lu.assertEquals(#WOW.printed, 0)
 end
 
+function TestCommands:test_slash_loot_shows_the_loot_page()
+  local shown = {}
+  self.ns.Hub = { Show = function(name) shown[#shown + 1] = name end }
+  WOW.slash("/ns loot")
+  lu.assertEquals(shown, { "Loot" })
+  lu.assertEquals(#WOW.printed, 0) -- no help text
+end
+
 function TestCommands:test_slash_test_prints_never_posts()
   local seen
   self.ns.Players.Snapshot = function() return { "P" } end

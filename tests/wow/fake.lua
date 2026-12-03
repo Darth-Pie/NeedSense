@@ -152,6 +152,11 @@
 --   GameTooltip            SetOwner(owner, anchor) starts WOW.tooltip = {owner=, anchor=,
 --                          lines={}}; AddLine(text) appends; Show / Hide set .shown.
 --                          WOW.tooltip resets to { lines = {}, shown = false }. May be nilled.
+--                          SetHyperlink(link) (Loot page, Task 9) records WOW.tooltip.hyperlink = link.
+--   date(format, time)     UTC (the real one uses local time, which would make tests depend on the machine).
+--   EditBox frames (Loot page copy popup, Task 9): SetText / GetText as on any frame; HighlightText()
+--                          sets WOW.state(box).highlighted = true and SetFocus() sets .focused = true. Other
+--                          EditBox methods (SetMultiLine, SetAutoFocus, ...) are no-ops like any capitalised method.
 --   UIParent               A frame (Task 12; not listed in WOW.frames). UISpecialFrames  {} (Task 12; a test may nil it
 --                          to model a client without it; nothing closes frames on Escape:
 --                          tests Hide() the frame listed there themselves).
@@ -281,6 +286,8 @@ function frameMethods:SetText(text)
   if st.fontString then state[st.fontString].text = text end
 end
 function frameMethods:GetText() return state[self].text end
+function frameMethods:HighlightText() state[self].highlighted = true end
+function frameMethods:SetFocus() state[self].focused = true end
 function frameMethods:SetEnabled(on) state[self].disabled = not on end
 function frameMethods:IsEnabled() return not state[self].disabled end
 function frameMethods:Click(...)
@@ -337,6 +344,7 @@ local function defineGlobals()
       WOW.tooltip.owner, WOW.tooltip.anchor, WOW.tooltip.lines = owner, anchor, {}
     end,
     AddLine = function(_, text) WOW.tooltip.lines[#WOW.tooltip.lines + 1] = text end,
+    SetHyperlink = function(_, link) WOW.tooltip.hyperlink = link end,
     Show = function() WOW.tooltip.shown = true end,
     Hide = function() WOW.tooltip.shown = false end,
   }
@@ -512,6 +520,7 @@ local function defineGlobals()
   end
   WOW.clickLink = function(link) return SetItemRef(link, "[link]", "LeftButton") end
   time = function() return WOW.epoch + math.floor(WOW.now) end
+  date = function(format, at) return os.date("!" .. format, at) end
 
   LOOT_ROLL_NEED = "%s has selected Need for: %s"
   LOOT_ROLL_NEED_SELF = "You have selected Need for: %s"

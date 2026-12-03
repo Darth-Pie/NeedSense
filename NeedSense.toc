@@ -36,5 +36,6 @@ Game\LootNotice.lua
 Game\Commands.lua
 UI\Skin.lua
 UI\GroupPage.lua
+UI\LootPage.lua
 UI\Hub.lua
 UI\Minimap.lua
