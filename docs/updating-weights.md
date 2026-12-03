@@ -2,7 +2,14 @@
 
 NeedSense does not work out stat weights itself. They come from the Pawn Forever add-on, and this page
 explains how to bring in a newer version. You need Python 3.11 or newer; the tool uses only the standard
-library. Every command below runs from the `tools/` folder of the repository.
+library.
+
+Where each command runs:
+
+- From the `tools/` folder: every `python -m needsense_data ...` command and the Python tests
+  (`python -m pytest -q`).
+- From the repository root: `git diff Data/Specs.lua` and the Lua suites (`lua5.1 tests/run.lua`, and the same
+  with `game`, `probe` or `realdata` added).
 
 ## Where the weights come from
 
@@ -13,7 +20,15 @@ library. Every command below runs from the `tools/` folder of the repository.
   `statdata/pawn-forever/source.toml` records which commit (`sha`), the add-on version and the commit date.
   `statdata/pawn-forever/LICENSE` is upstream's MIT notice.
 - The generator turns that copy, plus `statdata/specs.toml`, into the files in `Data/`. Below level 60 the
-  addon uses upstream's levelling weights; at 60 it uses the max weights.
+  addon uses upstream's levelling weights; at 60 (or when a player's level is unknown) it uses the max weights.
+- The stat map (`tools/needsense_data/pawn_forever.py`, `map_stats`) renames upstream's stats to NeedSense's
+  and drops the ones NeedSense does not model. Hit and crit rating become spell hit and spell crit for the
+  specs marked `spell_ratings = true` in `specs.toml`. Weapon damage stays split the way upstream splits it,
+  for every spec alike: `MeleeDps` becomes `WEAPON_DPS` (the DPS of a melee weapon) and `RangedDps` becomes
+  `RANGED_DPS` (the DPS of anything in the ranged slot: bows, guns, crossbows, thrown weapons and wands). The
+  addon reads a weapon's "(N damage per second)" line into the matching one of the two, by the item's slot. So
+  a hunter's bow is judged by his ranged weight, a warrior's bow by a ranged weight he does not have, and a
+  caster's wand by the wand weight upstream gives casters.
 - Do not edit `Weights.lua` or `source.toml` by hand. Change them only with the pull command below.
 - The addon shows the version and date in `/ns help` and on the About page. They come from the last line of
   `Data/Specs.lua` (`ns.Data.WeightsOrigin`).
@@ -51,8 +66,8 @@ Afterwards:
 
 1. Read the diff (see "Reading the `Data/Specs.lua` diff" below).
 2. Run the tests: `python -m pytest -q` from `tools/`, then the Lua suites from the repository root
-   (`lua5.1 tests/run.lua`, and the same with `game`, `probe` and `realdata` added). `realdata` runs the
-   addon's checks against the generated data, so it is where a bad update usually shows up.
+   (`cd ..` first; `lua5.1 tests/run.lua`, and the same with `game`, `probe` and `realdata` added). `realdata`
+   runs the addon's checks against the generated data, so it is where a bad update usually shows up.
 3. Commit `statdata/pawn-forever/` and `Data/` together. `build --check` (run by CI) fails if they disagree.
 
 ## The units guard and `--accept-units`
@@ -61,9 +76,9 @@ Some stats are weighed per 1% of a rating (crit, hit, haste, expertise, dodge, p
 changed the unit of these numbers (say, from "per rating point" to "per 1%"), every value would move by a large
 factor and every item would be mis-scored without any error.
 
-To catch that, the pull compares the max-level weight of each of these stats in the old and new file. If the
-weight moves by a factor of 5 or more, up or down, in more than half of the specs that weigh it, the pull
-stops. It prints `refused: <stats> changed by 5x or more in most specs`, exits with code 4 and changes nothing.
+To catch that, the pull compares the weight of each of these stats in the old and new file, in both bands
+(levelling and max), each band on its own. If the weight moves by a factor of 5 or more, up or down, in more
+than half of the specs that weigh it in either band, the pull stops. It prints `refused: <stats> changed by 5x or more in most specs`, exits with code 4 and changes nothing.
 
 What to do:
 
@@ -78,7 +93,7 @@ What to do:
 
 ## Reading the `Data/Specs.lua` diff
 
-`git diff Data/Specs.lua` after a pull shows the effect. For each spec the file holds the weights for both
+`git diff Data/Specs.lua`, run from the repository root after a pull, shows the effect. For each spec the file holds the weights for both
 bands, the caps, the "agreement" value, and, on the last line, `ns.Data.WeightsOrigin` (name, version, date,
 sha). Things to look at:
 
@@ -97,6 +112,11 @@ Everything that is ours rather than upstream's lives in `statdata/specs.toml`, n
 - Per-spec caps (`caps`), carried over from the retired guide-based data and kept by hand.
 - Hand adjustments, for example the school spell damage floors under `[specs.<SPEC>.conversions]`, which give
   a caster's own school the same weight as plain spell damage.
+
+A hand adjustment (`conversions`, in `specs.toml` or `classes.toml`) can only raise a weight, to a floor: the
+generator sets the stat's weight to the larger of upstream's number and the sum of what it converts into. It
+can never lower a weight or set one to zero. There is no setting that does; if upstream weighs a stat that
+NeedSense should ignore, that needs a change to the generator, not to the data files.
 
 Every hand adjustment needs a comment next to it giving the reason and the date, and who decided, like the
 school damage block already in the file. A pull replaces upstream's numbers but leaves `specs.toml` alone, so

@@ -1,6 +1,7 @@
 # Pinned copy of Pawn Forever's generated weights (MIT, see LICENSE).
-# Weights.lua is verbatim from upstream at this sha; refresh it by changing these fields
-# and re-downloading, never by editing the copy.
+# Weights.lua is verbatim from upstream at this sha. Refresh both files only with
+# `python -m needsense_data pull-pawn-forever --root ..` from tools/ (docs/updating-weights.md),
+# which rewrites sha, version and commit_date here; never edit either file by hand.
 repo = "turlockmike/pawn-forever"
 sha = "a788ded74de8f722d25f01ba5e12fef9f87eee51"
 version = "1.4.0"
