@@ -296,6 +296,27 @@ function TestLootPage:test_post_sends_on_channel_with_announce_off()
   for _, s in ipairs(WOW.sent) do lu.assertNil(s.msg:find("Needed", 1, true)) end
 end
 
+-- Final review 5: stored text (a boss name, a departed winner's sent name) never brings a "|" escape code or a
+-- control character into SendChatMessage; only the item links carry "|".
+function TestLootPage:test_post_sends_no_escape_codes_from_stored_names()
+  local BRAM = "Player-1-00000007" -- not in the group: the stored name is the one shown
+  local rolls = newest().rolls
+  newest().bosses[425] = "Cele|cffff0000bras|r|TInterface/x:14|t\n" .. ("b"):rep(80)
+  rolls[3].winner = BRAM
+  rolls[3].choices = { [BRAM] = choice("Br|Hplayer:x|h[am]|h\r" .. ("n"):rep(80), nil, "need", 61) }
+  lu.assertTrue(self.ns.LootPage.Post())
+  local sent = recapSent()
+  lu.assertEquals(#sent, 3)
+  for _, s in ipairs(sent) do
+    local rest = s.msg
+    for _, l in ipairs({ RIPPER, PANTS, RING, CLOAK }) do rest = rest:gsub(l:gsub("%p", "%%%0"), "") end
+    lu.assertNil(rest:find("|", 1, true), s.msg)
+    lu.assertNil(rest:find("%c"), s.msg)
+  end
+  lu.assertStrContains(sent[1].msg, "[NeedSense recap] Celecffff0000brasrTInterface/x:14t" .. ("b"):rep(26) .. ": ")
+  lu.assertStrContains(sent[3].msg, CLOAK .. " " .. ARROW .. " BrHplayer:xh[am]h" .. ("n"):rep(31))
+end
+
 function TestLootPage:test_post_uses_the_raid_channel_in_a_raid()
   WOW.group.raid = true
   lu.assertTrue(self.ns.LootPage.Post())

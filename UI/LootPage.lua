@@ -20,7 +20,9 @@ local _, ns = ...
 --   itself. others: every other player's gain and choice, best first ("Kaelith +22% (Need)"), wrapped on the page.
 -- PostLines() -> { line, ... }: "[NeedSense recap] <boss>: [item] -> <winner>, ..." per section of the newest run, oldest
 --   boss first, Trash last; each under 255 bytes (what doesn't fit becomes "+N more"), at most 6 lines (the sixth says how
---   many entries were left out). No marks, no gains. The prefix is not "[NeedSense]" on purpose: other clients treat that
+--   many entries were left out). No marks, no gains. Boss and winner names go through LootChat.Clean (no "|" escape
+--   code or control character from stored text reaches chat; only the item links carry "|"; final review 5).
+--   The prefix is not "[NeedSense]" on purpose: other clients treat that
 --   one as a peer's line (Announce's seen-line guard).
 -- Post() -> bool: sends PostLines() on Announce.Channel() (the user asked, so there is no election and announcing may be
 --   off), at most once per Defaults.recapPostCooldownSec.
@@ -330,15 +332,17 @@ local function buildLine(head, entries)
 end
 
 function LootPage.PostLines()
+  local C = ns.LootChat
   local sections = {}
   for _, s in ipairs(chronological(LootPage.Model())) do
     local entries = {}
     for _, r in ipairs(s.rolls) do
       if readable(r.item) and (r.winner or r.done) then
-        entries[#entries + 1] = r.item .. L.arrow .. (r.winner and r.winner.name or L.passedLower)
+        local who = r.winner and C.Clean(r.winner.name, C.NAME_BYTES) or L.passedLower
+        entries[#entries + 1] = r.item .. L.arrow .. who
       end
     end
-    if #entries > 0 then sections[#sections + 1] = { name = s.name, entries = entries } end
+    if #entries > 0 then sections[#sections + 1] = { name = C.Clean(s.name, C.BOSS_BYTES), entries = entries } end
   end
   local lines = {}
   for i, s in ipairs(sections) do

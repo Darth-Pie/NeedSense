@@ -53,6 +53,9 @@ local _, ns = ...
 -- incomplete rolls wait per reqId, sender and handle, at most MAX_OPEN_ROLLS at a
 -- time (parts of a further roll are dropped until one completes); they go with the
 -- request (a Clear) or the session.
+-- Received boss and chooser names lose every "|" and control character and are cut to
+-- LootChat.BOSS_BYTES / NAME_BYTES (LootChat.Clean; final review 5), so a peer's text
+-- carries no escape code into our UI or our Post lines.
 -- A choice's name is the one sent (else our roster's), its class our roster's
 -- (none for a player no longer in the group). itemLink: GetItemInfo(itemID)'s
 -- second return (C_Item's, else the global, existence-checked) when the client
@@ -286,9 +289,10 @@ end
 -- first part's head fields, every part's choices.
 local function recordOf(handle, bodies)
   local members = ns.Roster.Members()
+  local C = ns.LootChat
   local f = bodies[1]
   local itemId = tonumber(f[2])
-  local boss = f[4] and unescape(f[4]) or ""
+  local boss = f[4] and C.Clean(unescape(f[4]), C.BOSS_BYTES) or ""
   local rec = {
     handle = handle, itemLink = itemId and linkFor(itemId) or nil, encounterID = tonumber(f[3]),
     bossName = boss ~= "" and boss or nil, winner = f[5] ~= "" and f[5] or nil, choices = {},
@@ -298,7 +302,7 @@ local function recordOf(handle, bodies)
       local guid, letter, roll, name = entry:match("^([^:]+):(%a?):(%d*):?([^:]*)")
       if guid and not rec.choices[guid] then
         local m = members[guid]
-        name = unescape(name or "")
+        name = C.Clean(unescape(name or ""), C.NAME_BYTES)
         if name == "" then name = m and m.name end
         rec.choices[guid] = { name = name, class = m and m.class, choice = CHOICE[letter], roll = tonumber(roll) }
       end

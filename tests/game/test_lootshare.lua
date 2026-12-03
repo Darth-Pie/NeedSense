@@ -681,12 +681,31 @@ function TestLootShare:test_names_with_separators_round_trip()
       .. ODD .. ":P::Ka%3Ae%2Cl%3B%25," .. KAE .. ":G:30:Kaelith",
   })
   -- the requester's group no longer holds Kaelith or the odd name: the sent names stay
+  -- (final review 5: a "|" never survives receipt, so the boss loses it)
   replay({ SELF, ZED }, false, sent)
-  lu.assertEquals(runs()[1].bosses, { [425] = BOSS })
+  lu.assertEquals(runs()[1].bosses, { [425] = "Celebras; the, Cursed 100% x" })
   lu.assertEquals(runs()[1].rolls[1].choices, {
     [KAE] = { name = "Kaelith", choice = "greed", roll = 30 },
     [ODD] = { name = "Ka:e,l;%", choice = "pass" },
   })
+end
+
+-- Final review 5: a peer's boss and chooser names reach our UI and our Post lines. On
+-- receipt every "|" and control character goes, chooser names are cut to 48 bytes and
+-- boss names to 60, whatever the sender sent; NeedSenseDB holds only the clean text.
+function TestLootShare:test_received_names_lose_escape_codes_and_are_capped()
+  local BRAM = "Player-1-00000007" -- not in our group: the sent name is what shows
+  local reqId = requesterReady(self)
+  local longName, longBoss = ("N"):rep(70), ("B"):rep(90)
+  loot(ZED, reqId, 1, 1, "101;70011;425;Evil%7Ccffff0000Boss%0A%7Cr;" .. BRAM .. ";" .. BRAM
+    .. ":N:61:Br%7CTInterface%5CIcons%5Cx%3A14%7Ct%0Dam," .. KAE .. ":G:30:" .. longName)
+  loot(ZED, reqId, 1, 1, "102;70012;426;" .. longBoss .. ";" .. KAE .. ";" .. KAE .. ":G:30:Kaelith")
+  local run = runs()[1]
+  lu.assertEquals(run.bosses, { [425] = "Evilcffff0000Bossr", [426] = ("B"):rep(60) })
+  lu.assertEquals(run.rolls[1].choices[BRAM].name, "BrTInterface" .. string.char(92) .. "Icons"
+    .. string.char(92) .. "x:14tam")
+  lu.assertEquals(run.rolls[1].choices[KAE].name, ("N"):rep(48))
+  lu.assertEquals(run.rolls[2].choices[KAE].name, "Kaelith", "control: a short clean name is kept as sent")
 end
 
 function TestLootShare:test_run_name_escaped_in_request()

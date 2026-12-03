@@ -178,3 +178,19 @@ function TestLootChat:test_positional_placeholders_follow_argument_order()
   local r = parse(PREFIX .. ITEM .. " was won by Kaelith", p)
   lu.assertEquals(r, { kind = "won", self = false, name = "Kaelith", item = ITEM, handle = "100" })
 end
+
+-- Final review 5: text from another client (a boss or chooser name) loses every "|"
+-- (no escape code of any kind survives) and control character, and is cut to a byte cap
+-- without splitting a UTF-8 character.
+function TestLootChat:test_clean_drops_escape_bars_and_control_characters()
+  local Clean = LC().Clean
+  lu.assertEquals(Clean("Ka|cffff0000el|r|Hitem:1|h[x]|h\nith\0\t", 48), "Kacffff0000elrHitem:1h[x]hith")
+  lu.assertEquals(Clean("Zed", 48), "Zed")
+  lu.assertEquals(Clean(("x"):rep(50), 48), ("x"):rep(48))
+  local e = string.char(195, 169) -- a two-byte character
+  lu.assertEquals(Clean(("a"):rep(47) .. e .. "b", 48), ("a"):rep(47)) -- never half a character
+  lu.assertEquals(Clean(("a"):rep(46) .. e .. "b", 48), ("a"):rep(46) .. e)
+  lu.assertEquals(Clean(("|"):rep(60) .. "Zed", 48), "Zed") -- the cap counts what is kept
+  lu.assertNil(Clean(nil, 48))
+  lu.assertNil(Clean(12, 48))
+end

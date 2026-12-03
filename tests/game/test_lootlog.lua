@@ -731,6 +731,18 @@ function TestLootLog:test_merge_fallback_only_for_boss_rolls()
   lu.assertEquals(handles, { 301, 302, 303, 304, 305 })
 end
 
+-- Final review 5: whatever a caller hands Merge, the stored boss and chooser names carry no "|" and no control
+-- character, and are capped (LootChat.Clean).
+function TestLootLog:test_merge_stores_clean_names()
+  self.ns.LootLog.Merge("Maraudon", {
+    { handle = 201, itemLink = CLOAK_CHAT, encounterID = 425, bossName = "Cele|cffff0000bras\n" .. ("b"):rep(80),
+      winner = ZED, choices = { [ZED] = { name = "Z|Hx|hed\t", choice = "need", roll = 4 } } },
+  })
+  local run = runs()[1]
+  lu.assertEquals(run.bosses, { [425] = "Celecffff0000bras" .. ("b"):rep(43) })
+  lu.assertEquals(run.rolls[1].choices[ZED], { name = "ZHxhed", choice = "need", roll = 4 })
+end
+
 function TestLootLog:test_settle_skips_shared_records()
   open(1, 100, PANTS_API)
   drop(426, 100)

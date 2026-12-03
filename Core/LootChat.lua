@@ -79,6 +79,28 @@ function LootChat.Patterns(strings)
   return out
 end
 
+-- Text another client sent (a boss or chooser name; final review 5), made safe to
+-- show and to post: every "|" (so no escape code of any kind) and every control
+-- character removed, then cut to maxBytes without splitting a UTF-8 character.
+-- nil for a non-string. The caps the callers use: NAME_BYTES for a player's name,
+-- BOSS_BYTES for a boss name.
+LootChat.NAME_BYTES, LootChat.BOSS_BYTES = 48, 60
+
+function LootChat.Clean(s, maxBytes)
+  if type(s) ~= "string" then return nil end
+  s = s:gsub("[|%c]", "")
+  if #s > maxBytes then
+    local cut = maxBytes
+    while cut > 0 do
+      local b = s:byte(cut + 1)
+      if not b or b < 128 or b >= 192 then break end -- not a continuation byte: a boundary
+      cut = cut - 1
+    end
+    s = s:sub(1, cut)
+  end
+  return s
+end
+
 local HISTORY = "|HlootHistory:([^|]*)|h%[.-%]|h"
 
 -- nil when the line is not a roll line; else

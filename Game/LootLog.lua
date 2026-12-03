@@ -448,7 +448,8 @@ local function copyChoices(choices)
   if type(choices) ~= "table" then return out end
   for guid, c in pairs(choices) do
     if type(guid) == "string" and type(c) == "table" then
-      out[guid] = { name = c.name, class = c.class, choice = CHOICE[c.choice], roll = tonumber(c.roll) }
+      local name = text(c.name) and ns.LootChat.Clean(c.name, ns.LootChat.NAME_BYTES) or nil
+      out[guid] = { name = name, class = c.class, choice = CHOICE[c.choice], roll = tonumber(c.roll) }
     end
   end
   return out
@@ -471,7 +472,8 @@ end
 -- doesn't hold (or removed), and that the fallback key doesn't match in the
 -- target run, to the newest run named runName (a new run when none is), as
 -- shared = true and done = true (no event will complete it here), without
--- gains or marks. Only in a group.
+-- gains or marks. Only in a group. Boss and chooser names are stored through
+-- LootChat.Clean (no "|", no control characters, capped; final review 5).
 function LootLog.Merge(runName, records)
   if not ready() or not IsInGroup() or not text(runName) or type(records) ~= "table" then return 0 end
   local runs = store().runs
@@ -494,7 +496,8 @@ function LootLog.Merge(runName, records)
         openedAt = tonumber(r.openedAt) or now(), choices = copyChoices(r.choices),
         winner = winner, done = true, shared = true,
       }
-      if enc and enc ~= 0 and text(r.bossName) and run.bosses[enc] == nil then run.bosses[enc] = r.bossName end
+      local boss = text(r.bossName) and text(ns.LootChat.Clean(r.bossName, ns.LootChat.BOSS_BYTES))
+      if enc and enc ~= 0 and boss and run.bosses[enc] == nil then run.bosses[enc] = boss end
       added = added + 1
     end
   end
