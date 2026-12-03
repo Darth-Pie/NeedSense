@@ -207,6 +207,69 @@ function TestLootShare:test_no_request_with_announce_off()
   lu.assertEquals(NeedSenseDB.loot, before)
 end
 
+-- Final review 1: the main user of sharing is invited outside and zones in later. The
+-- request is keyed by group session and instance name, so the zone-in (its own
+-- PLAYER_ENTERING_WORLD after the join) schedules one.
+function TestLootShare:test_joiner_who_zones_in_after_joining_sends_a_request()
+  self.ns = WOW.boot()
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  join({ SELF, ZED, KAE }) -- invited in Desolace
+  WOW.advance(self.ns.Defaults.introDelaySec + 1)
+  lu.assertEquals(#comms("HELLO"), 1, "control: announcing is on, the HELLO went out")
+  lu.assertEquals(comms("LOOTREQ"), {}, "control: outside, no request")
+  WOW.zone.instance, WOW.zone.name = "Maraudon", "Maraudon" -- walks in: a loading screen
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  WOW.advance(self.ns.Defaults.introDelaySec - 0.01)
+  lu.assertEquals(comms("LOOTREQ"), {})
+  WOW.advance(0.01)
+  local _, run, count = ourRequest()
+  lu.assertEquals({ run, count }, { "Maraudon", 0 })
+  -- out to repair and back in: the same instance in the same session asks nothing more
+  WOW.zone.instance, WOW.zone.name = nil, "Desolace"
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  WOW.zone.instance, WOW.zone.name = "Maraudon", "Maraudon"
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  WOW.advance(30)
+  lu.assertEquals(#comms("LOOTREQ"), 1)
+  -- another instance with the same group: a request for it
+  WOW.zone.instance, WOW.zone.name = "Zul'Farrak", "Zul'Farrak"
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  WOW.advance(30)
+  local sent = comms("LOOTREQ")
+  lu.assertEquals(#sent, 2)
+  lu.assertStrContains(sent[2], " Zul'Farrak 0")
+end
+
+-- Leaving the instance before the delay ends sends nothing; coming back schedules anew.
+function TestLootShare:test_request_waits_for_being_inside_when_it_fires()
+  self.ns = boot({ SELF, ZED, KAE })
+  WOW.advance(1)
+  WOW.zone.instance, WOW.zone.name = nil, "Desolace" -- out before the delay ends
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  WOW.advance(30)
+  lu.assertEquals(comms("LOOTREQ"), {})
+  WOW.zone.instance, WOW.zone.name = "Maraudon", "Maraudon"
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  WOW.advance(30)
+  lu.assertEquals(#comms("LOOTREQ"), 1)
+end
+
+-- Announcing switched on mid-session, inside an instance: the request goes out then.
+function TestLootShare:test_request_when_announce_switched_on_inside()
+  self.ns = WOW.boot()
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  lu.assertIs(self.ns.Settings.Set("announce", false), true)
+  WOW.zone.instance, WOW.zone.name = "Maraudon", "Maraudon"
+  join({ SELF, ZED, KAE })
+  WOW.advance(30)
+  lu.assertEquals(WOW.addonSent, {}, "control: announce off sends nothing")
+  lu.assertIs(self.ns.Settings.Set("announce", true), true)
+  WOW.advance(self.ns.Defaults.introDelaySec)
+  local _, run = ourRequest()
+  lu.assertEquals(run, "Maraudon")
+end
+
 -- Who answers -------------------------------------------------------------------------------
 
 function TestLootShare:test_candidate_answers_after_rank_delay()
@@ -414,6 +477,37 @@ function TestLootShare:test_answer_after_clear_or_leaving_merges_nothing()
   join({ SELF, ZED, KAE, GROK }) -- back in a group: a new session
   loot(ZED, reqId, 1, 1, ANSWER_2)
   lu.assertEquals(runs(), {})
+end
+
+-- Final review 10: "an announce-off client keeps only what it saw itself". Turning
+-- announcing off after asking drops the request and its buffered parts: an answer that
+-- arrives later, or once it is on again, writes nothing to NeedSenseDB.
+function TestLootShare:test_announce_off_after_asking_merges_nothing()
+  local reqId = requesterReady(self, true)
+  local SPLIT_1 = "102;6540;425;Celebras the Cursed;" .. ZED .. ";" .. ZED .. ":N:46"
+  local SPLIT_2 = "102;6540;425;Celebras the Cursed;" .. ZED .. ";" .. KAE .. ":G:30"
+  loot(ZED, reqId, 1, 2, SPLIT_1) -- a part arrives while announcing is on
+  local before = copy(NeedSenseDB.loot)
+  lu.assertIs(self.ns.Settings.Set("announce", false), true)
+  loot(ZED, reqId, 2, 2, SPLIT_2)
+  loot(ZED, reqId, 1, 1, ANSWER_2)
+  lu.assertEquals(NeedSenseDB.loot, before)
+  lu.assertIs(self.ns.Settings.Set("announce", true), true)
+  loot(ZED, reqId, 2, 2, SPLIT_2) -- the request was dropped with the setting
+  loot(ZED, reqId, 1, 1, ANSWER_2)
+  lu.assertEquals(NeedSenseDB.loot, before)
+end
+
+-- The live flag alone (no Settings call) also stops a merge.
+function TestLootShare:test_answer_dropped_while_announce_flag_off()
+  local reqId = requesterReady(self, true)
+  local before = copy(NeedSenseDB.loot)
+  self.ns.Defaults.announce = false
+  loot(ZED, reqId, 1, 1, ANSWER_2)
+  lu.assertEquals(NeedSenseDB.loot, before)
+  self.ns.Defaults.announce = true -- control: the same answer merges with it on
+  loot(ZED, reqId, 1, 1, ANSWER_2)
+  lu.assertEquals(#runs()[1].rolls, 2)
 end
 
 -- seq/total numbers one roll's messages: a split roll merges once all its parts are

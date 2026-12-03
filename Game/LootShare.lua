@@ -7,10 +7,13 @@ local _, ns = ...
 -- only what it saw itself.
 --
 --   LOOTREQ <version> <guid> <reqId> <run> <count>
---     Sent once per group session, Defaults.introDelaySec after the roster event
---     that sent our HELLO (joining, or the first one after a load), when we are
---     inside an instance then (IsInInstance, guarded: missing means no request).
---     reqId: 6 random hex digits. run: LootLog.Place(), escaped (below). count:
+--     Sent at most once per group session and instance name. Scheduled by any
+--     roster rebuild (joining, a load, and every PLAYER_ENTERING_WORLD, so a
+--     joiner invited outside asks when it zones in) or by announcing switched on
+--     (Settings.OnChange), when we are inside an instance (IsInInstance, guarded:
+--     missing means no request) with announcing on; sent Defaults.introDelaySec
+--     later if we are still in that session, inside, at that place, announcing.
+--     Otherwise the place is freed for the next trigger. reqId: 6 random hex digits. run: LootLog.Place(), escaped (below). count:
 --     the rolls of our newest run of that name (0 when none).
 --   LOOT <version> <guid> <reqId> <seq>/<total> <fields>
 --     fields = handle;itemID;encounterID;bossName;winnerGuid;choices, choices =
@@ -40,8 +43,10 @@ local _, ns = ...
 -- most SEND_PER_SEC messages per second.
 --
 -- Receiving: only the client that sent reqId merges (pending requests of this
--- group session, dropped by leaving the group or by a LootLog.Clear() since the
--- request went out); everyone else only notes the reqId as seen. Each roll is
+-- group session, dropped by leaving the group, by a LootLog.Clear() since the
+-- request went out, or by announcing switched off, which also drops their buffered
+-- parts); everyone else only notes the reqId as seen. With announcing off (the live
+-- flag) an answer is ignored. Each roll is
 -- merged as soon as all its parts have arrived (in any order; a repeated part is
 -- ignored), so a lost message costs only its own roll: LootLog.Merge(run, { record })
 -- adds it unless the log holds it (shared, done, no gains or marks). Parts of
@@ -66,7 +71,7 @@ local LETTER = { need = "N", greed = "G", pass = "P" }
 local CHOICE = { N = "need", G = "greed", P = "pass" }
 
 local sessionId              -- the roster session the tables below belong to
-local requestedSession       -- the session our LOOTREQ was scheduled in
+local requested = {}         -- [instance name] = a waiting token | "sent": our LOOTREQ this session
 local pending = {}           -- [reqId] = { run, clears }: our own requests this session
 local seen, seenCount = {}, 0 -- [reqId] = true: a LOOT for it was seen
 local parts, openRolls = {}, 0 -- [reqId .. " " .. sender .. " " .. handle] =
@@ -76,7 +81,7 @@ local function sync()
   local id = ns.Roster.Session().id
   if id ~= sessionId then
     sessionId = id
-    pending, seen, seenCount, parts, openRolls = {}, {}, 0, {}, 0
+    requested, pending, seen, seenCount, parts, openRolls = {}, {}, {}, 0, {}, 0
   end
 end
 
@@ -109,26 +114,49 @@ end
 
 -- The request ----------------------------------------------------------------------------
 
-local function sendRequest()
-  local run = ns.LootLog.Place()
+local function sendRequest(run)
   local own = newestRunNamed(run)
   local reqId = string.format("%06x", math.random(0, 0xFFFFFF))
   local tail = reqId .. " " .. escapeRun(run) .. " " .. (own and #own.rolls or 0)
   if ns.Announce.SendComm("LOOTREQ", tail) then
     pending[reqId] = { run = run, clears = ns.LootLog.Clears() }
+    return true
   end
+  return false
 end
 
-ns.Roster.OnChange(function()
+-- Schedules this session's request for the instance we are in, unless one is already
+-- waiting or went out for it. When the delay ends we must still be in the same
+-- session, inside, at the same place, with announcing on; otherwise the place is
+-- freed so the next zone-in (or the setting turned on) schedules it again.
+local function maybeRequest()
   sync()
-  if requestedSession == sessionId or not ns.Defaults.announce or not ns.Announce.Channel() then return end
-  local id = sessionId
-  requestedSession = id
+  if not ns.Defaults.announce or not ns.Announce.Channel() or not inInstance() then return end
+  local place = ns.LootLog.Place()
+  if requested[place] then return end
+  local waiting = {}
+  requested[place] = waiting
   C_Timer.After(ns.Defaults.introDelaySec, function()
     sync()
-    if sessionId ~= id or not inInstance() then return end
-    sendRequest()
+    if requested[place] ~= waiting then return end -- a new session, or announcing went off meanwhile
+    local sent = ns.Defaults.announce and inInstance() and ns.LootLog.Place() == place and sendRequest(place)
+    requested[place] = sent and "sent" or nil
   end)
+end
+
+-- Every rebuild: joining, a load, and every PLAYER_ENTERING_WORLD (a zone-in) rebuild the roster.
+ns.Roster.OnChange(maybeRequest)
+
+-- Announcing on asks now; off drops our requests and what they buffered (design 6.7: an
+-- announce-off client keeps only what it saw itself).
+ns.Settings.OnChange(function(key, value)
+  if key ~= "announce" then return end
+  sync()
+  if value then
+    maybeRequest()
+  else
+    pending, parts, openRolls, requested = {}, {}, 0, {}
+  end
 end)
 
 -- Answering ------------------------------------------------------------------------------
@@ -299,6 +327,7 @@ local function onLoot(guid, tail)
   end
   local req = pending[reqId]
   if not req then return end
+  if not ns.Defaults.announce then return end -- an announce-off client keeps only what it saw itself
   if req.clears ~= ns.LootLog.Clears() then -- the user cleared the recap since asking
     pending[reqId] = nil
     dropParts(reqId)

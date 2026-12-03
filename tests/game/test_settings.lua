@@ -41,6 +41,17 @@ function TestSettings:test_set_writes_saved_and_live()
   lu.assertEquals(self.ns.Defaults.recapSettleSec, 5)
 end
 
+-- OnChange listeners hear every Set that wrote, after the live value changed, each under pcall.
+function TestSettings:test_on_change_after_each_write_under_pcall()
+  local heard = {}
+  self.S.OnChange(function() error("listener failed") end)
+  self.S.OnChange(function(key, value) heard[#heard + 1] = { key, value, self.ns.Defaults[key] } end)
+  lu.assertIs(self.S.Set("recapBossNotice", false), true)
+  lu.assertIs(self.S.Set("recapBossNotice", "no"), false) -- refused: nothing written, nothing heard
+  lu.assertEquals(heard, { { "recapBossNotice", false, false } })
+  lu.assertEquals(#WOW.errors, 1)
+end
+
 function TestSettings:test_set_creates_missing_saved_table()
   NeedSenseDB.settings = nil
   lu.assertIs(self.S.Set("recapLeaveNotice", false), true)

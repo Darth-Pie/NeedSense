@@ -9,8 +9,14 @@ local _, ns = ...
 --   default is never written: those merge at load, P15). `announce` also has
 --   election side effects, done by Announce.SetAnnounce (BYE or HELLO).
 -- Get(key) -> the live value (ns.Defaults[key]), nil for an unknown key.
+-- OnChange(fn): fn(key, value) after every Set that wrote, each under pcall (LootShare
+--   follows `announce`: on asks for the recap, off drops its requests).
 local Settings = {}
 ns.Settings = Settings
+
+local listeners = {}
+
+function Settings.OnChange(fn) listeners[#listeners + 1] = fn end
 
 function Settings.Get(key)
   if key == nil then return nil end
@@ -30,5 +36,9 @@ function Settings.Set(key, value)
   if type(NeedSenseDB.settings) ~= "table" then NeedSenseDB.settings = {} end
   NeedSenseDB.settings[key] = value
   ns.Defaults[key] = value
+  for _, fn in ipairs(listeners) do
+    local ok, err = pcall(fn, key, value)
+    if not ok then geterrorhandler()(err) end
+  end
   return true
 end
