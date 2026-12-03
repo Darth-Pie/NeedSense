@@ -97,6 +97,35 @@ function TestEvidence:test_any_guide_profile_counts()
   lu.assertFalse(supports(p, "PALADIN_HOLY", F.setSources(F.clone(F.data), "PALADIN_HOLY", { s, base })))
 end
 
+-- Hit and crit are worded one way on melee and caster gear, and a spell spec
+-- values the plain line (generated data: HIT = SPELL_HIT, CRIT = SPELL_CRIT).
+-- A line every kind of gear carries cannot tell a class's specs apart, so for
+-- evidence it is left out of the item under a profile that weighs the spell key.
+function TestEvidence:test_plain_hit_and_crit_are_no_evidence_for_a_spell_spec()
+  local d = F.clone(F.data)
+  local holy = d.Specs.PALADIN_HOLY
+  holy.weights.CRIT, holy.weights.HIT = holy.weights.SPELL_CRIT, 14
+  holy.weights.SPELL_HIT = 14
+  d.Specs.PALADIN_HOLY.sourceWeights = { { name = "Only", weights = F.clone(holy.weights) } }
+  local function wearing(stats)
+    local p = pal(0)
+    for i = 1, 4 do p.equipped[SLOTS[i]] = F.item({ slot = SLOTS[i], stats = stats }) end
+    return p
+  end
+  -- the profile does value the plain lines
+  lu.assertEquals(NS.Fit.StatFit({ STR = 10, CRIT = 2 }, holy, d), 28 / 38)
+  -- melee crit and hit gear is not Holy gear
+  lu.assertFalse(supports(wearing({ STR = 10, CRIT = 2 }), "PALADIN_HOLY", d))
+  lu.assertFalse(supports(wearing({ STR = 10, HIT = 2 }), "PALADIN_HOLY", d))
+  -- nothing else on the item: no fit, no evidence
+  lu.assertFalse(supports(wearing({ CRIT = 2 }), "PALADIN_HOLY", d))
+  -- healing gear with a crit line still is (crit counted against it would be 10 / 38)
+  lu.assertTrue(supports(wearing({ HEALING = 20, CRIT = 2 }), "PALADIN_HOLY", d))
+  -- a melee spec keeps its hit and crit: they are its own stats
+  lu.assertTrue(supports(pal(0, { lootSpec = "PALADIN_HOLY", talentSpec = "PALADIN_HOLY",
+    equipped = wearing({ STR = 5, CRIT = 2 }).equipped }), "PALADIN_RETRIBUTION", d))
+end
+
 function TestEvidence:test_consensus_profile_counts_too()
   -- The consensus is a reading of its own: guides that value only INT do
   -- not stop healing pieces (HEALING 20 + STR 5) from fitting it (consensus

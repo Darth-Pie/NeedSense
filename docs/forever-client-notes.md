@@ -360,7 +360,9 @@ On 2026-12-03 every tooltip of 3,108 level 50+ items and all 368 random suffixes
 
 Two things that database does **not** show: a hit or crit line that says "with spells" on any item (113 items for mages, warlocks and priests only carry the plain line), and an affix that gives a percentage of healing and damage or critical damage.
 
-**40.** **Action:** `/ns test` on a melee item with a hit or crit line (such as Blademaster Leggings) and on a caster-only item with one (such as Robe of the Archmage or Gloves of Spell Mastery). **Expected:** a verdict with no `not scored:` line for the hit or crit. Send back: both lines word for word. Does the number read `1%` or `1.0%`? Does the caster item say "with spells"?
+Because of the first, caster and healer specs weigh the plain hit and crit lines at their spell hit and spell crit value (owner's decision, 2026-12-03). Off-spec gear evidence leaves those lines out for a caster spec, so a paladin's melee crit gear does not count as Holy gear.
+
+**40.** **Action:** `/ns test` on a melee item with a hit or crit line (such as Blademaster Leggings) and on a caster-only item with one (such as Robe of the Archmage or Gloves of Spell Mastery). **Expected:** a verdict with no `not scored:` line for the hit or crit, and the caster item is not a poor fit for a mage. Send back: both lines word for word. Does the number read `1%` or `1.0%`? Does the caster item say "with spells"?
 - **Finding:**
 - **Evidence:**
 

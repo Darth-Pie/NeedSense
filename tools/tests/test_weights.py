@@ -59,7 +59,47 @@ def test_leveling_band_differs(ds):
 
 
 def test_caps_come_from_specs_toml(ds):
-    assert build_spec(ds, "DRUID_BALANCE").caps == {"SPELL_HIT": 17}
+    assert build_spec(ds, "WARRIOR_ARMS").caps == {"HIT": 8}
+
+
+PLAIN_OF = {"SPELL_HIT": "HIT", "SPELL_CRIT": "CRIT"}
+
+
+def test_spell_specs_weigh_the_plain_hit_and_crit_lines(ds):
+    # Forever words hit and crit the same on caster gear as on melee gear (no item in the
+    # database says "with spells"), so a spell_ratings spec weighs the plain line at its
+    # spell value, in both bands, as weight and as score.
+    seen = 0
+    for spec_id, spec in ds.specs.items():
+        if not spec.spell_ratings:
+            continue
+        seen += 1
+        r = build_spec(ds, spec_id)
+        for table in (r.weights, r.scores, r.leveling_weights, r.leveling_scores):
+            for spell, plain in PLAIN_OF.items():
+                assert table.get(plain) == table.get(spell), f"{spec_id} {plain}"
+    assert seen == 14
+    frost = build_spec(ds, "MAGE_FROST")
+    assert frost.weights["CRIT"] > 0 and frost.weights["HIT"] > 0
+    assert frost.leveling_weights["CRIT"] > 0 and frost.leveling_weights["HIT"] > 0
+
+
+def test_melee_specs_get_no_spell_keys(ds):
+    r = build_spec(ds, "ROGUE_COMBAT")
+    assert "SPELL_HIT" not in r.weights and "SPELL_CRIT" not in r.weights
+
+
+def test_plain_crit_of_a_spell_spec_does_not_raise_the_agility_floor(ds):
+    # Agility converts into melee crit (classes.toml: druid AGI -> CRIT 0.05), which a caster
+    # does not use. The floor must run before the plain line is given its spell value.
+    r = build_spec(ds, "DRUID_BALANCE")
+    assert r.weights["CRIT"] > 0
+    assert r.weights["AGI"] < 0.05 * r.weights["CRIT"]
+
+
+def test_spell_hit_cap_also_caps_the_plain_line(ds):
+    assert build_spec(ds, "DRUID_BALANCE").caps == {"SPELL_HIT": 17, "HIT": 17}
+    assert build_spec(ds, "PRIEST_HOLY").caps == {}
 
 
 def test_every_spec_is_medium(ds):

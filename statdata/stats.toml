@@ -13,6 +13,8 @@
 # Method.gg says Hit and Crit "now apply to Melee, Ranged and Spell instead of being
 # separated" (https://www.method.gg/wow-classic/itemization-updates-in-world-of-warcraft-forever-expertise-spell-damage-more),
 # so SPELL_HIT/SPELL_CRIT may never appear on items; the keys are kept for guide transcription.
+# Wowhead's Forever database agrees (2026-12-03: no item of 3,108 says "with spells"), so a
+# spell spec also weighs HIT and CRIT, at its spell value (specs.toml, spell_ratings).
 #
 # BUDGET = item-budget cost of ONE point of the stat in the unit above (for percent stats,
 # the cost of 1%).

@@ -5,6 +5,9 @@
 #
 # upstream_spec_id: Pawn Forever's specID within the class (statdata/pawn-forever/Weights.lua).
 # spell_ratings: hit and crit rating count as spell hit and spell crit (casters and healers).
+#   Forever items word hit and crit one way on every kind of gear, read as HIT and CRIT, so the
+#   generator gives these specs HIT = SPELL_HIT and CRIT = SPELL_CRIT too, and a SPELL_HIT cap
+#   also caps HIT (owner's decision, 2026-12-03; tools/needsense_data/weights.py, step 5).
 # Weapon damage: upstream MeleeDps is WEAPON_DPS and RangedDps is RANGED_DPS, for every spec
 # (tools/needsense_data/pawn_forever.py); there is no per-spec setting.
 # caps: stat caps (optional; none means no cap). Fixed per-spec entries, carried over from the

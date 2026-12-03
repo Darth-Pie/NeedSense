@@ -11,8 +11,12 @@ For each band (leveling, max) of a spec:
    the spec's own (a spec entry for the same P replaces the class's), set
    w[P] = max(w[P], sum(rate * w[T])), then recompute s[P] = w[P] / budget[P]. One pass.
    A primary stat is never worth less than what it provably converts into.
-Caps come from the spec's own entry in specs.toml. Agreement is always "medium": there is a
-single source, so there is nothing to compare.
+5. Plain hit and crit for spell specs: Forever items word hit and crit one way ("Improves
+   your chance to hit by 1%"), on caster gear too, so a `spell_ratings` spec gets
+   HIT = SPELL_HIT and CRIT = SPELL_CRIT (weight and score). This runs after the floor, so a
+   conversion into melee crit (druid AGI -> CRIT) is not raised by a caster's spell crit.
+Caps come from the spec's own entry in specs.toml; a spell spec's SPELL_HIT cap also caps HIT.
+Agreement is always "medium": there is a single source, so there is nothing to compare.
 """
 from __future__ import annotations
 
@@ -22,6 +26,8 @@ from .model import Dataset
 from .pawn_forever import map_stats
 
 SCALE_EXEMPT = frozenset({"WEAPON_DPS", "RANGED_DPS", "ARMOR", "ARMOR_BONUS"})
+# Step 5: the spell key a spell spec is weighed by -> the key the item's plain line is read as.
+PLAIN_LINE = {"SPELL_HIT": "HIT", "SPELL_CRIT": "CRIT"}
 
 
 @dataclass(frozen=True)
@@ -65,9 +71,22 @@ def build_spec(ds: Dataset, spec_id: str) -> SpecResult:
 
     def one(band: str) -> tuple[dict[str, float], dict[str, float]]:
         mapped = map_stats(bands[band], spec.spell_ratings)
-        return _weigh_and_floor(band_scores(mapped, budget), budget, conversions)
+        scores, weights = _weigh_and_floor(band_scores(mapped, budget), budget, conversions)
+        if spec.spell_ratings:
+            _mirror_plain_lines(scores)
+            _mirror_plain_lines(weights)
+        return scores, weights
 
     scores, weights = one("max")
     leveling_scores, leveling_weights = one("leveling")
-    return SpecResult(scores, weights, leveling_scores, leveling_weights,
-                      dict(spec.caps), "medium")
+    caps = dict(spec.caps)
+    if spec.spell_ratings:
+        _mirror_plain_lines(caps)
+    return SpecResult(scores, weights, leveling_scores, leveling_weights, caps, "medium")
+
+
+def _mirror_plain_lines(table: dict[str, float]) -> None:
+    """Step 5, in place: give the plain hit and crit keys their spell key's value."""
+    for spell, plain in PLAIN_LINE.items():
+        if spell in table:
+            table[plain] = table[spell]

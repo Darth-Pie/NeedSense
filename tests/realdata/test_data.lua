@@ -41,6 +41,33 @@ function TestRealData:test_own_school_counts_as_spell_damage()
   lu.assertTrue(fit >= NS.Defaults.minStatFit, "Coldspire Staff fit for Frost: " .. tostring(fit))
 end
 
+-- Forever words hit and crit the same on caster gear as on melee gear ("Improves
+-- your chance to get a critical strike by 1.0%."; no item in Wowhead's Forever
+-- database says "with spells"), so a caster spec weighs the plain line at its
+-- spell value (owner's decision, 2026-12-03).
+function TestRealData:test_caster_specs_count_plain_hit_and_crit()
+  local specs = NS.Data.Specs
+  for _, id in ipairs({ "MAGE_FROST", "WARLOCK_DESTRUCTION", "PRIEST_SHADOW", "DRUID_BALANCE" }) do
+    for _, field in ipairs({ "weights", "scores", "levelingWeights", "levelingScores" }) do
+      local t = specs[id][field]
+      lu.assertTrue((t.CRIT or 0) > 0, id .. "." .. field .. ".CRIT")
+      lu.assertEquals(t.CRIT, t.SPELL_CRIT, id .. "." .. field)
+      lu.assertEquals(t.HIT, t.SPELL_HIT, id .. "." .. field)
+    end
+  end
+  -- the spell hit cap covers the plain line too
+  lu.assertEquals(specs.MAGE_FROST.caps.HIT, 17)
+  lu.assertEquals(specs.MAGE_FROST.caps.SPELL_HIT, 17)
+  -- a melee spec is untouched
+  lu.assertNil(specs.ROGUE_COMBAT.weights.SPELL_CRIT)
+  -- Gloves of Spell Mastery as its tooltip reads: a poor fit for every caster before
+  local gloves = { ARMOR = 60, CRIT = 2, INT = 10, SPELL_DAMAGE = 9 }
+  for _, id in ipairs({ "MAGE_FROST", "MAGE_FIRE", "WARLOCK_DESTRUCTION" }) do
+    local fit = NS.Fit.StatFit(gloves, specs[id], NS.Data)
+    lu.assertTrue(fit >= NS.Defaults.minStatFit, id .. " fit " .. tostring(fit))
+  end
+end
+
 -- Pawn Forever gives every spec a max-level band and a leveling band (read below
 -- Defaults.maxLevel): both weights and per-budget scores, none empty.
 function TestRealData:test_every_spec_has_both_bands()

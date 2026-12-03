@@ -23,7 +23,10 @@ Where each command runs:
   addon uses upstream's levelling weights; at 60 (or when a player's level is unknown) it uses the max weights.
 - The stat map (`tools/needsense_data/pawn_forever.py`, `map_stats`) renames upstream's stats to NeedSense's
   and drops the ones NeedSense does not model. Hit and crit rating become spell hit and spell crit for the
-  specs marked `spell_ratings = true` in `specs.toml`. Weapon damage stays split the way upstream splits it,
+  specs marked `spell_ratings = true` in `specs.toml`. Forever items word hit and crit one way, on caster
+  gear too ("Improves your chance to hit by 1%"), and the addon reads that line as `HIT` and `CRIT`. So the
+  generator also gives those specs `HIT` and `CRIT` at the spell value (`tools/needsense_data/weights.py`,
+  step 5), and a `SPELL_HIT` cap also caps `HIT`. Weapon damage stays split the way upstream splits it,
   for every spec alike: `MeleeDps` becomes `WEAPON_DPS` (the DPS of a melee weapon) and `RangedDps` becomes
   `RANGED_DPS` (the DPS of anything in the ranged slot: bows, guns, crossbows, thrown weapons and wands). The
   addon reads a weapon's "(N damage per second)" line into the matching one of the two, by the item's slot. So
