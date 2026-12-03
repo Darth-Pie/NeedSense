@@ -56,27 +56,53 @@ def test_bad_number_raises():
         parse_weights(bad)
 
 
+@pytest.mark.parametrize("value", ["inf", "-inf", "nan", "Infinity", "1e999"])
+def test_non_finite_number_raises(value):
+    bad = SNIPPET.replace("Agility = 0.8", "Agility = " + value)
+    with pytest.raises(ValueError, match="not a finite number"):
+        parse_weights(bad)
+
+
 def test_map_caster_ratings():
-    got = map_stats({"HitRating": 11.8, "CritRating": 8.5, "MeleeDps": 1}, True, "MeleeDps")
+    got = map_stats({"HitRating": 11.8, "CritRating": 8.5, "MeleeDps": 1}, True)
     assert got == {"SPELL_HIT": 11.8, "SPELL_CRIT": 8.5, "WEAPON_DPS": 1}
 
 
 def test_map_melee_ratings():
-    got = map_stats({"HitRating": 9, "CritRating": 14}, False, "MeleeDps")
+    got = map_stats({"HitRating": 9, "CritRating": 14}, False)
     assert got == {"HIT": 9, "CRIT": 14}
 
 
 def test_map_drops_unmodelled_stats():
     got = map_stats({"ExpertiseRating": 5, "Health": 1, "FireResist": 2, "FeralAp": 0.4,
-                     "Mana": 1, "AllResist": 0.1}, False, "MeleeDps")
+                     "Mana": 1, "AllResist": 0.1}, False)
     assert got == {}
 
 
-def test_map_armor_and_hunter_ranged():
-    got = map_stats({"Armor": 0.2, "RangedDps": 14, "MeleeDps": 0.05}, False, "RangedDps")
+def test_map_armor_and_both_weapon_dps_keys():
+    got = map_stats({"Armor": 0.2, "RangedDps": 14, "MeleeDps": 0.05}, False)
     assert got["ARMOR"] == got["ARMOR_BONUS"] == 0.2
-    assert got["WEAPON_DPS"] == 14
-    assert set(got) == {"ARMOR", "ARMOR_BONUS", "WEAPON_DPS"}
+    assert got["RANGED_DPS"] == 14
+    assert got["WEAPON_DPS"] == 0.05
+    assert set(got) == {"ARMOR", "ARMOR_BONUS", "RANGED_DPS", "WEAPON_DPS"}
+
+
+@pytest.mark.parametrize("cls, up_id, melee, ranged", [
+    ("HUNTER", 1, 0.05, 14),    # Beast Mastery
+    ("HUNTER", 2, 0.05, 14),    # Marksmanship
+    ("HUNTER", 3, 10, 6),       # Survival
+    ("WARRIOR", 1, 7, None),    # Arms
+    ("ROGUE", 2, 15, None),     # Combat
+    ("MAGE", 3, None, 7),       # Frost: wands only
+    ("SHAMAN", 1, None, None),  # Elemental: neither
+])
+def test_map_real_specs_melee_and_ranged_dps(cls, up_id, melee, ranged):
+    # MeleeDps is WEAPON_DPS and RangedDps is RANGED_DPS for every spec, in both bands.
+    ds = load_dataset(ROOT)
+    for band in ("max", "leveling"):
+        got = map_stats(ds.upstream.bands[(cls, up_id)][band], False)
+        assert got.get("WEAPON_DPS") == melee, (cls, up_id, band)
+        assert got.get("RANGED_DPS") == ranged, (cls, up_id, band)
 
 
 def test_map_direct_stats():
@@ -90,7 +116,7 @@ def test_map_direct_stats():
         "ParryRating": "PARRY", "BlockRating": "BLOCK", "BlockValue": "BLOCK_VALUE", "Mp5": "MP5",
         "Hp5": "HP5",
     }
-    got = map_stats({k: 2.5 for k in direct}, False, "MeleeDps")
+    got = map_stats({k: 2.5 for k in direct}, False)
     assert got == {v: 2.5 for v in direct.values()}
 
 
@@ -108,8 +134,7 @@ def test_real_spec_settings():
         "PALADIN_HOLY", "PRIEST_DISCIPLINE", "PRIEST_HOLY", "PRIEST_SHADOW", "SHAMAN_ELEMENTAL",
         "SHAMAN_RESTORATION", "MAGE_ARCANE", "MAGE_FIRE", "MAGE_FROST", "WARLOCK_AFFLICTION",
         "WARLOCK_DEMONOLOGY", "WARLOCK_DESTRUCTION", "DRUID_BALANCE", "DRUID_RESTORATION"}
-    ranged = {sid for sid, s in ds.specs.items() if s.weapon_dps_from == "RangedDps"}
-    assert ranged == {"HUNTER_BEAST_MASTERY", "HUNTER_MARKSMANSHIP"}
+    assert not any(hasattr(s, "weapon_dps_from") for s in ds.specs.values())
     druid = {sid: s.upstream_spec_id for sid, s in ds.specs.items() if s.cls == "DRUID"}
     assert druid == {"DRUID_BALANCE": 1, "DRUID_FERAL_DPS": 2, "DRUID_FERAL_TANK": 3,
                      "DRUID_RESTORATION": 4}
@@ -144,10 +169,10 @@ def _real_text() -> str:
     return (ROOT / "statdata" / "pawn-forever" / "Weights.lua").read_text(encoding="utf-8")
 
 
-def _scale_max_crit(text: str, factor: float, only_first: bool = False) -> str:
+def _scale_max_crit(text: str, factor: float, only_first: bool = False, band: str = "max") -> str:
     out, done = [], False
     for line in text.splitlines(keepends=True):
-        if line.lstrip().startswith("max =") and not (only_first and done):
+        if line.lstrip().startswith(band + " =") and not (only_first and done):
             new = re.sub(r"CritRating = ([0-9.]+)",
                          lambda m: "CritRating = %s" % (float(m.group(1)) * factor), line)
             done = done or new != line
@@ -231,11 +256,46 @@ def test_pull_refuses_unit_jump(repo, monkeypatch, capsys):
     assert _snapshot(repo) == before
 
 
+def test_pull_refuses_unit_jump_in_the_leveling_band_only(repo, monkeypatch, capsys):
+    scaled = _scale_max_crit(_real_text(), 10, band="leveling")
+    old_bands, new_bands = parse_weights(_real_text()), parse_weights(scaled)
+    assert all(new_bands[k]["max"] == old_bands[k]["max"] for k in old_bands)
+    assert new_bands[("WARRIOR", 1)]["leveling"]["CritRating"] == pytest.approx(
+        10 * old_bands[("WARRIOR", 1)]["leveling"]["CritRating"])
+    _patch_net(monkeypatch, scaled)
+    before = _snapshot(repo)
+    assert main(["pull-pawn-forever", "--root", str(repo)]) == 4
+    assert "CritRating" in capsys.readouterr().err
+    assert _snapshot(repo) == before
+
+
+def _weights_of(specs_lua: str, spec: str) -> dict[str, float]:
+    """The max-band `weights` table of one spec in a generated Specs.lua."""
+    start = specs_lua.index('ns.Data.Specs["%s"] = {' % spec)
+    block = specs_lua[start:specs_lua.index("\n}\n", start)]
+    body = re.search(r"\n  weights = \{([^}]*)\}", block).group(1)
+    return {k: float(v) for k, v in re.findall(r"([A-Z_]+) = ([0-9.]+)", body)}
+
+
 def test_pull_accept_units_lifts_the_refusal(repo, monkeypatch):
-    _patch_net(monkeypatch, _scale_max_crit(_real_text(), 10))
+    scaled = _scale_max_crit(_real_text(), 10)
+    _patch_net(monkeypatch, scaled)
+    old_specs = (repo / "Data" / "Specs.lua").read_text(encoding="utf-8")
     assert main(["pull-pawn-forever", "--root", str(repo), "--accept-units"]) == 0
-    assert "CritRating" not in (repo / "Data" / "Specs.lua").read_text(encoding="utf-8").split("WeightsOrigin")[1]
-    assert (repo / "statdata/pawn-forever/Weights.lua").read_text(encoding="utf-8") != _real_text()
+    # the pulled values reached the pinned copy ...
+    assert (repo / "statdata/pawn-forever/Weights.lua").read_text(encoding="utf-8") == scaled
+    ds = load_dataset(repo)
+    real = parse_weights(_real_text())
+    arms = ds.upstream.bands[("WARRIOR", 1)]
+    assert arms["max"]["CritRating"] == pytest.approx(10 * real[("WARRIOR", 1)]["max"]["CritRating"])
+    assert arms["leveling"]["CritRating"] == real[("WARRIOR", 1)]["leveling"]["CritRating"]
+    # ... and Data/Specs.lua, rebuilt from them (Arms' max-band CRIT weight moved).
+    new_specs = (repo / "Data" / "Specs.lua").read_text(encoding="utf-8")
+    from needsense_data.emit import emit
+    assert new_specs == emit(ds)["Specs.lua"]
+    old_w, new_w = _weights_of(old_specs, "WARRIOR_ARMS"), _weights_of(new_specs, "WARRIOR_ARMS")
+    # weights are rescaled to the top stat, so compare CRIT against STR
+    assert new_w["CRIT"] / new_w["STR"] == pytest.approx(10 * old_w["CRIT"] / old_w["STR"], rel=0.01)
 
 
 def test_pull_writes_copy_and_rebuilds(repo, monkeypatch):
@@ -316,6 +376,18 @@ def test_unit_jumps_flags_majority_both_directions_and_sorts():
     both_old = {k: {"leveling": {}, "max": {"HitRating": 1.0, "CritRating": 1.0}} for k in range(3)}
     both_new = {k: {"leveling": {}, "max": {"HitRating": 9.0, "CritRating": 9.0}} for k in range(3)}
     assert unit_jumps(both_old, both_new) == ["CritRating", "HitRating"]
+
+
+def test_unit_jumps_checks_the_leveling_band_too():
+    keys = range(3)
+    old = {k: {"leveling": {"CritRating": 1.0}, "max": {"CritRating": 1.0}} for k in keys}
+    new = {k: {"leveling": {"CritRating": 10.0}, "max": {"CritRating": 1.0}} for k in keys}
+    assert unit_jumps(old, new) == ["CritRating"]
+    # each band is judged on its own: one jumped spec per band is still a minority
+    new = {0: {"leveling": {"CritRating": 10.0}, "max": {"CritRating": 1.0}},
+           1: {"leveling": {"CritRating": 1.0}, "max": {"CritRating": 10.0}},
+           2: {"leveling": {"CritRating": 1.0}, "max": {"CritRating": 1.0}}}
+    assert unit_jumps(old, new) == []
 
 
 def test_unit_jumps_skips_zero_and_missing_and_non_unit_stats():

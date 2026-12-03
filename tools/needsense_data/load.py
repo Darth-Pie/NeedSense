@@ -4,7 +4,7 @@ import tomllib
 from pathlib import Path
 
 from .model import ClassInfo, Dataset, Spec, Stat, Upstream
-from .pawn_forever import WEAPON_DPS_KEYS, parse_weights
+from .pawn_forever import parse_weights
 
 ARMOR_TYPES = ("CLOTH", "LEATHER", "MAIL", "PLATE")
 ROLES = ("TANK", "HEALER", "DPS")
@@ -143,9 +143,6 @@ def _load_specs(root, stats, classes, bands):
                             f"(also {upstream_ids[(cls, up_id)]})")
         upstream_ids[(cls, up_id)] = sid
         spell_ratings = _req(rel, t, "spell_ratings", bool, w)
-        weapon_dps_from = t.get("weapon_dps_from", "MeleeDps")
-        if weapon_dps_from not in WEAPON_DPS_KEYS:
-            raise DataError(f"{rel}: {w}weapon_dps_from must be 'MeleeDps' or 'RangedDps'")
         caps = t.get("caps", {})
         if not isinstance(caps, dict):
             raise DataError(f"{rel}: {w}caps must be a table")
@@ -155,7 +152,7 @@ def _load_specs(root, stats, classes, bands):
             if not _num(v):
                 raise DataError(f"{rel}: {w}cap for '{s}' must be a number")
         out[sid] = Spec(sid, cls, _req(rel, t, "name", str, w), _req(rel, t, "short", str, w),
-                        role, tree, al, conv, list(ids), up_id, spell_ratings, weapon_dps_from, caps)
+                        role, tree, al, conv, list(ids), up_id, spell_ratings, caps)
     return out
 
 

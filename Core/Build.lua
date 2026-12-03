@@ -20,15 +20,16 @@ function Build.Qualifies(player, item)
 end
 
 -- R47: never a build, however many items carry it. Stamina is on nearly
--- every item (R39); base armor and weapon DPS come with the item type, not
--- from its stat budget (R34).
-local NEVER_BUILD = { STA = true, ARMOR = true, WEAPON_DPS = true }
+-- every item (R39); base armor and weapon DPS (melee and ranged) come with
+-- the item type, not from its stat budget (R34).
+local NEVER_BUILD = { STA = true, ARMOR = true, WEAPON_DPS = true, RANGED_DPS = true }
 
 -- Pawn Forever bands: the weight and score tables a player of `level` reads.
 -- Below Defaults.maxLevel a spec that has a leveling band reads it; at the
--- cap, with no level, or with no leveling band, the spec's own tables.
+-- cap, with no level, a level of 0 or below (unknown: the client can report
+-- 0), or with no leveling band, the spec's own tables.
 function Build.Weights(spec, level)
-  if level ~= nil and level < ns.Defaults.maxLevel and spec.levelingWeights ~= nil then
+  if level ~= nil and level > 0 and level < ns.Defaults.maxLevel and spec.levelingWeights ~= nil then
     return spec.levelingWeights, spec.levelingScores or spec.scores
   end
   return spec.weights, spec.scores

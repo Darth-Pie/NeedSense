@@ -8,7 +8,6 @@ aliases = ["mm", "marks", "marksmanship"]
 spec_ids = [1484]
 upstream_spec_id = 2
 spell_ratings = false
-weapon_dps_from = "RangedDps"
 caps = { HIT = 9 }
 
 [specs.MAGE_FROST]

@@ -217,6 +217,31 @@ function TestItemReader:test_weapon_and_shield_types()
   lu.assertEquals(shield.stats.STA, 10)
 end
 
+-- The DPS line of an item whose equip location is the ranged slot (bow,
+-- gun and crossbow INVTYPE_RANGED / INVTYPE_RANGEDRIGHT, wand
+-- INVTYPE_RANGEDRIGHT, thrown INVTYPE_THROWN) is RANGED_DPS; a melee
+-- weapon's is WEAPON_DPS.
+function TestItemReader:test_ranged_slot_weapon_dps_is_ranged_dps()
+  local cases = {
+    { "INVTYPE_RANGED", 2, "BOW", "RANGED_DPS" },
+    { "INVTYPE_RANGEDRIGHT", 3, "GUN", "RANGED_DPS" },
+    { "INVTYPE_RANGEDRIGHT", 18, "CROSSBOW", "RANGED_DPS" },
+    { "INVTYPE_RANGEDRIGHT", 19, "WAND", "RANGED_DPS" },
+    { "INVTYPE_THROWN", 16, "THROWN", "RANGED_DPS" },
+    { "INVTYPE_WEAPON", 7, "SWORD_1H", "WEAPON_DPS" },
+    { "INVTYPE_2HWEAPON", 10, "STAFF", "WEAPON_DPS" },
+  }
+  for i, c in ipairs(cases) do
+    local link = "|Hitem:" .. (400 + i) .. "|h[W]|h"
+    local item = readOne(link, { name = "W", quality = 4, minLevel = 60, equipLoc = c[1], classID = 2,
+      subclassID = c[2], bindType = 1, lines = { "(44.5 damage per second)", "+7 Agility" } })
+    lu.assertEquals(item.weaponType, c[3])
+    local want = { AGI = 7 }
+    want[c[4]] = 44.5
+    lu.assertEquals(item.stats, want, c[3])
+  end
+end
+
 function TestItemReader:test_armor_types_and_cloak()
   local names = { [1] = "CLOTH", [2] = "LEATHER", [3] = "MAIL", [4] = "PLATE" }
   for sub, want in pairs(names) do

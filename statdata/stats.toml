@@ -213,6 +213,16 @@ budget = 1
 budget_source = "estimated; weapon DPS is not an item-budget stat"
 estimate = true
 
+# Unit: ranged weapon DPS as printed on a ranged-slot item (bow, gun, crossbow, thrown
+# weapon, wand). Kept apart from WEAPON_DPS because Pawn Forever weighs melee and ranged
+# weapon damage separately (MeleeDps, RangedDps).
+# ESTIMATE: placeholder 1, as for WEAPON_DPS.
+[stats.RANGED_DPS]
+name = "Ranged weapon damage per second"
+budget = 1
+budget_source = "estimated; weapon DPS is not an item-budget stat"
+estimate = true
+
 # Unit: fire-school spell damage points. Applies only to that school's spells.
 # ESTIMATE: school damage budget not published; assumed equal to SPELL_DAMAGE.
 [stats.FIRE_SPELL_DAMAGE]

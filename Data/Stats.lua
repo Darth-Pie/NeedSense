@@ -86,6 +86,10 @@ ns.Data.Stats["PARRY"] = {
   name = "Parry (%)",
   budget = 14,
 }
+ns.Data.Stats["RANGED_DPS"] = {
+  name = "Ranged weapon damage per second",
+  budget = 1,
+}
 ns.Data.Stats["RAP"] = {
   name = "Ranged Attack Power",
   budget = 0.5,

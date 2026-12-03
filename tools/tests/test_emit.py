@@ -80,7 +80,8 @@ def test_specs_lua_has_both_bands_and_no_sources(fixture_root, tmp_path):
     text = (tmp_path / "Specs.lua").read_text()
     assert "  levelingScores = {" in text
     assert "  levelingWeights = {" in text
-    assert "  levelingWeights = { AGI = 1, HIT = 9, WEAPON_DPS = 14 },\n" in text
+    assert "  levelingWeights = { AGI = 1, HIT = 9, RANGED_DPS = 14 },\n" in text
+    assert "  weights = { AGI = 1, HIT = 9.5, RANGED_DPS = 14, WEAPON_DPS = 0.05 },\n" in text
     assert "sourceWeights" not in text
     assert "standins" not in text
 

@@ -6,6 +6,7 @@ raises ValueError, and the caller wraps it in its own error type.
 from __future__ import annotations
 
 import json
+import math
 import re
 import urllib.error
 import urllib.request
@@ -25,11 +26,13 @@ _DIRECT = {
     "NatureSpellDamage": "NATURE_SPELL_DAMAGE", "HolySpellDamage": "HOLY_SPELL_DAMAGE",
     "DefenseRating": "DEFENSE", "DodgeRating": "DODGE", "ParryRating": "PARRY",
     "BlockRating": "BLOCK", "BlockValue": "BLOCK_VALUE", "Mp5": "MP5", "Hp5": "HP5",
+    # A melee weapon's DPS line is WEAPON_DPS; a ranged-slot item's (bow, gun, crossbow,
+    # thrown, wand) is RANGED_DPS. The addon's tooltip reader makes the same split.
+    "MeleeDps": "WEAPON_DPS", "RangedDps": "RANGED_DPS",
 }
-WEAPON_DPS_KEYS = ("MeleeDps", "RangedDps")
 
 
-def map_stats(upstream: dict[str, float], spell_ratings: bool, weapon_dps_from: str) -> dict[str, float]:
+def map_stats(upstream: dict[str, float], spell_ratings: bool) -> dict[str, float]:
     """Translate one upstream band into NeedSense stat keys; stats we do not model are dropped."""
     out: dict[str, float] = {}
     for key, value in upstream.items():
@@ -42,8 +45,6 @@ def map_stats(upstream: dict[str, float], spell_ratings: bool, weapon_dps_from: 
         elif key == "Armor":
             out["ARMOR"] = value
             out["ARMOR_BONUS"] = value
-        elif key == weapon_dps_from:
-            out["WEAPON_DPS"] = value
     return out
 
 
@@ -56,9 +57,12 @@ def _parse_band(body: str, who: str, band: str) -> dict[str, float]:
         if not m:
             raise ValueError(f"{who}: cannot read {band} entry near {body[pos:pos + 30]!r}")
         try:
-            out[m.group("k")] = float(m.group("v"))
+            value = float(m.group("v"))
         except ValueError:
             raise ValueError(f"{who}: {band} {m.group('k')} is not a number: {m.group('v')!r}") from None
+        if not math.isfinite(value):
+            raise ValueError(f"{who}: {band} {m.group('k')} is not a finite number: {m.group('v')!r}")
+        out[m.group("k")] = value
         pos = m.end()
     return out
 
@@ -169,22 +173,25 @@ def commit_at(fetch_json, ref: str) -> tuple[str, str, str]:
     return _commit_fields(fetch_json(f"https://api.github.com/repos/{REPO}/commits/{ref}"))
 
 
+def _band_jumped(old_bands, new_bands, stat: str, band: str, factor: float) -> bool:
+    weighed = jumped = 0
+    for key, old in old_bands.items():
+        if key not in new_bands:
+            continue
+        a = old.get(band, {}).get(stat, 0)
+        b = new_bands[key].get(band, {}).get(stat, 0)
+        if not a or not b:
+            continue
+        weighed += 1
+        ratio = b / a
+        if ratio >= factor or ratio <= 1 / factor:
+            jumped += 1
+    return bool(weighed) and jumped * 2 > weighed
+
+
 def unit_jumps(old_bands, new_bands, factor: float = 5.0) -> list[str]:
-    """Per-1% stats whose `max` weight changed by `factor` or more in over half the specs weighing them."""
-    found = []
-    for stat in UNIT_STATS:
-        weighed = jumped = 0
-        for key, old in old_bands.items():
-            if key not in new_bands:
-                continue
-            a = old["max"].get(stat, 0)
-            b = new_bands[key]["max"].get(stat, 0)
-            if not a or not b:
-                continue
-            weighed += 1
-            ratio = b / a
-            if ratio >= factor or ratio <= 1 / factor:
-                jumped += 1
-        if weighed and jumped * 2 > weighed:
-            found.append(stat)
-    return sorted(found)
+    """Per-1% stats whose weight changed by `factor` or more in over half the specs weighing them,
+    in either band (`max` or `leveling`, each judged on its own)."""
+    return sorted(stat for stat in UNIT_STATS
+                  if any(_band_jumped(old_bands, new_bands, stat, band, factor)
+                         for band in ("max", "leveling")))

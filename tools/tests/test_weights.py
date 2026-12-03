@@ -14,7 +14,13 @@ def ds():
 
 
 def test_scale_exempt_is_fixed():
-    assert SCALE_EXEMPT == frozenset({"WEAPON_DPS", "ARMOR", "ARMOR_BONUS"})
+    assert SCALE_EXEMPT == frozenset({"WEAPON_DPS", "RANGED_DPS", "ARMOR", "ARMOR_BONUS"})
+
+
+def test_ranged_dps_does_not_set_the_scale():
+    s = band_scores({"AGI": 1.0, "RANGED_DPS": 14.0, "WEAPON_DPS": 0.05},
+                    {"AGI": 1.0, "RANGED_DPS": 1.0, "WEAPON_DPS": 1.0})
+    assert s == {"AGI": 1.0, "RANGED_DPS": 14.0, "WEAPON_DPS": 0.05}
 
 
 def test_band_scores_divides_by_budget_and_by_largest_non_exempt():

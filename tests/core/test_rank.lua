@@ -839,8 +839,9 @@ end
 
 -- ===== R38: class fit is for accusations; Rank keeps spec fit =====
 
--- One Combat guide weighs HASTE at score 0.1: weighed (class fit values it),
--- below the spec cutoff (spec fit does not).
+-- One Combat guide weighs HASTE at score 0.2 (2.8 per 1%, budget 14): at
+-- least classLowScore (0.15), so class fit values it, and under the spec
+-- cutoff buildLowScore (0.25), so spec fit does not.
 local function hasteData()
   local d = F.clone(F.data)
   d.Specs.ROGUE_COMBAT.sourceWeights[3].weights.HASTE = 0.2 * 14

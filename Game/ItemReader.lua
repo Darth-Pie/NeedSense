@@ -79,7 +79,9 @@ local function build(link)
   local armorType = classID == CLASS_ARMOR and slot ~= "BACK" and ARMOR_TYPES[subclassID] or nil
   local weaponType = classID == CLASS_WEAPON and WEAPON_TYPES[subclassID] or nil
   local isArmorSlot = armorType ~= nil or slot == "SHIELD" or slot == "BACK"
-  local parsed = ns.TooltipParse.Parse(lines, isArmorSlot)
+  -- INVTYPE_RANGED, INVTYPE_RANGEDRIGHT (guns, crossbows, wands) and
+  -- INVTYPE_THROWN all map to "RANGED": their DPS line is RANGED_DPS.
+  local parsed = ns.TooltipParse.Parse(lines, isArmorSlot, slot == "RANGED")
 
   local item = {
     name = name,

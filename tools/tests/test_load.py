@@ -14,10 +14,9 @@ def test_loads_fixture(fixture_root):
     assert ds.specs["HUNTER_MARKSMANSHIP"].spec_ids == [1484]
     assert ds.specs["MAGE_FROST"].spec_ids == []
     mm, frost = ds.specs["HUNTER_MARKSMANSHIP"], ds.specs["MAGE_FROST"]
-    assert (mm.upstream_spec_id, mm.spell_ratings, mm.weapon_dps_from, mm.caps) == (
-        2, False, "RangedDps", {"HIT": 9})
-    assert (frost.upstream_spec_id, frost.spell_ratings, frost.weapon_dps_from, frost.caps) == (
-        3, True, "MeleeDps", {})
+    assert (mm.upstream_spec_id, mm.spell_ratings, mm.caps) == (2, False, {"HIT": 9})
+    assert (frost.upstream_spec_id, frost.spell_ratings, frost.caps) == (3, True, {})
+    assert not hasattr(mm, "weapon_dps_from")
     up = ds.upstream
     assert (up.repo, up.version, up.commit_date, up.path) == (
         "example/pawn-forever", "9.9.9", "2026-01-02", "Pawn_Forever/Weights.lua")
@@ -41,10 +40,6 @@ def _m_unknown_upstream_spec(r):
 def _m_dup_upstream_spec(r):
     _edit(r, "specs.toml", "upstream_spec_id = 3", "upstream_spec_id = 2")
     _edit(r, "specs.toml", 'class = "MAGE"', 'class = "HUNTER"')
-
-
-def _m_bad_weapon_dps_from(r):
-    _edit(r, "specs.toml", 'weapon_dps_from = "RangedDps"', 'weapon_dps_from = "Dps"')
 
 
 def _m_cap_unknown_stat(r):
@@ -165,13 +160,6 @@ def test_unknown_upstream_spec_is_an_error(fixture_copy):
     msg = _load_error(fixture_copy)
     assert msg.startswith("statdata/specs.toml: spec MAGE_FROST: ")
     assert "MAGE 9" in msg
-
-
-def test_bad_weapon_dps_from_is_an_error(fixture_copy):
-    _m_bad_weapon_dps_from(fixture_copy)
-    msg = _load_error(fixture_copy)
-    assert msg.startswith("statdata/specs.toml: spec HUNTER_MARKSMANSHIP: ")
-    assert "weapon_dps_from must be 'MeleeDps' or 'RangedDps'" in msg
 
 
 def test_cap_on_unknown_stat_is_an_error(fixture_copy):

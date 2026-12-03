@@ -25,25 +25,32 @@ local function agreementOk(data, specId)
   return a ~= nil and a ~= "low" and ns.Defaults.agreementMultiplier[a] ~= nil
 end
 
--- R53: true when the spec's consensus or any of its sources weighs
--- WEAPON_DPS. Tolerance favours the roller: a weight within it of 0 does
--- not measure weapon damage.
-local function measuresWeaponDps(specId, data)
+-- R53: true when the spec weighs weapon-damage stat `stat` (WEAPON_DPS or
+-- RANGED_DPS) in either band (max or leveling, whatever the player's
+-- level) or in any of its sources. Tolerance favours the roller: a weight
+-- within it of 0 does not measure weapon damage.
+local function measuresDps(specId, stat, data)
   local D = ns.Defaults
   local spec = data.Specs[specId]
   if not spec then return false end
-  if (spec.weights.WEAPON_DPS or 0) > D.tolerance then return true end
-  if ((spec.levelingWeights or {}).WEAPON_DPS or 0) > D.tolerance then return true end
+  if (spec.weights[stat] or 0) > D.tolerance then return true end
+  if ((spec.levelingWeights or {})[stat] or 0) > D.tolerance then return true end
   for _, source in ipairs(spec.sourceWeights or {}) do
-    if (source.weights.WEAPON_DPS or 0) > D.tolerance then return true end
+    if (source.weights[stat] or 0) > D.tolerance then return true end
   end
   return false
 end
 
--- R53: `item` carries weapon DPS that `specId`'s guides do not weigh, so the
--- spec's reading of it is unmeasurable.
+-- R53: `item` carries weapon DPS that `specId` does not weigh, so the spec's
+-- reading of it is unmeasurable. The stat that matters is the one the item
+-- carries: RANGED_DPS for a ranged-slot item (bow, gun, crossbow, thrown,
+-- wand), WEAPON_DPS for any other weapon (ns.TooltipParse decides which).
 local function unmeasuredWeapon(item, specId, data)
-  return ((item.stats or {}).WEAPON_DPS or 0) > 0 and not measuresWeaponDps(specId, data)
+  local stats = item.stats or {}
+  for _, stat in ipairs({ "WEAPON_DPS", "RANGED_DPS" }) do
+    if (stats[stat] or 0) > 0 and not measuresDps(specId, stat, data) then return true end
+  end
+  return false
 end
 
 -- Rule 1's three conditions on one pair of fit-adjusted values (R33; an

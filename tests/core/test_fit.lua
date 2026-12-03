@@ -65,6 +65,10 @@ function TestFit:test_intrinsic_stats_are_skipped()
   near(fitOf({ AGI = 10, INT = 10, WEAPON_DPS = 40 }, "ROGUE_COMBAT"), 0.5)
   -- base armor is skipped even where the spec weighs it (Protection 0.5)
   near(fitOf({ DEFENSE = 10, INT = 10, ARMOR = 500 }, "WARRIOR_PROTECTION"), 0.5)
+  -- a wand's or bow's ranged DPS (budget 1 in the fixture) is skipped too
+  near(fitOf({ SPELL_DAMAGE = 30, INT = 10, SPI = 10, RANGED_DPS = 40 }, "MAGE_FROST"), 0.8)
+  lu.assertNil(fitOf({ RANGED_DPS = 40 }, "MAGE_FROST"))
+  lu.assertNil(NS.Fit.ClassFit({ RANGED_DPS = 40 }, "MAGE", F.data))
 end
 
 function TestFit:test_nothing_counted_is_nil()

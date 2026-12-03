@@ -182,6 +182,11 @@ function TestBuild:test_stamina_armor_and_weapon_dps_are_never_builds()
     MAINHAND = { AGI = 5, WEAPON_DPS = 40 }, OFFHAND = { AGI = 5, WEAPON_DPS = 30 },
     RANGED = { AGI = 5, WEAPON_DPS = 45 }, HEAD = { AGI = 5, WEAPON_DPS = 1 } })
   lu.assertNil(NS.Build.Detect(hunter, "HUNTER_MARKSMANSHIP", F.data))
+  -- ranged weapon DPS likewise
+  hunter = geared("HUNTER", "HUNTER_MARKSMANSHIP", {
+    MAINHAND = { AGI = 5, RANGED_DPS = 40 }, OFFHAND = { AGI = 5, RANGED_DPS = 30 },
+    RANGED = { AGI = 5, RANGED_DPS = 45 }, HEAD = { AGI = 5, RANGED_DPS = 1 } })
+  lu.assertNil(NS.Build.Detect(hunter, "HUNTER_MARKSMANSHIP", F.data))
 end
 
 function TestBuild:test_a_real_build_stat_still_wins_beside_stamina()
@@ -214,6 +219,14 @@ function TestBuild:test_weights_band_edges()
   w, s = NS.Build.Weights(spec, nil)
   lu.assertIs(w, spec.weights)
   lu.assertIs(s, spec.scores)
+  -- a level of 0 or below is unknown (the client can report 0): max band
+  for _, level in ipairs({ 0, -1 }) do
+    w, s = NS.Build.Weights(spec, level)
+    lu.assertIs(w, spec.weights, level)
+    lu.assertIs(s, spec.scores, level)
+  end
+  -- level 1 is a real level: leveling band
+  lu.assertIs(NS.Build.Weights(spec, 1), spec.levelingWeights)
   -- a spec with no leveling band reads its one table at any level
   local plain = F.data.Specs["WARLOCK_AFFLICTION"]
   lu.assertIs(NS.Build.Weights(plain, 20), plain.weights)

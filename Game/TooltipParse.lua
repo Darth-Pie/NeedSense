@@ -13,7 +13,8 @@ ns.TooltipParse = TooltipParse
 --   stat = false: recognised and ignored.
 --   signed = true: the first capture is "+" or "-", the second the amount.
 --   Otherwise the single capture is the amount (decimals allowed).
--- "armor" is resolved per slot by Parse (ARMOR vs ARMOR_BONUS).
+-- "armor" is resolved per slot by Parse (ARMOR vs ARMOR_BONUS), and so is
+-- "dps" (RANGED_DPS vs WEAPON_DPS).
 local PATTERNS = {
   { "^([%+%-])(%d+) Strength$", "STR", true },
   { "^([%+%-])(%d+) Agility$", "AGI", true },
@@ -46,7 +47,7 @@ local PATTERNS = {
   { "^Equip: Restores (%d+) mana every 5 sec%.$", "MP5" },
   { "^Equip: Restores (%d+) health every 5 sec%.$", "HP5" },
   { "^Equip: Decreases the magical resistances of your spell targets by (%d+)%.$", "SPELL_PENETRATION" },
-  { "^%((%d+%.?%d*) damage per second%)$", "WEAPON_DPS" },
+  { "^%((%d+%.?%d*) damage per second%)$", "dps" },
 }
 
 -- Weapon skill lines: "Equip: Increased <Name> +N." for these names only.
@@ -107,9 +108,13 @@ end
 -- isArmorSlot: true for head, shoulder, back, chest, wrist, hands, waist,
 --   legs, feet and shield (the caller decides; base armor there is ARMOR,
 --   anywhere else it is a bonus, ARMOR_BONUS).
+-- isRangedSlot: true for an item that goes in the ranged slot (bow, gun,
+--   crossbow, thrown weapon, wand; the caller decides from the equip
+--   location). Its "(N damage per second)" line is RANGED_DPS; any other
+--   weapon's is WEAPON_DPS (Pawn Forever weighs them apart).
 -- Returns { stats = {[STAT]=number}, unscoredEffect = bool,
 --           classes = {[CLASS]=true}|nil, unknown = {string...} }.
-function TooltipParse.Parse(lines, isArmorSlot)
+function TooltipParse.Parse(lines, isArmorSlot, isRangedSlot)
   local result = { stats = {}, unscoredEffect = false, classes = nil, unknown = {} }
   local stats = result.stats
 
@@ -131,6 +136,8 @@ function TooltipParse.Parse(lines, isArmorSlot)
           local stat = p[2]
           if stat == "armor" then
             stat = isArmorSlot and "ARMOR" or "ARMOR_BONUS"
+          elseif stat == "dps" then
+            stat = isRangedSlot and "RANGED_DPS" or "WEAPON_DPS"
           end
           if stat then
             local amount

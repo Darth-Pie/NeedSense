@@ -1579,8 +1579,9 @@ function TestReputation:test_r38_owner_case_still_records_the_mage()
   lu.assertNotNil((judge(roller, { roller, tank(20) }, band())))
 end
 
--- One Combat guide weighs HASTE at score 0.1 (class-valued, below the spec
--- cutoff), like the generated data's 0.06 / 0.17.
+-- One Combat guide weighs HASTE at score 0.2 (2.8 per 1%, budget 14):
+-- class-valued (at least classLowScore, 0.15) and under the spec cutoff
+-- (buildLowScore, 0.25).
 local function hasteData()
   local d = F.clone(F.data)
   d.Specs.ROGUE_COMBAT.sourceWeights[3].weights.HASTE = 0.2 * 14
@@ -2797,6 +2798,94 @@ function TestReputation:test_r53_rule3_unmeasured_dps_never_offends()
   d = dpsGuides(0.001, "WARRIOR_FURY", "WARRIOR_PROTECTION")
   o = greed(prot, { prot }, r53Fang(), d)
   lu.assertEquals(o and o.type, "NEED_ON_GREED")
+end
+
+-- Melee and ranged weapon damage are separate stats: a ranged-slot item
+-- (bow, gun, crossbow, thrown, wand) carries RANGED_DPS, every other weapon
+-- WEAPON_DPS, and R53 asks whether the spec weighs the one the item carries.
+-- A thrown axe AGI 20 + ranged DPS 50: Fury reads the worn STR 11.76 thrown
+-- weapon as +2%; Combat (no RANGED_DPS weight) values 12 over 8.57 (+40%).
+-- The fixture's warriors get thrown weapons here.
+local function r53Axe() return F.item({ slot = "RANGED", weaponType = "THROWN",
+  stats = { AGI = 20, RANGED_DPS = 50 }, name = "Axe", link = "[Axe]" }) end
+
+local function r53RangedPair()
+  local war = F.player({ guid = "w", name = "Thrak", class = "WARRIOR", lootSpec = "WARRIOR_FURY",
+    equipped = { RANGED = old("RANGED", "STR", 1, 12, 2) } })
+  local rog = F.player({ guid = "r", name = "Shiv", class = "ROGUE", lootSpec = "ROGUE_COMBAT",
+    equipped = { RANGED = old("RANGED", "AGI", 0.6, 12, 40) } })
+  return war, rog
+end
+
+-- dpsGuides for `stat` (WEAPON_DPS or RANGED_DPS), warriors able to throw.
+local function guidesFor(stat, w, ...)
+  local d = F.clone(F.data)
+  d.Classes.WARRIOR.weapons.THROWN = true
+  for _, id in ipairs({ ... }) do d.Specs[id].sourceWeights[2].weights[stat] = w end
+  return d
+end
+
+function TestReputation:test_r53_ranged_item_is_measured_by_the_ranged_weight()
+  local war, rog = r53RangedPair()
+  local function rule1(d)
+    local v = eval(r53Axe(), { war, rog }, d)
+    lu.assertEquals(v.bySpec[1].player.name, "Shiv")
+    near(v.bySpec[1].gainPct, 40)
+    return R().EvaluateBiggerUpgrade(war, true, v, d, CTX)
+  end
+  -- no Fury guide weighs either kind of weapon damage: unmeasured
+  lu.assertNil(rule1(guidesFor("RANGED_DPS", 0, "WARRIOR_FURY")))
+  -- a Fury guide weighs MELEE weapon damage: the axe's ranged DPS is still unmeasured
+  lu.assertNil(rule1(guidesFor("WEAPON_DPS", 0.001, "WARRIOR_FURY")))
+  -- control: once a Fury guide weighs ranged weapon damage, the roll is an offense
+  local o = rule1(guidesFor("RANGED_DPS", 0.001, "WARRIOR_FURY"))
+  lu.assertEquals(o and o.type, "BIGGER_UPGRADE")
+end
+
+function TestReputation:test_r53_melee_item_is_measured_by_the_melee_weight()
+  local war = F.player({ guid = "w", name = "Thrak", class = "WARRIOR", lootSpec = "WARRIOR_FURY",
+    equipped = { MAINHAND = old("WEAPON_MH", "STR", 1, 12, 2) } })
+  local rog = F.player({ guid = "r", name = "Shiv", class = "ROGUE", lootSpec = "ROGUE_COMBAT",
+    equipped = { MAINHAND = old("WEAPON_MH", "AGI", 0.6, 52, 40) } })
+  -- a Fury guide weighs RANGED weapon damage only: the blade's DPS is unmeasured
+  local d = guidesFor("RANGED_DPS", 0.001, "WARRIOR_FURY")
+  lu.assertNil(R().EvaluateBiggerUpgrade(war, true, eval(r53Blade(), { war, rog }, d), d, CTX))
+  -- control (as test_r53_rule1_unmeasured_dps_never_offends): melee weight -> offense
+  d = guidesFor("WEAPON_DPS", 0.001, "WARRIOR_FURY")
+  local o = R().EvaluateBiggerUpgrade(war, true, eval(r53Blade(), { war, rog }, d), d, CTX)
+  lu.assertEquals(o and o.type, "BIGGER_UPGRADE")
+end
+
+-- R53's weight check reads both Pawn Forever bands: a spec weighs the stat
+-- when its max band (`weights`) OR its leveling band (`levelingWeights`) does
+-- (beyond tolerance), whatever the roller's level. Here only the spec's own
+-- tables are set (no guide weighs it), for melee and ranged alike.
+function TestReputation:test_r53_either_band_measures_weapon_damage()
+  local melee = { stat = "WEAPON_DPS", item = r53Blade, players = function()
+    return F.player({ guid = "w", name = "Thrak", class = "WARRIOR", lootSpec = "WARRIOR_FURY",
+      equipped = { MAINHAND = old("WEAPON_MH", "STR", 1, 12, 2) } }),
+      F.player({ guid = "r", name = "Shiv", class = "ROGUE", lootSpec = "ROGUE_COMBAT",
+        equipped = { MAINHAND = old("WEAPON_MH", "AGI", 0.6, 52, 40) } })
+  end }
+  local ranged = { stat = "RANGED_DPS", item = r53Axe, players = r53RangedPair }
+  for _, k in ipairs({ melee, ranged }) do
+    local war, rog = k.players()
+    local function rule1(field, w)
+      local d = guidesFor(k.stat, 0, "WARRIOR_FURY")
+      local spec = d.Specs.WARRIOR_FURY
+      spec[field] = spec[field] or {}
+      spec[field][k.stat] = w
+      local o = R().EvaluateBiggerUpgrade(war, true, eval(k.item(), { war, rog }, d), d, CTX)
+      return o and o.type
+    end
+    lu.assertNil(rule1("weights", 0), k.stat)
+    lu.assertNil(rule1("weights", NS.Defaults.tolerance), k.stat)
+    lu.assertNil(rule1("levelingWeights", NS.Defaults.tolerance), k.stat)
+    lu.assertEquals(rule1("weights", 0.001), "BIGGER_UPGRADE", k.stat)
+    -- only the leveling band weighs it, and the roller is level 60 (max band)
+    lu.assertEquals(war.level, 60)
+    lu.assertEquals(rule1("levelingWeights", 0.001), "BIGGER_UPGRADE", k.stat)
+  end
 end
 
 -- r53Fury over a weak off-hand (STR 9 + AGI 6 + STA 5): Fang is +23.8%

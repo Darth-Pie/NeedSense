@@ -45,6 +45,7 @@ local Stats = {
   MP5 = { name = "MP5", budget = 2.5 },
   DEFENSE = { name = "Defense", budget = 1 },
   WEAPON_DPS = { name = "Weapon DPS", budget = 1 },
+  RANGED_DPS = { name = "Ranged DPS", budget = 1 },
   -- Base armor has a budget in the generated data too; stat fit must skip it
   -- (design 5.4: intrinsic to the item type, not bought from the budget).
   ARMOR = { name = "Armor", budget = 0.1 },

@@ -59,8 +59,9 @@ end
 -- best other at least bigUpgradePct (15), so a record needs a gap above 10,
 -- which already clears the 7.5 margin. A lead of 6 points leaves the other at
 -- +10.7%, so it fails the 15% threshold, not the margin; a lead of 11 records.
--- The two cases pin those thresholds (5% and 15%). The margin itself is never
--- the binding condition here (the test passes with every spec at "high").
+-- The roller stays at +4.7% (under 5%) in both cases; only the best other
+-- moves, across the 15% threshold. The margin itself is never the binding
+-- condition here (the test passes with every spec at "high").
 function TestRealAgreementMedium:test_rule1_record_needs_a_big_upgrade_so_the_margin_never_binds()
   local d = H.data()
   local ring = sdRing()

@@ -7,8 +7,9 @@ ns.Fit = Fit
 
 local HUGE = math.huge
 
--- Intrinsic to the item type, not bought from its stat budget (R34).
-local INTRINSIC = { WEAPON_DPS = true, ARMOR = true }
+-- Intrinsic to the item type, not bought from its stat budget (R34): melee
+-- and ranged weapon DPS, base armor.
+local INTRINSIC = { WEAPON_DPS = true, RANGED_DPS = true, ARMOR = true }
 
 -- R34 core: the share of the item's stat budget (budget x amount) spent on
 -- valued stats, over the counted stats: those with a data.Stats budget,

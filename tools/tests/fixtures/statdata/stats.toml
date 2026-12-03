@@ -58,3 +58,9 @@ budget = 1
 budget_source = "estimated; weapon DPS is not an item-budget stat"
 estimate = false
 
+[stats.RANGED_DPS]
+name = "Ranged weapon damage per second"
+budget = 1
+budget_source = "estimated; weapon DPS is not an item-budget stat"
+estimate = false
+

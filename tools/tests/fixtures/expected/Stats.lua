@@ -22,6 +22,10 @@ ns.Data.Stats["INT"] = {
   name = "Intellect",
   budget = 1,
 }
+ns.Data.Stats["RANGED_DPS"] = {
+  name = "Ranged weapon damage per second",
+  budget = 1,
+}
 ns.Data.Stats["RAP"] = {
   name = "Ranged attack power",
   budget = 0.5,

@@ -1,13 +1,19 @@
 local lu = require("luaunit")
 local H = require("realdata.helpers")
 
--- R53 on the generated data. Pawn Forever weighs warrior and hunter weapon
--- damage (Arms 6.64, Fury 3.32, Protection 1.25 per DPS point; hunters about
--- 14), so the unmeasured-weapon guard (a weapon Need by a spec that does not
--- weigh weapon DPS is never recorded) is now live only for the 13 specs that
--- weigh it 0: Balance and Restoration Druid, the three Mage, the three Priest,
--- Elemental and Restoration Shaman and the three Warlock specs. The Frost mage
--- test is the guard's real-data check; the warrior and hunter tests pin the
+-- R53 on the generated data. Pawn Forever weighs melee and ranged weapon
+-- damage apart, and so does NeedSense: a melee weapon's DPS line is
+-- WEAPON_DPS, a ranged-slot item's (bow, gun, crossbow, thrown, wand)
+-- RANGED_DPS. Per DPS point at 60: Arms 6.64, Fury 3.32, Protection 1.25
+-- melee; Beast Mastery and Marksmanship 0.05 melee and 14 ranged, Survival
+-- 10 and 6; every Mage, Priest and Warlock spec 7 ranged (wands, the owner's
+-- choice of upstream's weight) and no melee. The unmeasured-weapon guard (a
+-- weapon Need by a spec that does not weigh the item's kind of weapon DPS is
+-- never recorded) is live for melee weapons in the 13 specs that weigh melee
+-- DPS 0 (Balance and Restoration Druid, the Mage, Priest and Warlock specs,
+-- Elemental and Restoration Shaman) and for ranged items in every spec but
+-- the Hunter, Mage, Priest and Warlock ones. The Frost mage staff test is the
+-- guard's real-data check; the warrior, hunter and wand tests pin the
 -- verdicts those classes now get.
 TestRealR53 = {}
 
@@ -49,11 +55,12 @@ function TestRealR53:test_fury_offhand_sword_alone_is_need_on_greed()
   lu.assertEquals(o3 and o3.type, "NEED_ON_GREED")
 end
 
--- The guard on real data: Frost (like every Mage spec) weighs weapon DPS 0 in
--- both bands, and this staff's only gain for her is weapon DPS (40 against
--- her worn 30; its INT and spell damage are lower), so her reading of it is
--- unmeasurable and the Need is never recorded. Were weapon DPS weighed, the
--- staff would be a small downgrade and judged NEED_ON_GREED.
+-- The guard on real data: Frost (like every Mage spec) weighs melee weapon
+-- DPS 0 in both bands (a staff is a melee weapon; only wands carry the ranged
+-- DPS mages weigh), and this staff's only gain for her is weapon DPS (40
+-- against her worn 30; its INT and spell damage are lower), so her reading
+-- of it is unmeasurable and the Need is never recorded. Judged on its stats
+-- alone (the control) the staff is a downgrade and greed for everyone.
 local function frost()
   return player({ name = "Pyra", class = "MAGE", lootSpec = "MAGE_FROST", talentSpec = "MAGE_FROST", equipped = {
     MAINHAND = eq("WEAPON_2H", { INT = 15, SPELL_DAMAGE = 20, WEAPON_DPS = 30 }, { weaponType = "STAFF" }) } })
@@ -69,27 +76,32 @@ function TestRealR53:test_frost_mage_staff_with_unmeasured_weapon_damage()
   local spec = NS.Data.Specs.MAGE_FROST
   lu.assertEquals(spec.weights.WEAPON_DPS or 0, 0)
   lu.assertEquals(spec.levelingWeights.WEAPON_DPS or 0, 0)
+  lu.assertNil(staff().stats.RANGED_DPS)
   lu.assertNil(roll(mage, { mage }, staff()))
   -- control: judged on its stats alone (no weapon DPS) it is greed for everyone
   local _, o3 = judge(mage, { mage }, staff({ INT = 14, SPELL_DAMAGE = 14 }))
   lu.assertEquals(o3 and o3.type, "NEED_ON_GREED")
 end
 
--- A bow with more weapon DPS than the hunter's and the same agility. Hunters
--- weigh weapon DPS (about 14 a point), so the bow is a real upgrade (+32%) and
--- the Need is not recorded because it is no greed, not because of the R53 guard.
+-- A bow with more ranged DPS than the hunter's and the same agility.
+-- Marksmanship weighs ranged weapon DPS (14 a point), so the bow is a real
+-- upgrade (+32%) and the Need is not recorded because it is no greed, not
+-- because of the R53 guard.
 local function bow(stats)
   return item({ name = "Heartseeker", link = "[Heartseeker]", slot = "RANGED", weaponType = "BOW",
-    stats = stats or { AGI = 10, WEAPON_DPS = 40 } })
+    stats = stats or { AGI = 10, RANGED_DPS = 40 } })
 end
 
 local function hunter()
   return player({ name = "Thorn", class = "HUNTER", lootSpec = "HUNTER_MARKSMANSHIP", talentSpec = "HUNTER_MARKSMANSHIP",
-    equipped = { RANGED = eq("RANGED", { AGI = 10, WEAPON_DPS = 30 }, { weaponType = "BOW" }) } })
+    equipped = { RANGED = eq("RANGED", { AGI = 10, RANGED_DPS = 30 }, { weaponType = "BOW" }) } })
 end
 
 function TestRealR53:test_hunter_better_bow_alone()
   local h = hunter()
+  lu.assertEquals(NS.Data.Specs.HUNTER_MARKSMANSHIP.weights.RANGED_DPS, 14)
+  local _, _, v = judge(h, { h }, bow())
+  lu.assertAlmostEquals(v.bySpec[1].gainPct, 32.33, 0.05)
   lu.assertNil(roll(h, { h }, bow()))
   -- control: judged on its stats alone it is greed for everyone
   local _, o3 = judge(h, { h }, bow({ AGI = 10 }))
@@ -97,15 +109,17 @@ function TestRealR53:test_hunter_better_bow_alone()
 end
 
 -- A Combat rogue with a weak thrown weapon: the bow is a big upgrade for her
--- (its agility alone is). The hunter's own gain is a real upgrade too, so the
--- Need is not unrecorded by the guard.
+-- on its agility alone (+150%; rogues weigh no ranged DPS). The hunter's own
+-- gain is a real upgrade too (+32%), so rule 1 does not record his Need, and
+-- the guard does not apply (Marksmanship weighs ranged DPS).
 function TestRealR53:test_hunter_bow_with_combat_rogue()
   local h = hunter()
   local rogue = player({ name = "Shiv", class = "ROGUE", lootSpec = "ROGUE_COMBAT", talentSpec = "ROGUE_COMBAT",
-    equipped = { RANGED = eq("RANGED", { AGI = 4, WEAPON_DPS = 20 }, { weaponType = "THROWN" }) } })
+    equipped = { RANGED = eq("RANGED", { AGI = 4, RANGED_DPS = 20 }, { weaponType = "THROWN" }) } })
   local players = { h, rogue }
   local o1, o3, v = judge(h, players, bow())
   lu.assertEquals(v.bySpec[1].player.name, "Shiv")
+  lu.assertAlmostEquals(v.bySpec[1].gainPct, 150, 0.05)
   lu.assertTrue(v.bySpec[1].gainLow >= NS.Defaults.bigUpgradePct)
   lu.assertNil(o1)
   lu.assertNil(o3)
@@ -174,4 +188,93 @@ function TestRealR53:test_enh_mace_is_a_bigger_upgrade_for_the_arms_warrior()
   lu.assertAlmostEquals(o1.rollerGain, -3.87, 0.1)
   local o = NS.Reputation.EvaluateRoll(NS.Reputation.NewRun(), sham, true, mace, { sham, brog }, v, d, H.CTX)
   lu.assertEquals(o and o.type, "BIGGER_UPGRADE")
+end
+
+-- Wands are measured (owner's decision, 2026-12-02: upstream's wand weight).
+-- A Frost mage's worn wand INT 6 + spell damage 7 + ranged DPS 40. Every
+-- Mage spec weighs ranged DPS 7 a point, so a wand's DPS decides most of its
+-- value. Before the split a wand's DPS was WEAPON_DPS, which mages weigh 0,
+-- and both Needs below were left unrecorded by the guard.
+local function wandMage()
+  return player({ name = "Pyra", class = "MAGE", lootSpec = "MAGE_FROST", talentSpec = "MAGE_FROST", equipped = {
+    RANGED = eq("RANGED", { INT = 6, SPELL_DAMAGE = 7, RANGED_DPS = 40 }, { weaponType = "WAND" }) } })
+end
+
+local function wand(stats)
+  return item({ name = "Ember Wand", link = "[Ember Wand]", slot = "RANGED", weaponType = "WAND", stats = stats })
+end
+
+function TestRealR53:test_frost_mage_wand_is_measured()
+  for _, id in ipairs({ "MAGE_ARCANE", "MAGE_FIRE", "MAGE_FROST" }) do
+    lu.assertEquals(NS.Data.Specs[id].weights.RANGED_DPS, 7, id)
+    lu.assertEquals(NS.Data.Specs[id].levelingWeights.RANGED_DPS, 7, id)
+  end
+  local mage = wandMage()
+  -- more DPS, weaker stats: a real upgrade (+11.2%), so no greed
+  local better = wand({ INT = 5, SPELL_DAMAGE = 5, RANGED_DPS = 45 })
+  local _, o3, v = judge(mage, { mage }, better)
+  lu.assertEquals(v.bySpec[1].player.name, "Pyra")
+  lu.assertAlmostEquals(v.bySpec[1].gainPct, 11.24, 0.05)
+  lu.assertNil(o3)
+  lu.assertNil(roll(mage, { mage }, better))
+  -- the same stats and one DPS less: -2.4% for her and nobody else gains, so
+  -- the Need is greed (it was unrecorded while wands were unmeasured)
+  local worse = wand({ INT = 6, SPELL_DAMAGE = 7, RANGED_DPS = 39 })
+  local o = roll(mage, { mage }, worse)
+  lu.assertEquals(o and o.type, "NEED_ON_GREED")
+  lu.assertAlmostEquals(o.rollerGain, -2.42, 0.05)
+end
+
+-- Review scenario A2 (final review, 2026-12-02): an Arms warrior Needs an
+-- agility polearm that is a sidegrade for him (+1.2%) while a Beast Mastery
+-- hunter carries a melee stat stick with the same agility. When hunters
+-- valued melee DPS at their ranged rate (14 a point) the polearm was "clear"
+-- for the hunter at +82.6% and the warrior got a BIGGER_UPGRADE record.
+-- Beast Mastery now weighs melee DPS 0.05 (upstream's weight): the hunter's
+-- whole gain is the polearm's 26 more DPS x 0.05 over a stat stick worth
+-- about 22, +5.8%, a real upgrade but far from a big one, so no record.
+function TestRealR53:test_review_a2_arms_polearm_with_bm_hunter_stat_stick()
+  local d = H.data()
+  local war = player({ name = "Brog3", class = "WARRIOR", lootSpec = "WARRIOR_ARMS", talentSpec = "WARRIOR_ARMS",
+    equipped = { MAINHAND = eq("WEAPON_2H", { STR = 22, AGI = 12, WEAPON_DPS = 55 }, { weaponType = "POLEARM" }) } })
+  local hunt = player({ name = "Thorn3", class = "HUNTER", lootSpec = "HUNTER_BEAST_MASTERY", talentSpec = "HUNTER_BEAST_MASTERY",
+    equipped = { MAINHAND = eq("WEAPON_2H", { AGI = 15, STA = 10, WEAPON_DPS = 30 }, { weaponType = "STAFF" }) } })
+  local pole = item({ name = "AgiPolearm", link = "[AgiPolearm]", slot = "WEAPON_2H", weaponType = "POLEARM",
+    stats = { STR = 15, AGI = 15, STA = 10, WEAPON_DPS = 56 } })
+  lu.assertEquals(NS.Data.Specs.HUNTER_BEAST_MASTERY.weights.WEAPON_DPS, 0.05)
+  local o1, o3, v = judge(war, { war, hunt }, pole)
+  lu.assertAlmostEquals(NS.Rank.GainRange(war, pole, "WARRIOR_ARMS", nil, d, true).consensus.gainPct, 1.18, 0.05)
+  lu.assertEquals(#v.bySpec, 1)
+  lu.assertEquals(v.bySpec[1].player.name, "Thorn3")
+  lu.assertAlmostEquals(v.bySpec[1].gainPct, 5.83, 0.05)
+  lu.assertTrue(v.bySpec[1].gainPct < NS.Defaults.bigUpgradePct)
+  lu.assertNil(o1)
+  lu.assertNil(o3)
+  lu.assertNil(roll(war, { war, hunt }, pole))
+end
+
+-- Review scenario B2: a Marksmanship hunter Needs a bow that is +2.4% for
+-- him while a Fury warrior's worn bow has the same agility and less DPS.
+-- When warriors valued a bow's DPS at their melee rate the bow was "clear"
+-- for the warrior at +94.3% and the hunter got a BIGGER_UPGRADE record. Fury
+-- weighs no ranged DPS: the bow is +0% for him, nobody has a real upgrade,
+-- and the hunter's +2.4% Need is judged by rule 3 like any sub-5% sidegrade
+-- (as the Fury off-hand sword above).
+function TestRealR53:test_review_b2_mm_bow_with_fury_warrior_bow()
+  local d = H.data()
+  local h = player({ name = "Ash4", class = "HUNTER", lootSpec = "HUNTER_MARKSMANSHIP", talentSpec = "HUNTER_MARKSMANSHIP",
+    equipped = { RANGED = eq("RANGED", { AGI = 10, RANGED_DPS = 40 }, { weaponType = "BOW" }) } })
+  local w = player({ name = "Grim4", class = "WARRIOR", lootSpec = "WARRIOR_FURY", talentSpec = "WARRIOR_FURY",
+    equipped = { RANGED = eq("RANGED", { AGI = 10, RANGED_DPS = 20 }, { weaponType = "BOW" }) } })
+  local b = item({ name = "Bow", link = "[Bow]", slot = "RANGED", weaponType = "BOW", stats = { AGI = 10, RANGED_DPS = 41 } })
+  lu.assertNil(NS.Data.Specs.WARRIOR_FURY.weights.RANGED_DPS)
+  local o1, o3, v = judge(h, { h, w }, b)
+  lu.assertAlmostEquals(NS.Rank.GainRange(w, b, "WARRIOR_FURY", nil, d, true).consensus.gainPct, 0, 1e-9)
+  lu.assertEquals(#v.bySpec, 0)
+  lu.assertEquals(v.outcome, "none")
+  lu.assertNil(o1)
+  lu.assertEquals(o3 and o3.type, "NEED_ON_GREED")
+  lu.assertAlmostEquals(o3.rollerGain, 2.44, 0.05)
+  local o = roll(h, { h, w }, b)
+  lu.assertEquals(o and o.type, "NEED_ON_GREED")
 end

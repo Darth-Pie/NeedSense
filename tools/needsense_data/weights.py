@@ -3,8 +3,9 @@
 For each band (leveling, max) of a spec:
 1. Map the upstream stat names to ours (pawn_forever.map_stats).
 2. Score per budget point: s = weight / budget, divided by the largest such value among the
-   stats that set the scale. Weapon DPS and armor are not on the per-point scale of the
-   others (a weapon's DPS and a piece's armor are large numbers), so they never set it.
+   stats that set the scale. Weapon DPS (melee and ranged) and armor are not on the per-point
+   scale of the others (a weapon's DPS and a piece's armor are large numbers), so they never
+   set it.
 3. Per-point weight: w = s * budget.
 4. Game-math floor: for every conversion P -> {T: rate}, from the class's `conversions` plus
    the spec's own (a spec entry for the same P replaces the class's), set
@@ -20,7 +21,7 @@ from dataclasses import dataclass
 from .model import Dataset
 from .pawn_forever import map_stats
 
-SCALE_EXEMPT = frozenset({"WEAPON_DPS", "ARMOR", "ARMOR_BONUS"})
+SCALE_EXEMPT = frozenset({"WEAPON_DPS", "RANGED_DPS", "ARMOR", "ARMOR_BONUS"})
 
 
 @dataclass(frozen=True)
@@ -63,7 +64,7 @@ def build_spec(ds: Dataset, spec_id: str) -> SpecResult:
     bands = ds.upstream.bands[(spec.cls, spec.upstream_spec_id)]
 
     def one(band: str) -> tuple[dict[str, float], dict[str, float]]:
-        mapped = map_stats(bands[band], spec.spell_ratings, spec.weapon_dps_from)
+        mapped = map_stats(bands[band], spec.spell_ratings)
         return _weigh_and_floor(band_scores(mapped, budget), budget, conversions)
 
     scores, weights = one("max")

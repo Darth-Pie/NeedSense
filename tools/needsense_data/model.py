@@ -38,7 +38,6 @@ class Spec:
     spec_ids: list[int]
     upstream_spec_id: int
     spell_ratings: bool
-    weapon_dps_from: str
     caps: dict[str, float]
 
 

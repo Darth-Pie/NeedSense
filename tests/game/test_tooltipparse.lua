@@ -6,8 +6,8 @@ function TestTooltipParse:setUp()
   self.ns = WOW.boot()
 end
 
-function TestTooltipParse:parse(lines, armorSlot)
-  return self.ns.TooltipParse.Parse(lines, armorSlot)
+function TestTooltipParse:parse(lines, armorSlot, rangedSlot)
+  return self.ns.TooltipParse.Parse(lines, armorSlot, rangedSlot)
 end
 
 function TestTooltipParse:stat(line, key, amount)
@@ -98,6 +98,15 @@ end
 function TestTooltipParse:test_weapon_dps()
   self:stat("(33.2 damage per second)", "WEAPON_DPS", 33.2)
   self:stat("(40 damage per second)", "WEAPON_DPS", 40)
+end
+
+-- An item for the ranged slot (bow, gun, crossbow, thrown, wand: the caller
+-- says so) gives its DPS line as RANGED_DPS; any other weapon as WEAPON_DPS.
+function TestTooltipParse:test_ranged_slot_dps_is_ranged_dps()
+  local r = self:parse({ "(41.5 damage per second)", "+10 Agility" }, false, true)
+  lu.assertEquals(r.stats, { RANGED_DPS = 41.5, AGI = 10 })
+  r = self:parse({ "(41.5 damage per second)", "+10 Agility" }, false, false)
+  lu.assertEquals(r.stats, { WEAPON_DPS = 41.5, AGI = 10 })
 end
 
 function TestTooltipParse:test_real_lines_together()
