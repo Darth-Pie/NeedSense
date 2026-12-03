@@ -564,13 +564,65 @@ function TestLootLog:test_reload_in_same_group_keeps_runs()
   lu.assertEquals(handles(runs()[1]), { 100, 101 })
 end
 
+local LOAD_GRACE_SEC = 10 -- Game/LootLog.lua's grace after the first PLAYER_ENTERING_WORLD
+
 function TestLootLog:test_login_solo_clears()
   local db = { loot = savedLoot({ SELF, ZED, KAE }) }
   reboot(self, db, nil)
   lu.assertEquals(#NeedSenseDB.loot.runs, 1, "ADDON_LOADED alone decides nothing")
   WOW.fire("PLAYER_ENTERING_WORLD")
+  -- IsInGroup() false may only mean the group isn't known yet: wait out the grace
+  lu.assertEquals(#NeedSenseDB.loot.runs, 1, "IsInGroup() false at the first rebuild decides nothing")
+  lu.assertEquals(NeedSenseDB.loot.members, { SELF, ZED, KAE })
+  WOW.advance(LOAD_GRACE_SEC - 0.5)
+  lu.assertEquals(#NeedSenseDB.loot.runs, 1, "still inside the grace")
+  WOW.advance(1)
   lu.assertEquals(NeedSenseDB.loot.runs, {})
   lu.assertEquals(NeedSenseDB.loot.members, {})
+end
+
+-- WOW.group for `guids` with the listed GUIDs not known yet (UnitGUID nil):
+-- Roster skips those units, so the roster is short of GetNumGroupMembers().
+local function groupWithoutGuids(guids, unknown)
+  local g = groupOf(guids)
+  for _, m in ipairs(g.members) do
+    if contains(unknown, m.guid) then m.guid = nil end
+  end
+  return g
+end
+
+function TestLootLog:test_login_group_unknown_at_first_then_saved_member_keeps()
+  local db = { loot = savedLoot({ SELF, ZED, KAE }) }
+  local expected = copy(db.loot.runs)
+  reboot(self, db, nil)
+  WOW.fire("GROUP_ROSTER_UPDATE") -- the first rebuild: IsInGroup() still false
+  lu.assertEquals(NeedSenseDB.loot.runs, expected)
+  WOW.group = groupWithoutGuids({ SELF, ZED, KAE }, { ZED, KAE })
+  WOW.fire("GROUP_ROSTER_UPDATE") -- in a group now, but no party GUID known yet
+  lu.assertEquals(NeedSenseDB.loot.runs, expected)
+  lu.assertEquals(NeedSenseDB.loot.members, { SELF, ZED, KAE }, "members wait for the decision")
+  open(1, 101, CLOAK_API) -- undecided: the writers stay inactive
+  lu.assertEquals(handles(NeedSenseDB.loot.runs[1]), { 100 })
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  join({ SELF, ZED, KAE }) -- within the grace: a saved member is here
+  WOW.advance(LOAD_GRACE_SEC + 1)
+  lu.assertEquals(NeedSenseDB.loot.runs, expected)
+  open(2, 102, CLOAK_API)
+  lu.assertEquals(handles(NeedSenseDB.loot.runs[1]), { 100, 102 })
+end
+
+function TestLootLog:test_login_into_other_group_clears_only_when_roster_complete()
+  local db = { loot = savedLoot({ SELF, ZED }) }
+  reboot(self, db, nil)
+  WOW.group = groupWithoutGuids({ SELF, GROK, KAE }, { GROK, KAE })
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  lu.assertEquals(#NeedSenseDB.loot.runs, 1, "no party GUID known: nothing decided")
+  WOW.group = groupWithoutGuids({ SELF, GROK, KAE }, { KAE })
+  WOW.fire("UNIT_NAME_UPDATE", "party1")
+  lu.assertEquals(#NeedSenseDB.loot.runs, 1, "Kaelith's GUID still unknown: she could be a saved member")
+  join({ SELF, GROK, KAE })
+  lu.assertEquals(NeedSenseDB.loot.runs, {})
+  lu.assertEquals(NeedSenseDB.loot.members, { SELF, KAE, GROK }) -- sorted by GUID
 end
 
 function TestLootLog:test_login_into_other_group_clears()

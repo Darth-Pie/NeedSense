@@ -29,7 +29,12 @@ local addonName, ns = ...
 --     (guarded, P47): update a record or run that exists, never create one.
 --   LootLog.Merge: adds shared records whose key isn't present.
 --   Clear, GROUP_LEFT, a roster rebuild with IsInGroup() false, and the load
---     check (first roster rebuild after ADDON_LOADED): remove every run.
+--     check: remove every run. The load check, after ADDON_LOADED, waits until
+--     it is conclusive: it keeps the runs once a saved member other than the
+--     player is in the roster; it clears them in a group whose every unit has a
+--     GUID and none is a saved member, or when IsInGroup() is still false
+--     LOAD_GRACE_SEC after the first PLAYER_ENTERING_WORLD. Until it decides,
+--     nothing is cleared, members is not rewritten and the writers do nothing.
 --   recapMaxRuns / recapMaxRolls: trim the oldest.
 -- Review Focus 1: a record is created only while in a group and never for a
 -- handle removed by Clear, leaving or a cap; every other writer looks its
@@ -65,8 +70,11 @@ local GLOBALS = {
 -- what a parsed line's kind sets as the choice
 local CHOICE = { need = "need", greed = "greed", pass = "pass", rollNeed = "need", rollGreed = "greed" }
 
+local LOAD_GRACE_SEC = 10 -- after the first PLAYER_ENTERING_WORLD: still no group means solo
+
 local loaded = false   -- ADDON_LOADED seen: NeedSenseDB.loot is ours
-local checked = false  -- the load check ran (first roster rebuild after ADDON_LOADED)
+local checked = false  -- the load check decided (see loadDecision); the writers wait for it
+local graceArmed = false -- the solo grace timer is running or ran
 local listeners = {}
 local judged = {}      -- [handle] = { verdict, players }: memory only, never saved
 local forgotten = {}   -- [handle] = true: removed by Clear, leaving or a cap
@@ -481,39 +489,67 @@ ns.Addon.On("ADDON_LOADED", function(name)
       end
     end
   end
-  loaded, checked = true, false
+  loaded, checked, graceArmed = true, false, false
 end)
 
--- The load check (design 6.6) on the first rebuild after ADDON_LOADED: the runs
--- stay only in a group holding one of the saved members other than the player.
--- Afterwards a rebuild out of a group removes every run. members follows the
--- roster on every rebuild ({} out of a group).
+-- The load check (design 6.6). Right after login the client may not know the
+-- group yet (IsInGroup() false, or party units without a GUID, which Roster
+-- skips), so the check stays undecided, clearing nothing and saving nothing,
+-- until it is conclusive. true: keep (a saved member other than the player is
+-- in the roster); false: clear (in a group whose roster is complete, every unit
+-- with a GUID, and none of them a saved member; or nothing saved to keep);
+-- nil: undecided. Still out of a group LOAD_GRACE_SEC after the first
+-- PLAYER_ENTERING_WORLD means solo: clear.
+local function loadDecision(loot)
+  if #loot.runs == 0 then return false end
+  local me, roster = UnitGUID("player"), ns.Roster.Members()
+  for _, guid in ipairs(loot.members) do
+    if guid ~= me and roster[guid] then return true end
+  end
+  if not IsInGroup() then return nil end
+  local count = 0
+  for _ in pairs(roster) do count = count + 1 end
+  if count >= GetNumGroupMembers() then return false end
+  return nil
+end
+
+local function finishCheck(keep)
+  checked = true
+  local loot = store()
+  if keep then
+    local newest = loot.runs[#loot.runs]
+    if newest then bump(newest) end -- a finish pending at the reload
+  elseif clearRuns() then
+    changed()
+  end
+end
+
+-- Every rebuild: the load check until it decides; afterwards a rebuild out of a
+-- group removes every run. members follows the roster once the check has
+-- decided ({} out of a group).
 ns.Roster.OnChange(function()
   local loot = store()
   if not loot then return end
   local inGroup = IsInGroup() and true or false
   if not checked then
-    checked = true
-    local keep = false
-    if inGroup then
-      local me, roster = UnitGUID("player"), ns.Roster.Members()
-      for _, guid in ipairs(loot.members) do
-        if guid ~= me and roster[guid] then
-          keep = true
-          break
-        end
-      end
-    end
-    if keep then
-      local newest = loot.runs[#loot.runs]
-      if newest then bump(newest) end -- a finish pending at the reload
-    elseif clearRuns() then
-      changed()
-    end
+    local keep = loadDecision(loot)
+    if keep == nil then return end
+    finishCheck(keep)
   elseif not inGroup and clearRuns() then
     changed()
   end
   loot.members = inGroup and memberList() or {}
+end)
+
+ns.Addon.On("PLAYER_ENTERING_WORLD", function()
+  if not loaded or checked or graceArmed then return end
+  graceArmed = true
+  C_Timer.After(LOAD_GRACE_SEC, function()
+    local loot = store()
+    if checked or not loot or IsInGroup() then return end
+    finishCheck(false)
+    loot.members = {}
+  end)
 end)
 
 -- GROUP_LEFT may not exist on Forever (P47); a rebuild out of a group covers it.
