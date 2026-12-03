@@ -1,6 +1,6 @@
 # In-game check: loot recap, notices, Loot page, sharing and class icons
 
-For the loot-recap work (commits 6a522ba to 452de07 on `feat/loot-recap`). Mark each step, and take a screenshot where
+For the loot-recap work (the `feat/loot-recap` branch). Mark each step, and take a screenshot where
 it says 📸. Send the screenshots, any chat lines it asks for, and anything that looked wrong. The minimap menu has its
 own list: `in-game-checklist-minimap.md`, step 7. The numbered checks 31 to 39 in `forever-client-notes.md` are the
 same facts in short form; this list is the order to do them in.
@@ -88,7 +88,7 @@ Two people, both running NeedSense with `Post advice in group chat` on, in one d
 - [ ] B steps out of range (or out of the instance) while A's group rolls on an item, then comes back. B's Loot page
       still lists the roll (the choices and winner come from the loot lines B received), and its gains show `?`.
 - [ ] Handles: both type this as one line, and compare the numbers:
-      `/run local r=NeedSenseDB.loot.runs[1] if r then local h={} for i,x in ipairs(r.rolls) do h[#h+1]=tostring(x.handle) end print(table.concat(h,", ")) end`
+      `/run local R=NeedSenseDB.loot.runs local r=R[#R] if r then local h={} for i,x in ipairs(r.rolls) do h[#h+1]=tostring(x.handle) end print(table.concat(h,", ")) end`
       The same roll should have the same number on both clients, and no number should repeat on one client. Send both
       lines.
 - [ ] A joins mid-run, or B logs in again in the instance. After about half a minute the newcomer's Loot page fills in
