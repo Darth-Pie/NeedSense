@@ -20,6 +20,7 @@ Core\Evidence.lua
 Core\Rank.lua
 Core\Format.lua
 Core\Reputation.lua
+Core\LootChat.lua
 Game\Addon.lua
 Game\TooltipParse.lua
 Game\ItemReader.lua
