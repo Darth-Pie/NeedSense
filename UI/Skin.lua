@@ -377,6 +377,10 @@ end
 -- other skin menu; an empty list opens nothing and returns nil. One menu frame is kept per owner and rebuilt on each call;
 -- a reused item button starts without hover or pressed state.
 local MENU_ITEM_HEIGHT, MENU_PAD, MENU_MIN_WIDTH = 22, 4, 120
+-- Rows that carry an icon, a mark, a hint or a kind (the minimap menu): a divider is short, the text starts after a 14 pixel
+-- icon (or a 16 pixel check) slot, and the menu is wide enough for a label and its hint.
+local MENU_DIVIDER_HEIGHT, MENU_RICH_WIDTH, MENU_ICON, MENU_TEXT_X, MENU_HINT_WIDTH = 9, 220, 14, 26, 70
+local NOT_CLICKABLE = { header = true, label = true, divider = true }
 local menus = setmetatable({}, { __mode = "k" })
 local openMenu
 local menuCount = 0
@@ -395,7 +399,10 @@ local function newMenu()
     menu:EnableMouse(true)
     menu.box = skin.box(menu, skin.RADIUS.control, "fill", "border")
     menu.catcher = catcher
-    menu.buttons = {}
+    menu.buttons = {}       -- pooled clickable rows by slot
+    menu.plain = {}         -- pooled header, label and divider rows by slot
+    menu.rows = {}          -- the rows of the open menu, top to bottom
+    menu.poolSize = 0
     catcher:SetScript("OnClick", function() menu:Hide() end)
     menu:SetScript("OnHide", function(self)
         catcher:Hide()
@@ -407,7 +414,119 @@ local function newMenu()
     return menu
 end
 
-function skin.menu(owner, items, onPick)
+-- The picture, mark and hint of a row (a button or a plain frame). Each is made the first time a row needs it and hidden when
+-- the item it now shows has none, so a pooled row never keeps what it showed for another item.
+local function setIcon(row, path)
+    if not path then
+        if row.icon then row.icon:Hide() end
+        return
+    end
+    if not row.icon then
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(MENU_ICON, MENU_ICON)
+        row.icon:SetPoint("LEFT", row, "LEFT", 7, 0)
+    end
+    row.icon:SetTexture(path)
+    row.icon:Show()
+end
+
+-- A check box (skin.check, never clicked itself) or a dot, in the slot an icon would take; unchecked, nothing shows.
+local function setMark(row, kind, checked)
+    if row.markCheck then row.markCheck:Hide() end
+    if row.markDot then row.markDot:Hide() end
+    row.mark = nil
+    local mark
+    if kind == "check" then
+        if not row.markCheck then
+            row.markCheck = skin.check(row)
+            row.markCheck:EnableMouse(false)
+            row.markCheck:SetPoint("LEFT", row, "LEFT", 6, 0)
+        end
+        mark = row.markCheck
+        mark:SetChecked(checked and true or false)
+    elseif kind == "radio" then
+        if not row.markDot then
+            row.markDot = skin.dot(row, "accent")
+            row.markDot:SetPoint("LEFT", row, "LEFT", 10, 0)
+        end
+        mark = row.markDot
+    else
+        return
+    end
+    row.mark = mark
+    if checked then mark:Show() else mark:Hide() end
+end
+
+local function setHint(row, text)
+    if not text then
+        if row.hint then row.hint:Hide() end
+        return
+    end
+    if not row.hint then
+        row.hint = skin.text(row, "small", "dim")
+        row.hint:SetJustifyH("RIGHT")
+        row.hint:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+    end
+    row.hint:SetText(text)
+    row.hint:Show()
+end
+
+-- A button row: today's centred label for a plain item, a left-aligned one after the icon or mark slot for the rest.
+local function fillButton(b, item, width, rich)
+    b:SetSize(width, MENU_ITEM_HEIGHT)
+    b:SetText(item.label)
+    b.label:ClearAllPoints()
+    if rich then
+        b.label:SetPoint("LEFT", b, "LEFT", MENU_TEXT_X, 0)
+        b.label:SetWidth(width - MENU_TEXT_X - (item.hint and MENU_HINT_WIDTH or 8))
+        b.label:SetJustifyH("LEFT")
+    else
+        b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
+        b.label:SetWidth(width - 8)
+        b.label:SetJustifyH("CENTER")
+    end
+    -- hidden under the mouse last time, it never got OnLeave / OnMouseUp
+    b.skinState.hover, b.skinState.pressed = false, false
+    b:SetEnabled(not item.disabled)
+    paint(b)
+    local isMark = item.kind == "check" or item.kind == "radio"
+    setIcon(b, not isMark and item.icon or nil)
+    setMark(b, item.kind, item.checked)
+    setHint(b, item.hint)
+end
+
+-- A header, section label or divider: a plain frame with no click script.
+local function fillPlain(p, item, width)
+    local kind = item.kind
+    p:SetSize(width, kind == "divider" and MENU_DIVIDER_HEIGHT or MENU_ITEM_HEIGHT)
+    if kind == "divider" then
+        if not p.line then
+            p.line = skin.divider(p)
+            p.line:SetPoint("LEFT", p, "LEFT", 4, 0)
+            p.line:SetPoint("RIGHT", p, "RIGHT", -4, 0)
+        end
+        p.line:Show()
+        if p.label then p.label:Hide() end
+        setIcon(p, nil)
+        setHint(p, nil)
+        return
+    end
+    if p.line then p.line:Hide() end
+    if not p.label then p.label = skin.text(p, "small", "dim") end
+    p.label:SetTextColor(skin.color(kind == "header" and "bright" or "dim"))
+    p.label:ClearAllPoints()
+    local x = item.icon and MENU_TEXT_X or 8
+    p.label:SetPoint("LEFT", p, "LEFT", x, 0)
+    p.label:SetWidth(width - x - (item.hint and MENU_HINT_WIDTH or 8))
+    p.label:SetText(item.label or "")
+    p.label:Show()
+    setIcon(p, item.icon)
+    setHint(p, item.hint)
+end
+
+-- anchor: "below" (default) puts the menu's top left corner under the owner's bottom left; "left" puts its top right corner
+-- there, so a menu opened from a button at the screen's right edge grows leftwards.
+function skin.menu(owner, items, onPick, anchor)
     if openMenu then openMenu:Hide() end
     if not items or #items == 0 then return nil end
     local menu = menus[owner]
@@ -415,35 +534,60 @@ function skin.menu(owner, items, onPick)
         menu = newMenu()
         menus[owner] = menu
     end
-    local width = math.max(owner:GetWidth() or 0, MENU_MIN_WIDTH)
-    menu:SetSize(width, #items * MENU_ITEM_HEIGHT + 2 * MENU_PAD)
-    menu:ClearAllPoints()
-    menu:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -2)
-    for i, item in ipairs(items) do
-        local b = menu.buttons[i]
-        if not b then
-            b = skin.button(menu, item.label, width - 2 * MENU_PAD, MENU_ITEM_HEIGHT)
-            menu.buttons[i] = b
-        else
-            b:SetSize(width - 2 * MENU_PAD, MENU_ITEM_HEIGHT)
-            b:SetText(item.label)
-            -- hidden under the mouse last time, it never got OnLeave / OnMouseUp
-            b.skinState.hover, b.skinState.pressed = false, false
-            paint(b)
-        end
-        b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", menu, "TOPLEFT", MENU_PAD, -(MENU_PAD + (i - 1) * MENU_ITEM_HEIGHT))
-        local value = item.value
-        b:SetScript("OnClick", function()
-            menu:Hide()
-            if onPick then
-                local ok, err = pcall(onPick, value)
-                if not ok then geterrorhandler()(err) end
-            end
-        end)
-        b:Show()
+    local rich = false
+    local total = 0
+    for _, item in ipairs(items) do
+        if item.icon or item.hint or item.kind then rich = true end
+        total = total + (item.kind == "divider" and MENU_DIVIDER_HEIGHT or MENU_ITEM_HEIGHT)
     end
-    for i = #items + 1, #menu.buttons do menu.buttons[i]:Hide() end
+    local width = math.max(owner:GetWidth() or 0, rich and MENU_RICH_WIDTH or MENU_MIN_WIDTH)
+    local rowWidth = width - 2 * MENU_PAD
+    menu:SetSize(width, total + 2 * MENU_PAD)
+    menu:ClearAllPoints()
+    if anchor == "left" then
+        menu:SetPoint("TOPRIGHT", owner, "BOTTOMLEFT", 0, -2)
+    else
+        menu:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -2)
+    end
+    local top = MENU_PAD
+    for i, item in ipairs(items) do
+        local row, other
+        if NOT_CLICKABLE[item.kind] then
+            row, other = menu.plain[i], menu.buttons[i]
+            if not row then
+                row = CreateFrame("Frame", nil, menu)
+                menu.plain[i] = row
+            end
+            fillPlain(row, item, rowWidth)
+        else
+            row, other = menu.buttons[i], menu.plain[i]
+            if not row then
+                row = skin.button(menu, item.label, rowWidth, MENU_ITEM_HEIGHT)
+                menu.buttons[i] = row
+            end
+            fillButton(row, item, rowWidth, rich)
+            local value = item.value
+            row:SetScript("OnClick", function()
+                menu:Hide()
+                if onPick then
+                    local ok, err = pcall(onPick, value)
+                    if not ok then geterrorhandler()(err) end
+                end
+            end)
+        end
+        if other then other:Hide() end
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", menu, "TOPLEFT", MENU_PAD, -top)
+        row:Show()
+        menu.rows[i] = row
+        top = top + (item.kind == "divider" and MENU_DIVIDER_HEIGHT or MENU_ITEM_HEIGHT)
+    end
+    for i = #items + 1, menu.poolSize do
+        if menu.buttons[i] then menu.buttons[i]:Hide() end
+        if menu.plain[i] then menu.plain[i]:Hide() end
+        menu.rows[i] = nil
+    end
+    menu.poolSize = math.max(menu.poolSize, #items)
     menu.catcher:Show()
     menu:Show()
     openMenu = menu

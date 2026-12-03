@@ -222,3 +222,164 @@ function TestSkin:test_reused_menu_button_resets_hover_and_pressed()
   lu.assertFalse(b.skinState.hover)
   lu.assertFalse(b.skinState.pressed)
 end
+
+-- skin.menu rows with icons, marks, hints and kinds (Task 2). The Group page's plain items stay as they were.
+local function shown(obj) return obj ~= nil and WOW.state(obj).shown == true end
+
+function TestSkin:test_menu_plain_items_unchanged()
+  local owner = CreateFrame("Button", nil, UIParent)
+  local menu = self.skin.menu(owner, ITEMS, function() end)
+  lu.assertEquals(WOW.state(menu).width, 120)
+  lu.assertEquals(WOW.state(menu).height, 2 * 22 + 2 * 4)
+  lu.assertEquals(#menu.rows, 2)
+  for i, row in ipairs(menu.rows) do
+    lu.assertEquals(WOW.state(row).width, 120 - 8)
+    lu.assertEquals(WOW.state(row).height, 22)
+    lu.assertFalse(shown(row.icon))
+    lu.assertFalse(shown(row.mark))
+    lu.assertFalse(shown(row.hint))
+    lu.assertEquals(WOW.state(row).point[5], -(4 + (i - 1) * 22))
+  end
+  local p = WOW.state(menu).point
+  lu.assertEquals({ p[1], p[3], p[4], p[5] }, { "TOPLEFT", "BOTTOMLEFT", 0, -2 })
+end
+
+function TestSkin:test_menu_icon_shown()
+  local owner = CreateFrame("Button", nil, UIParent)
+  local path = "Interface/AddOns/NeedSense/Media/icons/group.tga"
+  local menu = self.skin.menu(owner, { { label = "Group", value = "g", icon = path, kind = nil, hint = "x" } }, function() end)
+  local row = menu.rows[1]
+  lu.assertTrue(shown(row.icon))
+  lu.assertEquals(WOW.state(row.icon).texture, path)
+  -- the same pooled row without an icon hides it again
+  local again = self.skin.menu(owner, { { label = "Group", value = "g" } }, function() end)
+  lu.assertIs(again.rows[1], row)
+  lu.assertFalse(shown(row.icon))
+end
+
+function TestSkin:test_menu_check_and_radio_state()
+  local owner = CreateFrame("Button", nil, UIParent)
+  local menu = self.skin.menu(owner, {
+    { label = "On", value = 1, kind = "check", checked = true },
+    { label = "Off", value = 2, kind = "check", checked = false },
+    { label = "Picked", value = 3, kind = "radio", checked = true },
+    { label = "Other", value = 4, kind = "radio", checked = false },
+  }, function() end)
+  lu.assertTrue(shown(menu.rows[1].mark))
+  lu.assertFalse(shown(menu.rows[2].mark))
+  lu.assertTrue(shown(menu.rows[3].mark))
+  lu.assertFalse(shown(menu.rows[4].mark))
+  -- the check's box is a skin.check, the radio's mark a skin.dot (8 pixels)
+  lu.assertEquals(WOW.state(menu.rows[1].mark).width, 16)
+  lu.assertEquals(WOW.state(menu.rows[3].mark).width, 8)
+  -- reopened with the states swapped, a pooled row follows the new item
+  local again = self.skin.menu(owner, {
+    { label = "On", value = 1, kind = "check", checked = false },
+    { label = "Off", value = 2, kind = "check", checked = true },
+    { label = "Picked", value = 3 },
+  }, function() end)
+  lu.assertFalse(shown(again.rows[1].mark))
+  lu.assertTrue(shown(again.rows[2].mark))
+  lu.assertFalse(shown(again.rows[3].mark))
+  lu.assertIsNil(again.rows[4])
+end
+
+function TestSkin:test_menu_check_and_radio_pick_and_close()
+  local owner = CreateFrame("Button", nil, UIParent)
+  local picked = {}
+  local menu = self.skin.menu(owner, {
+    { label = "On", value = "c", kind = "check", checked = true },
+    { label = "Picked", value = "r", kind = "radio", checked = false },
+  }, function(v) picked[#picked + 1] = v end)
+  menu.rows[1]:Click()
+  lu.assertFalse(WOW.state(menu).shown)
+  self.skin.menu(owner, {
+    { label = "On", value = "c", kind = "check", checked = true },
+    { label = "Picked", value = "r", kind = "radio", checked = false },
+  }, function(v) picked[#picked + 1] = v end)
+  menu.rows[2]:Click()
+  lu.assertEquals(picked, { "c", "r" })
+end
+
+function TestSkin:test_menu_header_label_divider_not_clickable()
+  local owner = CreateFrame("Button", nil, UIParent)
+  local picked = 0
+  local menu = self.skin.menu(owner, {
+    { label = "NeedSense 1.0", value = "h", kind = "header", icon = "Interface/AddOns/NeedSense/Media/icons/die.tga" },
+    { label = "You roll for", value = "l", kind = "label" },
+    { kind = "divider" },
+    { label = "Go", value = "go" },
+  }, function() picked = picked + 1 end)
+  for i = 1, 3 do
+    local row = menu.rows[i]
+    lu.assertNil(WOW.state(row).scripts.OnClick)
+    row:Click()
+  end
+  lu.assertEquals(picked, 0)
+  lu.assertTrue(WOW.state(menu).shown)
+  lu.assertTrue(WOW.state(menu.catcher).shown)
+  lu.assertEquals(menu.rows[1].label:GetText(), "NeedSense 1.0")
+  lu.assertTrue(shown(menu.rows[1].icon))
+  lu.assertEquals(menu.rows[2].label:GetText(), "You roll for")
+  lu.assertEquals(WOW.state(menu.rows[3]).height, 9)
+  lu.assertFalse(shown(menu.rows[3].label))
+  -- the menu is as tall as its rows
+  lu.assertEquals(WOW.state(menu).height, 22 + 22 + 9 + 22 + 2 * 4)
+  menu.rows[4]:Click()
+  lu.assertEquals(picked, 1)
+end
+
+function TestSkin:test_menu_rows_stack_by_their_own_heights()
+  local owner = CreateFrame("Button", nil, UIParent)
+  local menu = self.skin.menu(owner, {
+    { label = "A", value = 1 }, { kind = "divider" }, { label = "B", value = 2, hint = "h" },
+  }, function() end)
+  lu.assertEquals(WOW.state(menu.rows[1]).point[5], -4)
+  lu.assertEquals(WOW.state(menu.rows[2]).point[5], -(4 + 22))
+  lu.assertEquals(WOW.state(menu.rows[3]).point[5], -(4 + 22 + 9))
+  -- a pooled slot that was a divider becomes a button, and the other way round, without leaving the old row shown
+  local again = self.skin.menu(owner, { { kind = "divider" }, { label = "A", value = 1 }, { label = "B", value = 2 } }, function() end)
+  lu.assertEquals(#again.rows, 3)
+  lu.assertFalse(shown(menu.buttons[1]))
+  lu.assertFalse(shown(menu.plain[2]))
+  lu.assertTrue(shown(again.rows[1]))
+  lu.assertTrue(shown(again.rows[2]))
+end
+
+function TestSkin:test_menu_disabled_item()
+  local owner = CreateFrame("Button", nil, UIParent)
+  local picked = 0
+  local menu = self.skin.menu(owner, { { label = "No", value = 1, disabled = true }, { label = "Yes", value = 2 } },
+    function() picked = picked + 1 end)
+  menu.rows[1]:Click()
+  lu.assertEquals(picked, 0)
+  lu.assertTrue(WOW.state(menu).shown)
+  -- a pooled row that was disabled is enabled again for the next item
+  local again = self.skin.menu(owner, { { label = "Yes", value = 2 } }, function() picked = picked + 1 end)
+  again.rows[1]:Click()
+  lu.assertEquals(picked, 1)
+end
+
+function TestSkin:test_menu_hint_text()
+  local owner = CreateFrame("Button", nil, UIParent)
+  local menu = self.skin.menu(owner, { { label = "Test an item", value = 1, hint = "shift-click" }, { label = "Plain", value = 2 } },
+    function() end)
+  lu.assertTrue(shown(menu.rows[1].hint))
+  lu.assertEquals(menu.rows[1].hint:GetText(), "shift-click")
+  lu.assertFalse(shown(menu.rows[2].hint))
+  lu.assertEquals(WOW.state(menu).width, 220)
+end
+
+function TestSkin:test_menu_left_anchor()
+  local owner = CreateFrame("Button", nil, UIParent)
+  owner:SetSize(31, 31)
+  local menu = self.skin.menu(owner, { { label = "A", value = 1, kind = "check", checked = true } }, function() end, "left")
+  local p = WOW.state(menu).point
+  lu.assertEquals(p[1], "TOPRIGHT")
+  lu.assertIs(p[2], owner)
+  lu.assertEquals(p[3], "BOTTOMLEFT")
+  -- the default and an explicit "below" place it under the owner as before
+  local below = self.skin.menu(owner, ITEMS, function() end, "below")
+  lu.assertEquals(WOW.state(below).point[1], "TOPLEFT")
+  lu.assertEquals(WOW.state(below).point[3], "BOTTOMLEFT")
+end
