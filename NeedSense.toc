@@ -32,6 +32,7 @@ Game\Announce.lua
 Game\Settings.lua
 Game\Rolls.lua
 Game\LootLog.lua
+Game\LootShare.lua
 Game\LootNotice.lua
 Game\Commands.lua
 UI\Skin.lua

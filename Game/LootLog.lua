@@ -30,7 +30,9 @@ local addonName, ns = ...
 --     repeated event keeps the earlier data, Review Focus 2).
 --   LootLog.Judged (the judge callback), LOOT_ROLLS_COMPLETE, ENCOUNTER_END
 --     (guarded, P47): update a record or run that exists, never create one.
---   LootLog.Merge: adds shared records whose key isn't present.
+--   LootLog.Merge (Game/LootShare.lua, Task 11): adds shared records whose key
+--     isn't present (the handle anywhere, or encounterID + item ID + winner in
+--     the target run), stored done; settle() skips shared records.
 --   Clear, GROUP_LEFT, a roster rebuild with IsInGroup() false, and the load
 --     check: remove every run. The load check, after ADDON_LOADED, waits until
 --     it is conclusive: it keeps the runs once a saved member other than the
@@ -54,7 +56,9 @@ local addonName, ns = ...
 -- record moves to a new run of the same name.
 --
 -- Runs() -> the saved runs (read-only for callers; {} before ADDON_LOADED).
--- Clear(): removes every run.
+-- Place() -> the name a roll opening now would file its run under.
+-- Clear(): removes every run. Clears() -> how many times Clear() ran since load
+--   (LootShare drops a request that a Clear has overtaken).
 -- OnChange(fn): fn() after every write to the runs, each under pcall.
 -- Judged(handle, verdict, players): see below. Merge(runName, records) -> n added.
 local LootLog = {}
@@ -199,11 +203,14 @@ end
 
 -- Marks each encounter of `run` whose records are all done, unless a record
 -- not yet tied to an encounter is still open (it may be that boss's).
+-- Shared records (Task 11) are skipped: no event will complete one here, and an
+-- encounter known only from them was never seen finishing by this client.
 local function settle(run)
   local allDone = {}
   for _, r in ipairs(run.rolls) do
     local enc = r.encounterID
-    if enc == nil then
+    if r.shared then -- skipped
+    elseif enc == nil then
       if not r.done then return end
     elseif enc ~= 0 then
       if allDone[enc] == nil then allDone[enc] = true end
@@ -389,11 +396,18 @@ function LootLog.Runs()
   return loot and loot.runs or {}
 end
 
+function LootLog.Place() return placeName() end
+
 function LootLog.OnChange(fn) listeners[#listeners + 1] = fn end
 
+local clears = 0 -- Clear() calls since load
+
 function LootLog.Clear()
+  clears = clears + 1
   if clearRuns() then changed() end
 end
+
+function LootLog.Clears() return clears end
 
 -- The judge callback (design 6.2): verdict is Rank.Evaluate's table for the
 -- snapshot `players` taken when the roll opened, or a reason string ("notgear",
@@ -440,9 +454,22 @@ local function copyChoices(choices)
   return out
 end
 
+-- The merge key's fallback (design 6.7): a record of `run` with the same
+-- encounterID, item ID and winner GUID (nil compares equal to nil) is the same
+-- roll seen under another handle. Needs an item ID.
+local function sameRoll(run, enc, itemId, winner)
+  if not run or not itemId then return false end
+  for _, r in ipairs(run.rolls) do
+    if r.encounterID == enc and r.winner == winner and itemIdOf(r.itemLink) == itemId then return true end
+  end
+  return false
+end
+
 -- Shared records (design 6.7, Task 11): adds each record whose handle the log
--- doesn't hold (or removed) to the newest run named runName (a new run when
--- none is), as shared = true, without gains or marks. Only in a group.
+-- doesn't hold (or removed), and that the fallback key doesn't match in the
+-- target run, to the newest run named runName (a new run when none is), as
+-- shared = true and done = true (no event will complete it here), without
+-- gains or marks. Only in a group.
 function LootLog.Merge(runName, records)
   if not ready() or not IsInGroup() or not text(runName) or type(records) ~= "table" then return 0 end
   local runs = store().runs
@@ -456,13 +483,14 @@ function LootLog.Merge(runName, records)
   local added = 0
   for _, r in ipairs(records) do
     local k = type(r) == "table" and keyOf(r.handle)
-    if k and not forgotten[k] and not find(k) then
+    local enc = k and tonumber(r.encounterID)
+    local link, winner = k and text(r.itemLink), k and text(r.winner)
+    if k and not forgotten[k] and not find(k) and not sameRoll(run, enc, itemIdOf(link), winner) then
       run = run or newRun(runName)
-      local enc = tonumber(r.encounterID)
       run.rolls[#run.rolls + 1] = {
-        handle = k, itemLink = text(r.itemLink), bop = r.bop, encounterID = enc,
+        handle = k, itemLink = link, bop = r.bop, encounterID = enc,
         openedAt = tonumber(r.openedAt) or now(), choices = copyChoices(r.choices),
-        winner = text(r.winner), done = r.done == true, shared = true,
+        winner = winner, done = true, shared = true,
       }
       if enc and enc ~= 0 and text(r.bossName) and run.bosses[enc] == nil then run.bosses[enc] = r.bossName end
       added = added + 1

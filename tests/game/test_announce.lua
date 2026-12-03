@@ -789,6 +789,62 @@ function TestAnnounce:test_late_group_line_does_not_bring_back_a_peer_that_said_
   lu.assertFalse(self.A.IsAnnouncer())
 end
 
+-- Task 11: other kinds over the same channel (LOOTREQ, LOOT) ------------------------
+
+function TestAnnounce:test_send_comm_head_and_tail_only_when_announcing()
+  join(party({ LOW }, HIGH))
+  WOW.addonSent = {}
+  self.A.SendComm("LOOTREQ", "abc123 Maraudon 0")
+  lu.assertEquals(WOW.addonSent, {
+    { prefix = "NeedSense", msg = "LOOTREQ test " .. SELF .. " abc123 Maraudon 0", chatType = "PARTY" },
+  })
+  lu.assertEquals(self.A.CommHead("LOOT"), "LOOT test " .. SELF)
+  self.ns.Defaults.announce = false -- P31: an announce-off client sends nothing
+  self.A.SendComm("LOOTREQ", "abc123 Maraudon 0")
+  leave()
+  self.ns.Defaults.announce = true
+  self.A.SendComm("LOOTREQ", "abc123 Maraudon 0") -- no group, no channel
+  lu.assertEquals(#WOW.addonSent, 1)
+end
+
+function TestAnnounce:test_registered_kind_goes_to_its_handler()
+  local got = {}
+  self.A.OnComm("LOOTX", function(guid, tail, version) got[#got + 1] = { guid, tail, version } end)
+  self.A.OnComm("BROKEN", function() error("handler failed") end)
+  join(party({ LOW }, HIGH))
+  peerSays("LOOTX", LOW, nil, nil, "a b  c;d")
+  peerSays("LOOTX", HIGH) -- no tail
+  peerSays("LOOTX", SELF, nil, nil, "mine") -- our own echo
+  peerSays("LOOTX", LOW, "GUILD", nil, "guild")
+  peerSays("LOOTX", LOW, "PARTY", "Other", "foreign prefix")
+  peerSays("LOOTY", LOW, nil, nil, "unregistered")
+  peerSays("BROKEN", LOW)
+  lu.assertEquals(got, { { LOW, "a b  c;d", "0.2.0" }, { HIGH, "", "0.2.0" } })
+  lu.assertEquals(#WOW.errors, 1) -- the failing handler reports and raises nothing
+  lu.assertTrue(self.A.IsAnnouncer(), "a registered kind doesn't make its sender a peer")
+  leave()
+  peerSays("LOOTX", LOW, nil, nil, "out of a group")
+  lu.assertEquals(#got, 2)
+end
+
+function TestAnnounce:test_registered_kind_cannot_take_over_hello()
+  local got = 0
+  self.A.OnComm("HELLO", function() got = got + 1 end)
+  join(party({ LOW }, HIGH))
+  hello(LOW)
+  lu.assertEquals(got, 0)
+  lu.assertFalse(self.A.IsAnnouncer()) -- HELLO still works as before
+end
+
+function TestAnnounce:test_users_sorted_known_users_in_roster()
+  join(party({ HIGH, LOW, MID }, HIGH))
+  lu.assertEquals(self.A.Users(), { SELF })
+  hello(HIGH)
+  hello(LOW)
+  hello(OTHER) -- not in the roster
+  lu.assertEquals(self.A.Users(), { LOW, SELF, HIGH })
+end
+
 function TestAnnounce:test_bye_then_here_brings_peer_back_and_new_session_forgets_bye()
   join(party({ LOW }, HIGH))
   hello(LOW)

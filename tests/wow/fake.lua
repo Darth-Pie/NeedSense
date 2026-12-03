@@ -55,6 +55,9 @@
 --                          14 bindType) and C_TooltipInfo.GetHyperlink ({ lines = {
 --                          { leftText = text }, ... } }). Both return nil for an
 --                          unknown link or while cached == false. Reset to {}.
+--                          C_Item.GetItemInfo also takes an item ID (loot sharing,
+--                          Task 11): it answers for the WOW.items link holding
+--                          "item:<id>", the link as its 2nd return, as the client does.
 --   WOW.rolls              [rollID] = { link=, name=, quality=, bop=bool, count=1 } backing
 --                          GetLootRollItemInfo(rollID) (texture, name, count, quality,
 --                          bindOnPickUp = bop == true, canNeed, canGreed, canDisenchant,
@@ -375,8 +378,16 @@ local function defineGlobals()
     local it = WOW.items[link]
     if it and it.cached ~= false then return it end
   end
+  -- an item ID (Task 11): the link and entry of the WOW.items link holding item:<id>
+  local function byId(id)
+    for link, it in pairs(WOW.items) do
+      local n = tonumber(link:match("item:(%d+)"))
+      if n == id and it.cached ~= false then return link, it end
+    end
+  end
   C_Item = {
     GetItemInfo = function(link)
+      if type(link) == "number" then link = byId(link) end
       local it = item(link)
       if not it then return nil end
       return it.name, link, it.quality, nil, it.minLevel, nil, nil, nil, it.equipLoc,

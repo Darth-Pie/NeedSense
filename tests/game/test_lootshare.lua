@@ -1,0 +1,539 @@
+local lu = require("luaunit")
+local F = require("fixtures")
+
+-- Sharing the loot recap with other NeedSense users (Game/LootShare.lua, design 6.7):
+-- LOOTREQ and LOOT over the hidden "NeedSense" addon messages. Every test drives the
+-- real handlers (the client's events and CHAT_MSG_ADDON as the client delivers it)
+-- and asserts on what went out (WOW.addonSent) or on the saved log, NeedSenseDB.loot.
+-- A round trip boots the answering client, keeps what it sent, then boots the
+-- requesting client and replays it. Names and GUIDs are invented.
+TestLootShare = {}
+
+-- GUIDs compare as strings: ZED < SELF < KAE < GROK.
+local ZED, SELF, KAE, GROK = "Player-1-00000002", "Player-1-00000005", "Player-1-00000008",
+  "Player-1-00000009"
+
+local PEOPLE = {
+  [SELF] = { first = "Leaf", class = "DRUID" },
+  [ZED] = { first = "Zed", last = "Ironfoot", class = "WARRIOR" },
+  [KAE] = { first = "Kaelith", class = "MAGE" },
+  [GROK] = { first = "Grok", class = "WARLOCK" },
+}
+
+-- guids[1] is the player; the rest are party1, party2, ... (raid1.. in a raid)
+local function groupOf(guids, raid)
+  local members = {}
+  for i, g in ipairs(guids) do
+    local p = PEOPLE[g]
+    local unit = i == 1 and "player" or ((raid and "raid" or "party") .. (i - (raid and 0 or 1)))
+    members[i] = { unit = unit, guid = g, first = p.first, last = p.last, classToken = p.class, level = 60 }
+  end
+  return { raid = raid == true, members = members }
+end
+
+local function join(guids, raid)
+  WOW.group = groupOf(guids, raid)
+  WOW.fire("GROUP_ROSTER_UPDATE")
+end
+
+-- A fresh client as `guids[1]`, inside Maraudon, in a group with the others.
+local function boot(guids, raid)
+  local ns = WOW.boot()
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  WOW.zone.instance, WOW.zone.name = "Maraudon", "Maraudon"
+  join(guids, raid)
+  return ns
+end
+
+local function apiLink(id, name) return "|cff0070dd|Hitem:" .. id .. "::::::::60:::::|h[" .. name .. "]|h|r" end
+local function chatLink(id, name)
+  return "|cnIQ2:|Hitem:" .. id .. "::::::::50:1484::1:1:12731:1:28:5256:::::|h[" .. name .. "]|h|r"
+end
+local PANTS_API, PANTS_CHAT = apiLink(6540, "Willow Pants"), chatLink(6540, "Willow Pants")
+local CLOAK_API, CLOAK_CHAT = apiLink(70011, "Thornweave Cloak"), chatLink(70011, "Thornweave Cloak")
+local RING_API = apiLink(70012, "Band of Dim Embers")
+local ARROW = "\226\134\146"
+
+local function open(rollID, handle, link)
+  WOW.rolls[rollID] = { link = link, name = "item", quality = 3, bop = true }
+  WOW.fire("START_LOOT_ROLL", rollID, 60000, handle)
+end
+local function drop(encounterID, handle) WOW.fire("LOOT_HISTORY_UPDATE_DROP", encounterID, handle) end
+local function complete(handle) WOW.fire("LOOT_ROLLS_COMPLETE", handle) end
+local function chat(handle, body, guid)
+  WOW.fire("CHAT_MSG_LOOT", "|HlootHistory:" .. handle .. "|h[Loot]|h: " .. body, "", "", "", "", "", 0, 0, "", 0,
+    7, guid)
+end
+
+-- Another NeedSense user's addon message, as the client delivers it.
+local function peerSays(kind, guid, tail, channel)
+  local text = kind .. " 0.2.0 " .. guid .. (tail and (" " .. tail) or "")
+  WOW.fire("CHAT_MSG_ADDON", "NeedSense", text, channel or "PARTY", "Peer-Realm")
+end
+local function hello(guid) peerSays("HELLO", guid) end
+local function request(from, reqId, run, count) peerSays("LOOTREQ", from, reqId .. " " .. run .. " " .. count) end
+local function loot(from, reqId, seq, total, fields)
+  peerSays("LOOT", from, reqId .. " " .. seq .. "/" .. total .. " " .. fields)
+end
+
+-- Our addon messages of one kind, as text.
+local function comms(kind)
+  local out = {}
+  for _, m in ipairs(WOW.addonSent) do
+    if m.prefix == "NeedSense" and m.msg:sub(1, #kind + 1) == kind .. " " then out[#out + 1] = m.msg end
+  end
+  return out
+end
+
+-- The reqId, run and count of the one LOOTREQ we sent.
+local function ourRequest()
+  local sent = comms("LOOTREQ")
+  lu.assertEquals(#sent, 1)
+  local reqId, run, count = sent[1]:match("^LOOTREQ test %S+ (%x%x%x%x%x%x) (%S+) (%d+)$")
+  lu.assertNotNil(reqId, sent[1])
+  return reqId, run, tonumber(count)
+end
+
+local function runs() return NeedSenseDB.loot.runs end
+
+local function copy(t)
+  if type(t) ~= "table" then return t end
+  local c = {}
+  for k, v in pairs(t) do c[k] = copy(v) end
+  return c
+end
+
+-- Core fixtures for the judge callback (as tests/game/test_lootlog.lua builds them).
+local function oldChest(gain)
+  return F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 100 / (1 + gain / 100) }, name = "Old chest" })
+end
+local function robe()
+  return F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100 }, name = "Robe",
+    link = PANTS_API })
+end
+local function judge(ns, handle)
+  ns.Data = F.data
+  local players = {
+    F.player({ guid = KAE, name = "Kaelith", equipped = { CHEST = oldChest(22) } }),
+    F.player({ guid = ZED, name = "Zed Ironfoot", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+      equipped = { CHEST = oldChest(2) } }),
+  }
+  ns.LootLog.Judged(handle, ns.Rank.Evaluate(robe(), players, F.data), players)
+end
+
+-- The answering client's log, built through the real events: two finished rolls and
+-- one still open. Roll 100 (Celebras) was judged: it holds gains, a mark and `said`.
+local function playThreeRolls(ns)
+  open(1, 100, PANTS_API)
+  drop(425, 100)
+  chat("100", "Zed Ironfoot has selected Need for: " .. PANTS_CHAT, ZED)
+  chat("100", "Kaelith has selected Greed for: " .. PANTS_CHAT, KAE)
+  chat("100", "You passed on: " .. PANTS_CHAT, SELF)
+  chat("100", "Need Roll - 46 for " .. PANTS_CHAT .. " by Zed Ironfoot", ZED)
+  chat("100", "Greed Roll - 30 for " .. PANTS_CHAT .. " by Kaelith", KAE)
+  judge(ns, 100)
+  chat("100", "Zed Ironfoot won: " .. PANTS_CHAT, ZED)
+  complete(100)
+  WOW.fire("ENCOUNTER_END", 425, "Celebras the Cursed", 1, 5, 1)
+  open(2, 101, CLOAK_API)
+  drop(0, 101)
+  chat("101", "Kaelith has selected Greed for: " .. CLOAK_CHAT, KAE)
+  chat("101", "Greed Roll - 30 for " .. CLOAK_CHAT .. " by Kaelith", KAE)
+  chat("101", "Kaelith won: " .. CLOAK_CHAT, KAE)
+  complete(101)
+  open(3, 102, RING_API) -- still open
+  drop(426, 102)
+  local own = runs()[1].rolls
+  lu.assertEquals(#own, 3)
+  lu.assertNotNil(own[1].gains, "control: the judged roll holds gains")
+  lu.assertNotNil(own[1].marks, "control: and a mark")
+  lu.assertNotNil(own[1].said, "control: and NeedSense's advice")
+end
+
+local ANSWER_1 = "100;6540;425;Celebras the Cursed;" .. ZED .. ";" .. ZED .. ":N:46," .. SELF .. ":P:,"
+  .. KAE .. ":G:30"
+local ANSWER_2 = "101;70011;0;;" .. KAE .. ";" .. KAE .. ":G:30"
+
+-- The requester's party: SELF plus the three others, every one a known peer.
+local function answererReady(self)
+  self.ns = boot({ SELF, ZED, KAE, GROK })
+  hello(ZED)
+  hello(KAE)
+  hello(GROK)
+  playThreeRolls(self.ns)
+  WOW.addonSent = {}
+end
+
+-- The request -----------------------------------------------------------------------------
+
+function TestLootShare:test_request_sent_after_intro_delay_in_instance()
+  self.ns = boot({ SELF, ZED, KAE })
+  open(1, 100, PANTS_API) -- one roll of our own before the request goes out
+  WOW.advance(self.ns.Defaults.introDelaySec - 0.01)
+  lu.assertEquals(comms("LOOTREQ"), {})
+  lu.assertEquals(#comms("HELLO"), 1, "the HELLO went out at the join")
+  WOW.advance(0.01)
+  local reqId, run, count = ourRequest()
+  lu.assertEquals({ run, count }, { "Maraudon", 1 })
+  lu.assertEquals(WOW.addonSent[#WOW.addonSent].chatType, "PARTY")
+  lu.assertEquals(#reqId, 6)
+  join({ SELF, ZED, KAE, GROK }) -- another roster event in the same group: no second request
+  WOW.advance(10)
+  lu.assertEquals(#comms("LOOTREQ"), 1)
+end
+
+function TestLootShare:test_no_request_outside_an_instance()
+  self.ns = WOW.boot()
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  join({ SELF, ZED, KAE })
+  WOW.advance(10)
+  lu.assertEquals(comms("LOOTREQ"), {})
+  lu.assertEquals(#comms("HELLO"), 1, "control: announcing is on")
+end
+
+function TestLootShare:test_no_request_with_announce_off()
+  self.ns = WOW.boot()
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  self.ns.Defaults.announce = false
+  WOW.zone.instance, WOW.zone.name = "Maraudon", "Maraudon"
+  join({ SELF, ZED, KAE })
+  WOW.advance(10)
+  lu.assertEquals(WOW.addonSent, {})
+  -- and an answer to someone's request is never merged: we asked nothing
+  local before = copy(NeedSenseDB.loot)
+  loot(ZED, "abc123", 1, 1, ANSWER_2)
+  lu.assertEquals(NeedSenseDB.loot, before)
+end
+
+-- Who answers -------------------------------------------------------------------------------
+
+function TestLootShare:test_candidate_answers_after_rank_delay()
+  answererReady(self)
+  -- known users minus the requester KAE: ZED, SELF, GROK. We are 2nd: 2 x announceBackupSec.
+  request(KAE, "abc123", "Maraudon", 0)
+  WOW.advance(2 * self.ns.Defaults.announceBackupSec - 0.01)
+  lu.assertEquals(comms("LOOT"), {})
+  WOW.advance(0.01)
+  lu.assertEquals(comms("LOOT"), {
+    "LOOT test " .. SELF .. " abc123 1/2 " .. ANSWER_1,
+    "LOOT test " .. SELF .. " abc123 2/2 " .. ANSWER_2,
+  })
+  lu.assertEquals(WOW.addonSent[1].chatType, "PARTY")
+end
+
+function TestLootShare:test_answer_sends_only_done_records_without_gains_or_marks()
+  answererReady(self)
+  request(KAE, "abc123", "Maraudon", 2) -- 3 rolls > 2: a candidate, but roll 102 is still open
+  WOW.advance(10)
+  local sent = comms("LOOT")
+  lu.assertEquals(#sent, 2)
+  lu.assertStrContains(sent[1], " 1/2 100;")
+  lu.assertStrContains(sent[2], " 2/2 101;")
+  -- the fields are exactly the design's list: six, none of them a gain, mark or advice
+  for _, msg in ipairs(sent) do
+    local fields = msg:match("^LOOT %S+ %S+ %S+ %S+ (.*)$")
+    local n = select(2, fields:gsub(";", ";")) + 1
+    lu.assertEquals(n, 6, msg)
+  end
+end
+
+function TestLootShare:test_not_a_candidate()
+  answererReady(self)
+  request(KAE, "abc123", "Maraudon", 3) -- not more rolls than the requester has
+  request(KAE, "def456", "Zul%27Farrak", 0) -- another place (and an escaped name)
+  self.ns.Defaults.announce = false
+  request(KAE, "aaa111", "Maraudon", 0) -- P31: announce off takes no part
+  WOW.advance(10)
+  self.ns.Defaults.announce = true
+  WOW.zone.instance, WOW.zone.name = "Zul'Farrak", "Zul'Farrak"
+  open(9, 900, RING_API) -- our newest run is Zul'Farrak now
+  request(KAE, "bbb222", "Maraudon", 0)
+  WOW.advance(10)
+  lu.assertEquals(comms("LOOT"), {})
+  request(KAE, "ccc333", "Zul%27Farrak", 0) -- control: the escaped name matches ours
+  WOW.advance(10)
+  lu.assertEquals(#comms("LOOT"), 0, "the Zul'Farrak roll is still open: nothing done to send")
+  complete(900)
+  request(KAE, "ddd444", "Zul%27Farrak", 0)
+  WOW.advance(10)
+  lu.assertEquals(#comms("LOOT"), 1)
+end
+
+function TestLootShare:test_answer_cancelled_when_another_started()
+  answererReady(self)
+  request(KAE, "abc123", "Maraudon", 0)
+  WOW.advance(1)
+  loot(ZED, "abc123", 1, 2, ANSWER_1) -- ZED (rank 1) started answering
+  request(KAE, "def456", "Maraudon", 0)
+  loot(ZED, "ffffff", 1, 1, ANSWER_2) -- another request's answer cancels nothing
+  WOW.advance(10)
+  local sent = comms("LOOT")
+  lu.assertEquals(#sent, 2)
+  for _, msg in ipairs(sent) do lu.assertStrContains(msg, " def456 ") end
+end
+
+function TestLootShare:test_answer_rate_limited()
+  self.ns = boot({ SELF, ZED, KAE })
+  for i = 1, 10 do
+    open(i, 100 + i, PANTS_API)
+    chat(tostring(100 + i), "Zed Ironfoot won: " .. PANTS_CHAT, ZED)
+    complete(100 + i)
+  end
+  WOW.addonSent = {}
+  request(KAE, "abc123", "Maraudon", 0)
+  WOW.advance(self.ns.Defaults.announceBackupSec) -- rank 1 (users minus KAE: SELF)
+  lu.assertEquals(#comms("LOOT"), 4)
+  WOW.advance(0.99)
+  lu.assertEquals(#comms("LOOT"), 4)
+  WOW.advance(0.01)
+  lu.assertEquals(#comms("LOOT"), 8)
+  WOW.advance(1)
+  lu.assertEquals(#comms("LOOT"), 10)
+  WOW.advance(5)
+  lu.assertEquals(#comms("LOOT"), 10)
+  lu.assertStrContains(comms("LOOT")[10], " 10/10 110;6540;;;" .. ZED .. ";")
+end
+
+-- Receiving ---------------------------------------------------------------------------------
+
+-- SELF asks; the test then answers as ZED.
+local function requesterReady(self, withOwnRoll)
+  self.ns = boot({ SELF, ZED, KAE, GROK })
+  WOW.items[PANTS_API] = { name = "Willow Pants", quality = 2 }
+  WOW.items[CLOAK_API] = { name = "Thornweave Cloak", quality = 3 }
+  if withOwnRoll then
+    open(1, 100, PANTS_API)
+    drop(425, 100)
+    chat("100", "Zed Ironfoot has selected Need for: " .. PANTS_CHAT, ZED)
+    chat("100", "Need Roll - 12 for " .. PANTS_CHAT .. " by Zed Ironfoot", ZED)
+    judge(self.ns, 100) -- Zed needed at +2% while Kaelith gained +22%: a mark
+    chat("100", "Zed Ironfoot won: " .. PANTS_CHAT, ZED)
+    complete(100)
+  end
+  WOW.advance(self.ns.Defaults.introDelaySec)
+  return (ourRequest())
+end
+
+function TestLootShare:test_only_requester_merges()
+  local reqId = requesterReady(self)
+  WOW.advance(1)
+  local before = copy(NeedSenseDB.loot)
+  loot(ZED, "abc123", 1, 2, ANSWER_1) -- KAE's request, ZED answering: we are a bystander
+  loot(ZED, "abc123", 2, 2, ANSWER_2)
+  lu.assertEquals(NeedSenseDB.loot, before)
+  loot(ZED, reqId, 1, 1, ANSWER_2) -- control: our own request's answer merges
+  lu.assertEquals(#runs()[1].rolls, 1)
+  lu.assertEquals(runs()[1].rolls[1].handle, 101)
+end
+
+function TestLootShare:test_merge_adds_missing_keeps_own()
+  local reqId = requesterReady(self, true)
+  local own = copy(runs()[1].rolls[1])
+  lu.assertNotNil(own.gains, "control: our own record holds gains")
+  lu.assertNotNil(own.marks, "control: and a mark")
+  WOW.advance(5)
+  -- roll 100 again, with data that disagrees with ours (another winner, other choices)
+  loot(ZED, reqId, 1, 2, "100;6540;425;Celebras the Cursed;" .. GROK .. ";" .. GROK .. ":N:99")
+  loot(ZED, reqId, 2, 2, ANSWER_1:gsub("^100;", "101;"):gsub(";6540;", ";70011;"))
+  local rolls = runs()[1].rolls
+  lu.assertEquals(#rolls, 2)
+  lu.assertEquals(rolls[1], own)
+  lu.assertEquals(rolls[2], {
+    handle = 101, itemLink = CLOAK_API, encounterID = 425, openedAt = WOW.epoch + 8, winner = ZED,
+    done = true, shared = true,
+    choices = {
+      [ZED] = { name = "Zed Ironfoot", class = "WARRIOR", choice = "need", roll = 46 },
+      [SELF] = { name = "Leaf", class = "DRUID", choice = "pass" },
+      [KAE] = { name = "Kaelith", class = "MAGE", choice = "greed", roll = 30 },
+    },
+  })
+  lu.assertEquals(runs()[1].bosses, { [425] = "Celebras the Cursed" })
+end
+
+function TestLootShare:test_merge_key_fallback()
+  local reqId = requesterReady(self, true) -- our roll 100: Willow Pants, Celebras (425), won by Zed
+  -- the same roll under another handle (the clients saw different handles): matched by
+  -- encounterID + item ID + winner GUID, so not added
+  loot(ZED, reqId, 1, 3, "900;6540;425;Celebras the Cursed;" .. ZED .. ";" .. ZED .. ":N:12")
+  -- the same item and boss with another winner, or another boss: different rolls
+  loot(ZED, reqId, 2, 3, "901;6540;425;Celebras the Cursed;" .. KAE .. ";" .. KAE .. ":N:40")
+  loot(ZED, reqId, 3, 3, "902;6540;426;Landslide;" .. KAE .. ";" .. KAE .. ":N:7")
+  local handles = {}
+  for i, r in ipairs(runs()[1].rolls) do handles[i] = r.handle end
+  lu.assertEquals(handles, { 100, 901, 902 })
+end
+
+-- Writers that run after their guard is gone (Review Focus 1's shape): an answer
+-- that arrives after Clear or after leaving the group writes nothing.
+function TestLootShare:test_answer_after_clear_or_leaving_merges_nothing()
+  local reqId = requesterReady(self, true)
+  loot(ZED, reqId, 1, 2, ANSWER_2) -- the first part arrives before Clear
+  self.ns.LootLog.Clear()
+  loot(ZED, reqId, 2, 2, ANSWER_1:gsub("^100;", "102;"))
+  lu.assertEquals(runs(), {})
+  -- a new roll after Clear starts a new run, and the old answer still writes nothing
+  open(5, 500, RING_API)
+  loot(GROK, reqId, 1, 1, ANSWER_2)
+  lu.assertEquals(#runs()[1].rolls, 1)
+
+  reqId = requesterReady(self)
+  WOW.group = nil
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  join({ SELF, ZED, KAE, GROK }) -- back in a group: a new session
+  loot(ZED, reqId, 1, 1, ANSWER_2)
+  lu.assertEquals(runs(), {})
+end
+
+function TestLootShare:test_uncached_item_stored_as_item_string()
+  local reqId = requesterReady(self)
+  loot(ZED, reqId, 1, 1, "300;70099;0;;" .. ZED .. ";" .. ZED .. ":G:12") -- 70099: not in the client's cache
+  local rec = runs()[1].rolls[1]
+  lu.assertEquals(rec.itemLink, "item:70099")
+  -- the Loot page shows it as "item:70099" and raises nothing
+  self.ns.Hub.Show("Loot")
+  lu.assertStrContains(self.ns.LootPage.CopyText(), "- item:70099: Zed Ironfoot (Greed 12, ?).")
+  lu.assertStrContains(self.ns.LootPage.PostLines()[1], "item:70099 " .. ARROW .. " Zed Ironfoot")
+  lu.assertEquals(WOW.errors, {})
+end
+
+function TestLootShare:test_item_link_without_c_item()
+  local reqId = requesterReady(self)
+  C_Item = nil -- a client without C_Item and without the old global
+  loot(ZED, reqId, 1, 1, ANSWER_2)
+  lu.assertEquals(runs()[1].rolls[1].itemLink, "item:70011")
+  lu.assertEquals(WOW.errors, {})
+end
+
+function TestLootShare:test_malformed_answers_ignored()
+  local reqId = requesterReady(self)
+  loot(ZED, reqId, 3, 2, ANSWER_2) -- seq past total
+  loot(ZED, reqId, 0, 1, ANSWER_2)
+  peerSays("LOOT", ZED, reqId .. " 1/1") -- no fields
+  peerSays("LOOT", ZED, "xyz 1/1 " .. ANSWER_2) -- not a reqId
+  loot(ZED, reqId, 1, 1, "abc;70011;0;;;") -- no handle
+  lu.assertEquals(runs(), {})
+  lu.assertEquals(WOW.errors, {})
+end
+
+-- Round trips: what one client sends, the other merges --------------------------------------
+
+-- Boots `answererGuids` (the player first) with `build` run on its log, has it answer
+-- a request for Maraudon, and returns the LOOT texts it sent.
+local function answerOf(answererGuids, raid, build)
+  local ns = boot(answererGuids, raid)
+  build(ns)
+  WOW.addonSent = {}
+  local requester = answererGuids[2]
+  peerSays("LOOTREQ", requester, "abc123 Maraudon 0", raid and "RAID" or "PARTY")
+  WOW.advance(60)
+  return comms("LOOT")
+end
+
+-- Boots `guids` (the player first) as the requester and feeds it `texts` (another
+-- client's LOOT messages for "abc123") as answers to its own request.
+local function replay(guids, raid, texts, upTo)
+  local ns = boot(guids, raid)
+  WOW.advance(ns.Defaults.introDelaySec)
+  local reqId = ourRequest()
+  for i = 1, upTo or #texts do
+    local text = texts[i]:gsub(" abc123 ", " " .. reqId .. " ", 1)
+    WOW.fire("CHAT_MSG_ADDON", "NeedSense", text, raid and "RAID" or "PARTY", "Peer-Realm")
+  end
+  return ns
+end
+
+local RAID = {}
+for i = 1, 40 do
+  local guid = string.format("Player-1-000001%02d", i)
+  RAID[i] = guid
+  PEOPLE[guid] = { first = string.format("Raider%02d", i), class = "PRIEST" }
+end
+
+function TestLootShare:test_long_roll_splits()
+  local function build()
+    open(1, 100, PANTS_API)
+    drop(425, 100)
+    for i = 1, 40 do
+      local name = string.format("Raider%02d", i)
+      chat("100", (i == 1 and "You have" or (name .. " has")) .. " selected Greed for: " .. PANTS_CHAT, RAID[i])
+      chat("100", "Greed Roll - " .. i .. " for " .. PANTS_CHAT .. " by " .. name, RAID[i])
+    end
+    chat("100", "Raider40 won: " .. PANTS_CHAT, RAID[40])
+    complete(100)
+    WOW.fire("ENCOUNTER_END", 425, "Celebras the Cursed", 1, 40, 1)
+  end
+  local sent = answerOf(RAID, true, build)
+  local n = #sent
+  lu.assertTrue(n >= 2, "40 choices don't fit one message")
+  local seen = {}
+  for i, msg in ipairs(sent) do
+    lu.assertTrue(#msg <= 255, "message " .. i .. " is " .. #msg .. " bytes")
+    lu.assertStrContains(msg, " abc123 " .. i .. "/" .. n .. " 100;6540;425;Celebras the Cursed;" .. RAID[40] .. ";")
+    for guid, roll in msg:gmatch("(Player%-1%-%d+):G:(%d+)") do seen[guid] = tonumber(roll) end
+  end
+  for i = 1, 40 do lu.assertEquals(seen[RAID[i]], i) end
+
+  -- the requester (Raider02) merges the roll only once every part has arrived
+  local requester = { RAID[2], RAID[1] }
+  for i = 3, 40 do requester[i] = RAID[i] end
+  replay(requester, true, sent, n - 1)
+  lu.assertEquals(runs(), {})
+  replay(requester, true, sent)
+  local rec = runs()[1].rolls[1]
+  lu.assertEquals(rec.handle, 100)
+  lu.assertEquals(rec.winner, RAID[40])
+  local count = 0
+  for guid, c in pairs(rec.choices) do
+    count = count + 1
+    lu.assertEquals(c, { name = PEOPLE[guid].first, class = "PRIEST", choice = "greed",
+      roll = tonumber(guid:sub(-2)) })
+  end
+  lu.assertEquals(count, 40)
+end
+
+function TestLootShare:test_names_with_separators_round_trip()
+  local BOSS = "Celebras; the, Cursed 100% |x"
+  local sent = answerOf({ ZED, SELF, KAE }, false, function()
+    open(1, 100, PANTS_API)
+    drop(425, 100)
+    chat("100", "Kaelith won: " .. PANTS_CHAT, KAE)
+    complete(100)
+    WOW.fire("ENCOUNTER_END", 425, BOSS, 1, 5, 1)
+  end)
+  lu.assertEquals(sent, {
+    "LOOT test " .. ZED .. " abc123 1/1 100;6540;425;Celebras%3B the%2C Cursed 100%25 %7Cx;" .. KAE .. ";",
+  })
+  replay({ SELF, ZED, KAE }, false, sent)
+  lu.assertEquals(runs()[1].bosses, { [425] = BOSS })
+  lu.assertEquals(runs()[1].rolls[1].choices, {})
+end
+
+function TestLootShare:test_run_name_escaped_in_request()
+  self.ns = WOW.boot()
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  WOW.zone.instance, WOW.zone.name = "Ruins; of, Ahn'Qiraj", "Ruins; of, Ahn'Qiraj"
+  join({ SELF, ZED })
+  WOW.advance(self.ns.Defaults.introDelaySec)
+  local _, run = ourRequest()
+  lu.assertEquals(run, "Ruins%3B%20of%2C%20Ahn'Qiraj")
+end
+
+-- Review Focus 3 (with Task 7's BoE gate): a "[NeedSense recap]" line another player
+-- posted neither makes them a peer (P44) nor holds back advice on an item it names.
+function TestLootShare:test_recap_line_from_other_player_not_a_peer_nor_seen_guard()
+  self.ns = boot({ SELF, ZED, KAE })
+  local A = self.ns.Announce
+  local function line(text, guid)
+    WOW.fire("CHAT_MSG_PARTY", text, "Peer-Realm", "", "", "", "", 0, 0, "", 0, 1, guid)
+  end
+  WOW.addonSent = {}
+  line("[NeedSense recap] Celebras the Cursed: " .. PANTS_API .. " " .. ARROW .. " Zed Ironfoot", ZED)
+  lu.assertEquals(A.Users(), { SELF }, "ZED (a lower GUID) didn't become a peer")
+  lu.assertEquals(WOW.addonSent, {}, "and no healing HELLO went out")
+  lu.assertTrue(A.Post({ "[NeedSense] Willow Pants: Kaelith" }, PANTS_API), "advice on the item still posts")
+  -- control: a "[NeedSense]" line does both
+  line("[NeedSense] Willow Pants: Zed " .. PANTS_API, KAE)
+  lu.assertEquals(A.Users(), { SELF, KAE })
+  lu.assertEquals(#comms("HELLO"), 1)
+  lu.assertFalse(A.Post({ "[NeedSense] Willow Pants: Kaelith" }, PANTS_API))
+end

@@ -51,6 +51,18 @@ local _, ns = ...
 -- HELLO and HERE add the sender to the session's peers (at most MAX_PEERS GUIDs). With
 -- Defaults.announce off nothing is sent (P31): a silent client is invisible to
 -- the others' election, so it can't be elected and then stay quiet.
+--
+-- Other kinds (Task 11: LOOTREQ and LOOT, Game/LootShare.lua) ride the same channel:
+-- CommHead(kind) -> "<kind> <version> <guid>", or nil without our GUID.
+-- SendComm(kind, tail) -> bool: sends "<head> <tail>" (just the head when tail is
+--   nil) on Channel(); nothing with Defaults.announce off (P31) or out of a group.
+-- OnComm(kind, fn): fn(guid, tail, version) for each message of that kind from
+--   another GUID on a group channel while in a group; tail is the text after the
+--   GUID ("" when none), version the sender's. One handler per kind (the last
+--   wins), run under pcall. HELLO, HERE and BYE can't be taken over. The sender
+--   doesn't become a peer.
+-- Users() -> the known users the election counts (the player and the session's
+--   peers in the roster and connected), sorted by GUID: a new list each call.
 local Announce = {}
 ns.Announce = Announce
 
@@ -101,17 +113,33 @@ local function registerPrefix()
   end
 end
 
--- Sends "<kind> <version> <guid>[ <tail>]" on the group channel; never while
--- announcing is off (P31) or outside a group.
-local function sendComm(kind, tail)
-  if not ns.Defaults.announce then return end
-  local channel = Announce.Channel()
+function Announce.CommHead(kind)
   local guid = myGuid()
-  if not channel or not guid then return end
+  if not guid then return nil end
   local version = tostring(ns.Addon.Version()):gsub("%s", "")
-  local text = kind .. " " .. version .. " " .. guid
+  return kind .. " " .. version .. " " .. guid
+end
+
+-- Sends "<kind> <version> <guid>[ <tail>]" on the group channel; never while
+-- announcing is off (P31) or outside a group. true when sent.
+local function sendComm(kind, tail)
+  if not ns.Defaults.announce then return false end
+  local channel = Announce.Channel()
+  local text = Announce.CommHead(kind)
+  if not channel or not text then return false end
   if tail then text = text .. " " .. tail end
   C_ChatInfo.SendAddonMessage(PREFIX, text, channel)
+  return true
+end
+
+Announce.SendComm = sendComm
+
+local BUILT_IN = { HELLO = true, HERE = true, BYE = true }
+local commHandlers = {} -- [kind] = fn(guid, tail, version)
+
+function Announce.OnComm(kind, fn)
+  if type(kind) ~= "string" or BUILT_IN[kind] or type(fn) ~= "function" then return end
+  commHandlers[kind] = fn
 end
 
 local function isConnected(member)
@@ -137,6 +165,11 @@ local function election()
     if m and m.leader then announcer = guid end
   end
   return users, announcer
+end
+
+function Announce.Users()
+  local users = election()
+  return users
 end
 
 function Announce.IsAnnouncer()
@@ -275,13 +308,15 @@ local function onRosterChange()
 end
 
 -- "HELLO <version> <guid>", "BYE <version> <guid>" or "HERE <version> <guid> [<intro>]"
--- -> kind, guid, intro.
+-- -> kind, guid, intro. A kind with an OnComm handler -> kind, guid, false, version,
+-- tail (the text after the GUID's space, "" when none).
 -- Trailing tokens are ignored (M5): a newer version's longer message still counts.
 local function parseComm(text)
-  local kind, _, guid, rest = text:match("^(%u+) (%S+) (%S+)(.*)$")
+  local kind, version, guid, rest = text:match("^(%u+) (%S+) (%S+)(.*)$")
   if not kind or (rest ~= "" and rest:sub(1, 1) ~= " ") then return nil end
   if kind == "HELLO" or kind == "BYE" then return kind, guid, false end
   if kind == "HERE" then return kind, guid, rest:match("^ (%S+)") == "1" end
+  if commHandlers[kind] then return kind, guid, false, version, rest:sub(2) end
   return nil
 end
 
@@ -298,9 +333,16 @@ local function onAddonMessage(prefix, text, channel)
   -- addon messages may be locked during a boss fight like group chat (run 2): skip them
   if not ns.Addon.Readable(prefix) or not ns.Addon.Readable(text) then return end
   if prefix ~= PREFIX or not GROUP_CHANNELS[channel] then return end
-  local kind, guid, intro = parseComm(text)
+  local kind, guid, intro, version, tail = parseComm(text)
   if not kind or guid == myGuid() then return end
   syncSession()
+  local handler = not BUILT_IN[kind] and commHandlers[kind]
+  if handler then
+    if not Announce.Channel() then return end
+    local ok, err = pcall(handler, guid, tail, version)
+    if not ok then geterrorhandler()(err) end
+    return
+  end
   if kind == "BYE" then -- the sender stopped announcing: it can't be elected (P31)
     if peers[guid] then
       peers[guid] = nil

@@ -700,6 +700,38 @@ function TestLootLog:test_merge_adds_missing_records_only()
   })
 end
 
+-- Task 11 rulings: a shared record can't complete here (no event for it will come), so
+-- it is stored done, and settle() skips shared records: they never hold back an
+-- encounter's "finished" and never finish one on their own.
+function TestLootLog:test_merge_stores_shared_records_done()
+  local added = self.ns.LootLog.Merge("Maraudon", {
+    { handle = 201, itemLink = CLOAK_CHAT, encounterID = 425, winner = ZED, done = false, choices = {} },
+    { handle = 202, itemLink = PANTS_CHAT, choices = {} }, -- no done field, no encounter
+  })
+  lu.assertEquals(added, 2)
+  lu.assertIs(runs()[1].rolls[1].done, true)
+  lu.assertIs(runs()[1].rolls[2].done, true)
+end
+
+function TestLootLog:test_settle_skips_shared_records()
+  open(1, 100, PANTS_API)
+  drop(426, 100)
+  self.ns.LootLog.Merge("Maraudon", {
+    { handle = 201, itemLink = CLOAK_CHAT, encounterID = 425, bossName = "Celebras the Cursed", winner = ZED,
+      choices = {} },
+    { handle = 202, itemLink = RING_API, choices = {} }, -- not tied to an encounter
+  })
+  WOW.advance(self.ns.Defaults.recapSettleSec + 1)
+  lu.assertEquals(runs()[1].finished, {}, "control: our own open roll holds back its encounter")
+  complete(100)
+  WOW.advance(self.ns.Defaults.recapSettleSec + 1)
+  -- 426 (our own) finishes; 425, known only from a shared record, never does
+  lu.assertEquals(runs()[1].finished, { [426] = true })
+  for _, line in ipairs(WOW.printed) do
+    lu.assertNil(line:find("Celebras", 1, true), "no boss notice for a shared-only encounter")
+  end
+end
+
 -- OnChange ------------------------------------------------------------------------------------
 
 function TestLootLog:test_on_change_after_each_write_under_pcall()
