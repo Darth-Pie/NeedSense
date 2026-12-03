@@ -6,8 +6,33 @@ roll ages to the share messages, on both clients. None of these steps has been r
 Send the screenshots, any chat lines it asks for, and anything that looked wrong. The numbered checks 31 to 39 in
 `forever-client-notes.md` are the same facts in short form; this list is the order to do them in.
 
-Suggested order: steps 0 and 1 alone (five minutes); steps 2 to 6, 8 and 9 in one dungeon run with any group; step 7
-when a friend with NeedSense can join you.
+Suggested order: step R first, in the next dungeon run (it checks the fixes from the 2026-12-03 run); steps 0 and 1
+alone (five minutes); steps 2 to 6, 8 and 9 in one dungeon run with any group; step 7 when a friend with NeedSense can
+join you.
+
+## R. Fixes from the 2026-12-03 run (branch `fix/in-game-run-2026-12-03`), check these first
+The run found four faults: every recap said `everyone passed` and every notice `0 to you`; a plate belt nobody could
+wear got no advice; and a level-50 Bear was named only as a `poor stat fit` for a Strength/Dodge two-hand mace.
+- [ ] The repository has the branch checked out (`git -C <repo> branch --show-current` prints
+      `fix/in-game-run-2026-12-03`). It adds no files, so `/reload` is enough; no restart needed.
+- [ ] Out of combat, type each and send what prints (📸 all three):
+      `/dump LOOT_ROLL_ALL_PASSED`, `/dump LOOT_ROLL_NEED`, `/dump LOOT_ROLL_ROLLED_NEED`. Each should begin
+      `|HlootHistory:%d|h[Loot]|h: ` like `LOOT_ROLL_WON` did. NeedSense reads either form; this only confirms it.
+- [ ] **Winners are recorded.** After the first boss's rolls end, `/ns loot`: each row shows its winner with their
+      choice and roll (for example `Zed Need 46 +2%`), and the others' choices in the dim line. `Everyone passed` shows
+      only on an item everybody passed. 📸
+- [ ] **The notices count your items.** Win a roll, then the boss notice (and the `Left <dungeon>` line) says
+      `1 to you` or more, not `0 to you`. 📸
+- [ ] **Post names the winners.** Press **Post**: each `[NeedSense recap]` line reads `[Item] → <winner>`, and
+      `everyone passed` appears only where everybody passed. 📸
+- [ ] **Greed away for an item nobody can use.** An item no one in the group can equip (plate with no warrior or
+      paladin, a wand with no caster), even one with an `Equip:` effect, gets
+      `[NeedSense] [Item]: no clear upgrade for anyone — greed away` in group chat. 📸 An item someone CAN use that is no
+      upgrade and has an unusual `Equip:` effect still gets no line: that is meant.
+- [ ] **Leveling specs judge fit by their level-60 weights.** A player under 60 whose spec wants an item's stats is
+      named for it, not left in `(poor stat fit: …)` (the 2026-12-03 case: a Bear and a Strength/Dodge/Crit
+      two-hand mace). 📸 any `poor stat fit` line, with the item's tooltip, so it can be checked. Also 📸 the
+      opposite: a leveling player named for an item whose stats look wrong for them.
 
 NeedSense's own chat lines start with a small die icon and a purple `NeedSense`. Below, they are written without the
 icon, as `NeedSense <text>`.
@@ -59,9 +84,9 @@ Open it from the minimap menu (**Loot recap**), `/ns loot`, or the link.
 - [ ] Hover an item link: the item tooltip shows, and goes away when you move off.
 - [ ] Rows do not overlap and nothing is cut off at the right edge. A row with many players wraps onto more lines and
       the next row moves down with it. 📸 (Look at the longest one.)
-- [ ] The Need choice shown is right. NeedSense learned its roll-line wording from a classic-style guess for Need (no
-      example had been seen on this client): compare a few Need rows with what you saw in the roll window or in chat.
-      If a Need roller shows as `Greed` or as nobody, copy that player's roll lines out of chat word for word.
+- [ ] The Need choice shown is right. NeedSense reads the roll lines through the client's own `LOOT_ROLL_*` strings
+      (step R checks their form): compare a few Need rows with what you saw in the roll window or in chat. If a Need
+      roller shows as `Greed` or as nobody, copy that player's roll lines out of chat word for word.
 - [ ] Someone who chose Need on an item they can't use (for example plate on a mage) appears in the dim line as
       `<name> can't use (Need)`, whether or not they won. If you see it, 📸.
 - [ ] A roll still open shows `Rolling` or `still rolling`; a roll everyone passed shows `Everyone passed`. Once the
@@ -159,7 +184,7 @@ Two people, both running NeedSense with `Post advice in group chat` on, in one d
       at least one prints the item's name and link. If an item ID is refused, send what printed.
 
 ## Send
-Screenshots from steps 1, 2, 3, 5, 6, 7 and 8, the two lines from step 7's handle check and step 8's last bullet, every
+Step R's three `/dump` lines and screenshots, screenshots from steps 1, 2, 3, 5, 6, 7 and 8, the two lines from step 7's handle check and step 8's last bullet, every
 red Lua error, any "Interface action failed" or blocked-action message from step 2's name menu, and any chat line
 from step 3 that disagrees with a Need row. Say which notice mechanism worked (the
 clickable `[Loot recap]` or the `(/ns loot)` fallback).
