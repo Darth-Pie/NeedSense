@@ -113,3 +113,232 @@ def test_real_spec_settings():
     druid = {sid: s.upstream_spec_id for sid, s in ds.specs.items() if s.cls == "DRUID"}
     assert druid == {"DRUID_BALANCE": 1, "DRUID_FERAL_DPS": 2, "DRUID_FERAL_TANK": 3,
                      "DRUID_RESTORATION": 4}
+
+
+# ---- pull-pawn-forever / check-pawn-forever (the network functions are patched) ----
+
+import re
+import shutil
+
+from needsense_data import pawn_forever
+from needsense_data.__main__ import main
+from needsense_data.pawn_forever import FetchError, latest_commit, unit_jumps
+
+NEW_SHA = "b" * 40
+NEW_DATE = "2026-12-05"
+
+
+def _snapshot(root: Path) -> dict[str, bytes]:
+    return {p.relative_to(root).as_posix(): p.read_bytes()
+            for sub in ("statdata", "Data") for p in sorted((root / sub).rglob("*")) if p.is_file()}
+
+
+@pytest.fixture
+def repo(tmp_path) -> Path:
+    for sub in ("statdata", "Data"):
+        shutil.copytree(ROOT / sub, tmp_path / sub)
+    return tmp_path
+
+
+def _real_text() -> str:
+    return (ROOT / "statdata" / "pawn-forever" / "Weights.lua").read_text(encoding="utf-8")
+
+
+def _scale_max_crit(text: str, factor: float, only_first: bool = False) -> str:
+    out, done = [], False
+    for line in text.splitlines(keepends=True):
+        if line.lstrip().startswith("max =") and not (only_first and done):
+            new = re.sub(r"CritRating = ([0-9.]+)",
+                         lambda m: "CritRating = %s" % (float(m.group(1)) * factor), line)
+            done = done or new != line
+            line = new
+        out.append(line)
+    return "".join(out)
+
+
+def _arms_strength_changed(text: str) -> str:
+    out, seen = [], False
+    for line in text.splitlines(keepends=True):
+        if seen is False and line.lstrip().startswith("max =") and "Strength = 1 }" in line:
+            line = line.replace("Strength = 1 }", "Strength = 1.1 }")
+            seen = True
+        out.append(line)
+    assert seen
+    return "".join(out)
+
+
+def _commit_json(sha: str, date: str = NEW_DATE) -> dict:
+    return {"sha": sha, "commit": {"committer": {"date": date + "T10:00:00Z"},
+                                   "message": "Tune things\n\nlonger body"}}
+
+
+def _patch_net(monkeypatch, weights: str, sha: str = NEW_SHA, calls: list | None = None):
+    def fetch_json(url):
+        if calls is not None:
+            calls.append(url)
+        if "/commits?path=" in url:
+            return [_commit_json(sha)]
+        if "/commits/" in url:
+            return _commit_json(sha)
+        raise AssertionError(url)
+
+    def fetch_text(url):
+        if calls is not None:
+            calls.append(url)
+        if url.endswith("/Pawn_Forever/Weights.lua"):
+            return weights
+        if url.endswith("/Pawn_Forever/Pawn_Forever.toc"):
+            return "## Interface: 30300\n## Version: 1.5.0\n"
+        raise AssertionError(url)
+
+    monkeypatch.setattr(pawn_forever, "fetch_json", fetch_json)
+    monkeypatch.setattr(pawn_forever, "fetch_text", fetch_text)
+
+
+def test_check_writes_nothing(repo, monkeypatch, capsys):
+    _patch_net(monkeypatch, _real_text())
+    before = _snapshot(repo)
+    assert main(["check-pawn-forever", "--root", str(repo)]) == 3
+    out = capsys.readouterr().out
+    assert out.startswith("NEW ")
+    assert NEW_SHA in out and NEW_DATE in out and "Tune things" in out
+    assert "compare/a788ded74de8f722d25f01ba5e12fef9f87eee51..." + NEW_SHA in out
+    assert _snapshot(repo) == before
+
+
+def test_check_up_to_date(repo, monkeypatch, capsys):
+    old = "a788ded74de8f722d25f01ba5e12fef9f87eee51"
+    _patch_net(monkeypatch, _real_text(), sha=old)
+    assert main(["check-pawn-forever", "--root", str(repo)]) == 0
+    assert capsys.readouterr().out.strip() == "UP TO DATE " + old
+
+
+def test_check_fetch_error_exits_2(repo, monkeypatch, capsys):
+    def boom(url):
+        raise FetchError("GitHub unreachable")
+    monkeypatch.setattr(pawn_forever, "fetch_json", boom)
+    before = _snapshot(repo)
+    assert main(["check-pawn-forever", "--root", str(repo)]) == 2
+    assert "GitHub unreachable" in capsys.readouterr().err
+    assert _snapshot(repo) == before
+
+
+def test_pull_refuses_unit_jump(repo, monkeypatch, capsys):
+    _patch_net(monkeypatch, _scale_max_crit(_real_text(), 10))
+    before = _snapshot(repo)
+    assert main(["pull-pawn-forever", "--root", str(repo)]) == 4
+    assert "CritRating" in capsys.readouterr().err
+    assert _snapshot(repo) == before
+
+
+def test_pull_accept_units_lifts_the_refusal(repo, monkeypatch):
+    _patch_net(monkeypatch, _scale_max_crit(_real_text(), 10))
+    assert main(["pull-pawn-forever", "--root", str(repo), "--accept-units"]) == 0
+    assert "CritRating" not in (repo / "Data" / "Specs.lua").read_text(encoding="utf-8").split("WeightsOrigin")[1]
+    assert (repo / "statdata/pawn-forever/Weights.lua").read_text(encoding="utf-8") != _real_text()
+
+
+def test_pull_writes_copy_and_rebuilds(repo, monkeypatch):
+    new_text = _arms_strength_changed(_real_text())
+    calls: list[str] = []
+    _patch_net(monkeypatch, new_text, calls=calls)
+    before = _snapshot(repo)
+    assert main(["pull-pawn-forever", "--root", str(repo)]) == 0
+    assert any(("/" + NEW_SHA + "/Pawn_Forever/Weights.lua") in u for u in calls)
+    assert (repo / "statdata/pawn-forever/Weights.lua").read_text(encoding="utf-8") == new_text
+    toml = (repo / "statdata/pawn-forever/source.toml").read_text(encoding="utf-8")
+    assert 'sha = "%s"' % NEW_SHA in toml
+    assert 'commit_date = "%s"' % NEW_DATE in toml
+    assert 'version = "1.5.0"' in toml
+    assert 'repo = "turlockmike/pawn-forever"' in toml and 'path = "Pawn_Forever/Weights.lua"' in toml
+    assert toml.index("repo =") < toml.index("sha =") < toml.index("version =") < toml.index("commit_date =")
+    after = _snapshot(repo)
+    changed = {k for k in after if after[k] != before[k]}
+    assert changed == {"statdata/pawn-forever/Weights.lua", "statdata/pawn-forever/source.toml",
+                       "Data/Specs.lua"}
+    old_lines = before["Data/Specs.lua"].decode("utf-8").split("\n")
+    new_lines = after["Data/Specs.lua"].decode("utf-8").split("\n")
+    assert len(old_lines) == len(new_lines)
+    start = old_lines.index('ns.Data.Specs["WARRIOR_ARMS"] = {')
+    end = start + old_lines[start:].index("}")
+    diff = [i for i, (a, b) in enumerate(zip(old_lines, new_lines)) if a != b]
+    assert diff
+    for i in diff:
+        assert start <= i <= end or new_lines[i].startswith("ns.Data.WeightsOrigin"), new_lines[i]
+    assert any(new_lines[i].startswith("ns.Data.WeightsOrigin") for i in diff)
+
+
+def test_pull_explicit_sha_uses_the_commit_endpoint(repo, monkeypatch):
+    calls: list[str] = []
+    _patch_net(monkeypatch, _arms_strength_changed(_real_text()), calls=calls)
+    assert main(["pull-pawn-forever", "--root", str(repo), "--sha", "bbbbbbb"]) == 0
+    assert any(u.endswith("/commits/bbbbbbb") for u in calls)
+    assert "/commits?path=" not in " ".join(calls)
+    assert 'sha = "%s"' % NEW_SHA in (repo / "statdata/pawn-forever/source.toml").read_text(encoding="utf-8")
+
+
+def test_pull_unparseable_upstream_writes_nothing(repo, monkeypatch, capsys):
+    _patch_net(monkeypatch, "PF.Weights = {\n  { class = \"WARRIOR\", specID = 1,\n")
+    before = _snapshot(repo)
+    assert main(["pull-pawn-forever", "--root", str(repo)]) == 2
+    assert capsys.readouterr().err.startswith("error:")
+    assert _snapshot(repo) == before
+
+
+def test_pull_fetch_error_writes_nothing(repo, monkeypatch, capsys):
+    _patch_net(monkeypatch, _real_text())
+
+    def boom(url):
+        raise FetchError("HTTP 500 for " + url)
+    monkeypatch.setattr(pawn_forever, "fetch_text", boom)
+    before = _snapshot(repo)
+    assert main(["pull-pawn-forever", "--root", str(repo)]) == 2
+    assert "HTTP 500" in capsys.readouterr().err
+    assert _snapshot(repo) == before
+
+
+def _band_set(old: float, new: float, specs: int, jump_specs: int) -> tuple[dict, dict]:
+    keys = [("C", i) for i in range(specs)]
+    olds = {k: {"leveling": {}, "max": {"CritRating": old}} for k in keys}
+    news = {k: {"leveling": {}, "max": {"CritRating": new if i < jump_specs else old}}
+            for i, k in enumerate(keys)}
+    return olds, news
+
+
+def test_unit_jumps_ignores_one_spec():
+    old, new = _band_set(2.0, 20.0, 5, 1)
+    assert unit_jumps(old, new) == []
+
+
+def test_unit_jumps_flags_majority_both_directions_and_sorts():
+    old, new = _band_set(20.0, 2.0, 5, 4)
+    assert unit_jumps(old, new) == ["CritRating"]
+    both_old = {k: {"leveling": {}, "max": {"HitRating": 1.0, "CritRating": 1.0}} for k in range(3)}
+    both_new = {k: {"leveling": {}, "max": {"HitRating": 9.0, "CritRating": 9.0}} for k in range(3)}
+    assert unit_jumps(both_old, both_new) == ["CritRating", "HitRating"]
+
+
+def test_unit_jumps_skips_zero_and_missing_and_non_unit_stats():
+    old = {1: {"max": {"CritRating": 0, "Strength": 1.0}}, 2: {"max": {"CritRating": 1.0}},
+           3: {"max": {}}}
+    new = {1: {"max": {"CritRating": 50, "Strength": 100.0}}, 2: {"max": {}}, 4: {"max": {"CritRating": 9}}}
+    assert unit_jumps(old, new) == []
+
+
+def test_unit_jumps_denominator_counts_only_specs_weighing_the_stat():
+    old = {1: {"max": {"CritRating": 1.0}}, 2: {"max": {"CritRating": 1.0}}, 3: {"max": {"CritRating": 0}}}
+    new = {1: {"max": {"CritRating": 10.0}}, 2: {"max": {"CritRating": 1.0}}, 3: {"max": {"CritRating": 5}}}
+    assert unit_jumps(old, new) == []
+    new[2]["max"]["CritRating"] = 10.0
+    assert unit_jumps(old, new) == ["CritRating"]
+
+
+def test_latest_commit_reads_sha_date_and_first_message_line():
+    seen = []
+
+    def fake(url):
+        seen.append(url)
+        return [_commit_json(NEW_SHA)]
+    assert latest_commit(fake) == (NEW_SHA, NEW_DATE, "Tune things")
+    assert seen == ["https://api.github.com/repos/turlockmike/pawn-forever/commits"
+                    "?path=Pawn_Forever/Weights.lua&per_page=1"]

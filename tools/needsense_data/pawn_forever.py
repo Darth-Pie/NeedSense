@@ -5,7 +5,10 @@ raises ValueError, and the caller wraps it in its own error type.
 """
 from __future__ import annotations
 
+import json
 import re
+import urllib.error
+import urllib.request
 
 _SPEC = re.compile(r'^\s*\{\s*class\s*=\s*"(?P<cls>[A-Z]+)".*?\bspecID\s*=\s*(?P<spec>nil|\d+)\b')
 _BAND = re.compile(r"^\s*(?P<band>leveling|max)\s*=\s*\{(?P<body>[^{}]*)\}\s*(?:\}\s*)?,?\s*$")
@@ -95,3 +98,93 @@ def parse_version(toc_text: str) -> str:
     if not m:
         raise ValueError("no '## Version:' line")
     return m.group(1)
+
+
+# ---- fetching and the pull guard ----
+
+REPO = "turlockmike/pawn-forever"
+UPSTREAM_DIR = "Pawn_Forever"
+USER_AGENT = "needsense-data"
+UNIT_STATS = ("CritRating", "HitRating", "HasteRating", "ExpertiseRating",
+              "DodgeRating", "ParryRating", "BlockRating")
+
+
+class FetchError(Exception):
+    """A network or HTTP failure while reading upstream."""
+
+
+def _get(url: str) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return resp.read()
+    except urllib.error.HTTPError as e:
+        raise FetchError(f"HTTP {e.code} for {url}") from None
+    except (urllib.error.URLError, OSError, TimeoutError) as e:
+        raise FetchError(f"cannot reach {url}: {e}") from None
+
+
+def fetch_text(url: str) -> str:
+    try:
+        return _get(url).decode("utf-8")
+    except UnicodeDecodeError:
+        raise FetchError(f"{url} is not valid UTF-8") from None
+
+
+def fetch_json(url: str):
+    try:
+        return json.loads(_get(url))
+    except ValueError:
+        raise FetchError(f"{url} did not return JSON") from None
+
+
+def raw_url(sha: str, name: str) -> str:
+    return f"https://raw.githubusercontent.com/{REPO}/{sha}/{UPSTREAM_DIR}/{name}"
+
+
+def _commit_fields(entry) -> tuple[str, str, str]:
+    try:
+        sha = entry["sha"]
+        date = entry["commit"]["committer"]["date"][:10]
+        message = entry["commit"]["message"].splitlines()[0] if entry["commit"]["message"] else ""
+    except (KeyError, TypeError, IndexError, AttributeError):
+        raise FetchError("unexpected commit JSON from GitHub") from None
+    if not isinstance(sha, str) or len(sha) != 40 or len(date) != 10:
+        raise FetchError("unexpected commit JSON from GitHub")
+    return sha, date, message
+
+
+def latest_commit(fetch_json) -> tuple[str, str, str]:
+    """(sha, YYYY-MM-DD, first message line) of the newest commit touching Weights.lua."""
+    url = (f"https://api.github.com/repos/{REPO}/commits"
+           f"?path={UPSTREAM_DIR}/Weights.lua&per_page=1")
+    data = fetch_json(url)
+    if not isinstance(data, list) or not data:
+        raise FetchError("GitHub returned no commits for Weights.lua")
+    return _commit_fields(data[0])
+
+
+def commit_at(fetch_json, ref: str) -> tuple[str, str, str]:
+    """Full sha, date and message line of the commit named by `ref` (any unambiguous sha prefix)."""
+    return _commit_fields(fetch_json(f"https://api.github.com/repos/{REPO}/commits/{ref}"))
+
+
+def unit_jumps(old_bands, new_bands, factor: float = 5.0) -> list[str]:
+    """Per-1% stats whose `max` weight changed by `factor` or more in over half the specs weighing them."""
+    found = []
+    for stat in UNIT_STATS:
+        weighed = jumped = 0
+        for key, old in old_bands.items():
+            if key not in new_bands:
+                continue
+            a = old["max"].get(stat, 0)
+            b = new_bands[key]["max"].get(stat, 0)
+            if not a or not b:
+                continue
+            weighed += 1
+            ratio = b / a
+            if ratio >= factor or ratio <= 1 / factor:
+                jumped += 1
+        if weighed and jumped * 2 > weighed:
+            found.append(stat)
+    return sorted(found)
