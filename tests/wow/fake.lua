@@ -132,6 +132,16 @@
 --     letter is a no-op returning nothing; lowercase unknown keys are nil.
 --     Widgets are empty tables (state lives in a weak-keyed side table), so addon
 --     code may set any field on them (row.name = fs) without breaking the fake.
+--   Minimap button additions: every created font string and texture is listed in
+--     WOW.state(frame).regions; a texture's SetTexture(file) is recorded as
+--     WOW.state(tex).texture.
+--   Minimap                A frame named "Minimap" (not in WOW.frames), 140 by 140, centre
+--                          (500, 400), effective scale WOW.minimapScale (reset to 1). A test
+--                          may nil it to model a client without one.
+--   GetCursorPosition()    -> WOW.cursor[1], WOW.cursor[2] (reset to 0, 0). May be nilled.
+--   GameTooltip            SetOwner(owner, anchor) starts WOW.tooltip = {owner=, anchor=,
+--                          lines={}}; AddLine(text) appends; Show / Hide set .shown.
+--                          WOW.tooltip resets to { lines = {}, shown = false }. May be nilled.
 --   UIParent               A frame (Task 12; not listed in WOW.frames). UISpecialFrames  {} (Task 12; a test may nil it
 --                          to model a client without it; nothing closes frames on Escape:
 --                          tests Hide() the frame listed there themselves).
@@ -198,6 +208,7 @@ function fontStringMethods:GetText() return state[self].text end
 function fontStringMethods:SetTextColor(r, g, b, a) state[self].textColor = { r, g, b, a } end
 
 local textureMethods = setmetatable({}, { __index = regionMethods })
+function textureMethods:SetTexture(file) state[self].texture = file end
 
 local function makeRegion(kind, meta, parent, name, layer)
   local obj = setmetatable({}, meta)
@@ -247,11 +258,17 @@ function frameMethods:Click(...)
   local onClick = st.scripts.OnClick
   if onClick then onClick(self, "LeftButton", false) end
 end
+local function addRegion(frame, region)
+  local st = state[frame]
+  st.regions = st.regions or {}
+  st.regions[#st.regions + 1] = region
+  return region
+end
 function frameMethods:CreateFontString(name, layer)
-  return makeRegion("FontString", FONTSTRING_META, self, name, layer)
+  return addRegion(self, makeRegion("FontString", FONTSTRING_META, self, name, layer))
 end
 function frameMethods:CreateTexture(name, layer)
-  return makeRegion("Texture", TEXTURE_META, self, name, layer)
+  return addRegion(self, makeRegion("Texture", TEXTURE_META, self, name, layer))
 end
 
 local FRAME_META = widgetMeta(frameMethods)
@@ -276,6 +293,22 @@ local function defineGlobals()
   UIParent = makeFrame("Frame", "UIParent")
   table.remove(WOW.frames) -- UIParent is the client's, not a frame the addon created
   UISpecialFrames = {}
+
+  Minimap = makeFrame("Frame", "Minimap", UIParent)
+  table.remove(WOW.frames)
+  Minimap:SetSize(140, 140)
+  Minimap.GetCenter = function() return 500, 400 end
+  Minimap.GetEffectiveScale = function() return WOW.minimapScale end
+  GetCursorPosition = function() return WOW.cursor[1], WOW.cursor[2] end
+
+  GameTooltip = {
+    SetOwner = function(_, owner, anchor)
+      WOW.tooltip.owner, WOW.tooltip.anchor, WOW.tooltip.lines = owner, anchor, {}
+    end,
+    AddLine = function(_, text) WOW.tooltip.lines[#WOW.tooltip.lines + 1] = text end,
+    Show = function() WOW.tooltip.shown = true end,
+    Hide = function() WOW.tooltip.shown = false end,
+  }
 
   C_Timer = {
     After = function(sec, fn)
@@ -463,6 +496,9 @@ function WOW.reset()
   WOW.inspects = {}
   WOW.inspectsCleared = 0
   WOW.inCombat = false
+  WOW.cursor = { 0, 0 }
+  WOW.minimapScale = 1
+  WOW.tooltip = { lines = {}, shown = false }
   WOW.defaultPlayer = { unit = "player", guid = "Player-1-SELF", first = "Self", classToken = "WARRIOR", level = 60 }
   NeedSenseDB = nil
   defineGlobals()

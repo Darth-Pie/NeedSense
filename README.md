@@ -34,7 +34,7 @@ Then, in game, type `/reload` and then `/ns` to open the hub.
 
 ### What works now
 
-NeedSense posts its advice in party or raid chat when a Bind-on-Pickup item comes up for a group roll. Players can say which spec they are rolling for with `!ns <spec>`. `/ns` opens the hub, and its Group page shows each member's class, spec and inspect state. `/ns test <item>` judges an item and prints the result to you only, followed by any tooltip lines NeedSense couldn't score (`NeedSense: not scored: …`). `/ns set <name> <spec>` declares a player's spec. Reputation is not live yet.
+NeedSense posts its advice in party or raid chat when a Bind-on-Pickup item comes up for a group roll. Players can say which spec they are rolling for with `!ns <spec>`. `/ns` or the minimap button opens the hub, and its Group page shows each member's class, spec and inspect state. Drag the minimap button to move it; `/ns minimap` hides or shows it. `/ns test <item>` judges an item and prints the result to you only, followed by any tooltip lines NeedSense couldn't score (`NeedSense: not scored: …`). `/ns set <name> <spec>` declares a player's spec. Reputation is not live yet.
 
 A spec name followed by `?` (`Shaman-Enh?`) is a guess: NeedSense couldn't tell that player's spec, because Forever's spec IDs aren't recorded in its data yet and the client didn't say what the ID means, so it judged them under the spec of their class that suits the item best. Advice for hybrids, tanks and healers can be wrong until spec IDs are recorded.
 

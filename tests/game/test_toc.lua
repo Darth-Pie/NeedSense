@@ -39,6 +39,9 @@ function TestToc:test_toc_header()
   for line in readToc():gmatch("[^\r\n]+") do lines[line] = true end
   lu.assertTrue(lines["## Interface: 16001"])
   lu.assertTrue(lines["## SavedVariables: NeedSenseDB"])
+  lu.assertTrue(lines["## IconTexture: Interface/AddOns/NeedSense/Media/icon.tga"])
+  local icon = assert(io.open("Media/icon.tga", "rb"), "Media/icon.tga is missing")
+  icon:close()
 end
 
 function TestToc:test_toc_order_is_data_core_game_ui()

@@ -4,6 +4,7 @@
 ## Author: NeedSense
 ## Version: 0.2.0-dev
 ## SavedVariables: NeedSenseDB
+## IconTexture: Interface/AddOns/NeedSense/Media/icon.tga
 
 Data\Stats.lua
 Data\Classes.lua
@@ -31,3 +32,4 @@ Game\Commands.lua
 UI\Skin.lua
 UI\GroupPage.lua
 UI\Hub.lua
+UI\Minimap.lua

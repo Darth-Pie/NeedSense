@@ -4,6 +4,7 @@ local _, ns = ...
 --
 -- /ns                      toggles the hub window (ns.Hub.Toggle, when it exists), else help.
 -- /ns help                 lists the commands. Unknown subcommands print it too.
+-- /ns minimap              shows or hides the minimap button (ns.Minimap.Toggle, which saves it).
 -- /ns test <item link>     judges the item for the group (or just the player) and prints
 --                          the lines locally, then each tooltip line it couldn't score as
 --                          "NeedSense: not scored: <line>". Never posts (P37).
@@ -42,6 +43,7 @@ local L = {
     "  /ns - open the NeedSense window",
     "  /ns test <item link> - see what NeedSense would say about an item (shown only to you)",
     "  /ns set <name> <spec> - set the spec a group member is rolling for",
+    "  /ns minimap - show or hide the minimap button",
     "  /ns help - show this list",
     "Group members can type !ns <spec> in group chat to say which spec they are rolling for,",
     "!ns to be whispered what NeedSense has them down as, or !ns auto to clear it.",
@@ -150,6 +152,7 @@ local function onSlash(msg)
   cmd = cmd:lower()
   if cmd == "test" then cmdTest(rest)
   elseif cmd == "set" then cmdSet(rest)
+  elseif cmd == "minimap" and ns.Minimap then ns.Minimap.Toggle()
   else printHelp() end
 end
 
