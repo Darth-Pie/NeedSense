@@ -64,14 +64,16 @@ local function classGains(roller, item, data)
   return false
 end
 
--- Anyone but the roller with a real upgrade in the verdict, by spec or build.
-local function othersHaveRealUpgrade(rollerGuid, verdict)
+-- Whether the verdict lists anyone (`others`: anyone but the roller) or the
+-- roller (`roller`) with a real upgrade, by spec or build.
+local function listed(rollerGuid, verdict)
+  local others, roller = false, false
   for _, list in ipairs({ verdict.bySpec or {}, verdict.byBuild or {} }) do
     for _, e in ipairs(list) do
-      if e.player.guid ~= rollerGuid then return true end
+      if e.player.guid == rollerGuid then roller = true else others = true end
     end
   end
-  return false
+  return others, roller
 end
 
 -- nil | { kind = "bigger"|"greed", guess = bool, best = { guid, name, gainPct } | nil,
@@ -83,11 +85,15 @@ end
 -- comparison consensusClose makes). "greed": no spec of the roller's class
 -- gains realUpgradePct and nobody else has a real upgrade. No mark when the
 -- item has an effect we can't score, when anyone it suits went unchecked, when
--- the roller isn't in `players` or can't use the item. Tolerance favours the
+-- the roller isn't in `players` or can't use the item, or when the verdict
+-- lists the roller (a real upgrade by spec or, R48, by build alone: the posted
+-- line names him, so the page must not contradict it). Tolerance favours the
 -- roller on the roller's gain and the gap, as Reputation's rule 1 does.
 function LootMarks.For(rollerGuid, players, verdict, data)
   local D = ns.Defaults
   if verdict.unscored or #verdict.unchecked > 0 then return nil end
+  local othersListed, rollerListed = listed(rollerGuid, verdict)
+  if rollerListed then return nil end
   local roller
   for _, p in ipairs(players) do
     if p.guid == rollerGuid then roller = p break end
@@ -117,7 +123,7 @@ function LootMarks.For(rollerGuid, players, verdict, data)
     end
   end
 
-  if not othersHaveRealUpgrade(rollerGuid, verdict) and not classGains(roller, item, data) then
+  if not othersListed and not classGains(roller, item, data) then
     return { kind = "greed", guess = false, best = nil }
   end
   return nil

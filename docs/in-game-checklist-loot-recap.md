@@ -75,7 +75,8 @@ Marks are the orange lines for a Need roll on an item that was far better for so
       `Zed: Needed at +2% while Kaelith gained +22%`, or `Needed when it was no upgrade for anyone`. When the item's
       stats suit the roller's spec badly, the mark adds `(stats a poor fit)`, for example
       `Zed: Needed at +30% (stats a poor fit) while Kaelith gained +22%`. A mark with a higher number for the roller
-      and no `(stats a poor fit)` is wrong. 📸 Marks are for
+      and no `(stats a poor fit)` is wrong. A player the item's announcement named (in a `by build:` line too) never
+      gets a mark for that item: 📸 if one does, copy that announcement. Marks are for
       your eyes only: check none of them appears in group chat, in **Post**, in **Copy**, or in any whisper.
 - [ ] If no such roll happens, write "no marked roll in this run" in your notes. That is a result too.
 

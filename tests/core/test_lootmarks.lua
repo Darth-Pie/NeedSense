@@ -214,6 +214,44 @@ function TestLootMarks:test_no_greed_when_off_spec_gains()
   lu.assertEquals(m.kind, "greed")
 end
 
+-- A roller the verdict lists by build (R48) -----------------------------------
+-- Robe SD 100 + SPI 50; the mage stacks SPI: by spec +2%, by build +18% (the
+-- test_rank R48 fixture). The posted verdict names him "by build", so the page
+-- must not say he needed over a bigger upgrade, or that it was greed for all.
+local function robe()
+  return F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100, SPI = 50 },
+    name = "Robe", link = "[Robe]" })
+end
+local function buildMage()
+  local s = 150 / 1.18 - 100 / 1.02
+  local p = F.player({ guid = "m", name = "Kaelith", equipped = {
+    CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 100 / 1.02, SPI = s } }) } })
+  for _, slot in ipairs({ "HEAD", "NECK", "BACK" }) do
+    p.equipped[slot] = F.item({ slot = slot, stats = { SPI = 10 } })
+  end
+  return p
+end
+
+function TestLootMarks:test_no_bigger_mark_on_a_roller_listed_by_build()
+  local m, v = markOf("m", robe(), { buildMage(), lock(22) })
+  lu.assertEquals(#v.bySpec, 1)
+  lu.assertEquals(v.bySpec[1].player.name, "Zed")
+  local inBuild = false
+  for _, e in ipairs(v.byBuild) do if e.player.guid == "m" then inBuild = true end end
+  lu.assertIs(inBuild, true, "the verdict lists the roller by build")
+  lu.assertNil(m, "a roller the verdict lists is not marked")
+  lu.assertNotNil(markOf("m", chest(), { mage(2), lock(22) }), "control: a +2 roller with no build is marked")
+end
+
+function TestLootMarks:test_no_greed_mark_on_a_roller_listed_by_build()
+  local m, v = markOf("m", robe(), { buildMage(), lock(3) })
+  lu.assertEquals(#v.bySpec, 0)
+  lu.assertEquals(#v.byBuild, 1)
+  lu.assertEquals(v.byBuild[1].player.guid, "m")
+  lu.assertNil(m, "a real upgrade by build is not greed for everyone")
+  lu.assertEquals(markOf("m", chest(), { mage(2), lock(3) }).kind, "greed", "control: without the build it is greed")
+end
+
 -- No mark -------------------------------------------------------------------
 
 function TestLootMarks:test_unscored_item()
