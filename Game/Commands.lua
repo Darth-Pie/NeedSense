@@ -65,6 +65,8 @@ local function report(err) geterrorhandler()(err) end
 
 local function printHelp()
   for _, line in ipairs(L.help) do print(line) end
+  local origin = ns.Format.WeightsOrigin(ns.Data.WeightsOrigin)
+  if origin then print(origin) end
 end
 
 local function trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end

@@ -84,7 +84,9 @@ function TestHub:test_about_page()
   local links = about.links:GetText()
   lu.assertStrContains(links, "https://github.com/Darth-Pie/needsense")
   lu.assertStrContains(links, "README.md")
-  lu.assertStrContains(links, "docs/adding-sources.md")
+  lu.assertStrContains(links, "docs/updating-weights.md")
+  lu.assertNil(links:find("adding-sources", 1, true))
+  lu.assertStrContains(about.weights:GetText(), "Pawn Forever")
 end
 
 function TestHub:test_toggle_and_refresh_only_when_shown()

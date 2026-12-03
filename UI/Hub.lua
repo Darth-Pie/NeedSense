@@ -25,7 +25,7 @@ local L = {
     .. "opens. It only advises: it never distributes loot.",
   aboutLinks = "Source and documentation: https://github.com/Darth-Pie/needsense\n"
     .. "README.md: installing and using NeedSense\n"
-    .. "docs/adding-sources.md: adding a stat-weight source",
+    .. "docs/updating-weights.md: updating the stat weights",
   aboutRejected = "Not available on this client: %s", -- events the client refused (P47)
 }
 
@@ -51,20 +51,23 @@ function About.Build(parent)
   page:SetAllPoints(parent)
   page.version = skin.text(page, "normal", "bright", AREA_W)
   page.version:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
+  page.weights = skin.text(page, "small", "dim", AREA_W)
+  page.weights:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -24)
   page.body = skin.text(page, "normal", "text", AREA_W)
-  page.body:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -26)
+  page.body:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -46)
   page.body:SetText(L.aboutBody)
   page.links = skin.text(page, "small", "dim", AREA_W)
-  page.links:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -90)
+  page.links:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -110)
   page.links:SetText(L.aboutLinks)
   page.rejected = skin.text(page, "small", "dim", AREA_W)
-  page.rejected:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -150)
+  page.rejected:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -170)
   page.rejected:Hide()
   return page
 end
 
 function About.Render(page)
   page.version:SetText(L.aboutVersion:format(ns.Addon.Version()))
+  page.weights:SetText(ns.Format.WeightsOrigin(ns.Data.WeightsOrigin) or "")
   local rejected = ns.Addon.Rejected()
   if #rejected > 0 then
     page.rejected:SetText(L.aboutRejected:format(table.concat(rejected, ", ")))

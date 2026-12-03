@@ -220,6 +220,20 @@ function Format.AutoReply(info, data)
     .. " (" .. (SOURCE_TEXT[info.source] or SOURCE_TEXT.talents) .. ") now." }
 end
 
+-- Month names are fixed here: the client's date() follows the player's locale.
+local MONTHS = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
+
+-- Where the stat weights come from: "Stat weights: Pawn Forever 1.4.0 (1 Dec 2026)". origin is
+-- Data.WeightsOrigin ({ name, version, date = "YYYY-MM-DD" }); nil when it is missing or its date is malformed.
+function Format.WeightsOrigin(origin)
+  if type(origin) ~= "table" or type(origin.date) ~= "string" then return nil end
+  local y, m, d = origin.date:match("^(%d%d%d%d)-(%d%d)-(%d%d)$")
+  local month = m and MONTHS[tonumber(m)]
+  if not month then return nil end
+  return "Stat weights: " .. tostring(origin.name) .. " " .. tostring(origin.version)
+    .. " (" .. tonumber(d) .. " " .. month .. " " .. y .. ")"
+end
+
 function Format.Intro()
   return PREFIX .. " Loot advice on. Rolling for a different spec than you're playing? Type !ns <spec> (e.g. !ns enh)"
 end

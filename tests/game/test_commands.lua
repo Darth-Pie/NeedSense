@@ -44,6 +44,17 @@ function TestCommands:test_help()
   lu.assertTrue(_G.NeedSenseHub:IsShown())
 end
 
+function TestCommands:test_help_ends_with_weights_origin()
+  self.ns.Data.WeightsOrigin = { name = "Pawn Forever", version = "1.4.0", date = "2026-12-01" }
+  WOW.slash("/ns help")
+  lu.assertEquals(WOW.printed[#WOW.printed], "Stat weights: Pawn Forever 1.4.0 (1 Dec 2026)")
+  self.ns.Data.WeightsOrigin = nil
+  WOW.printed = {}
+  WOW.slash("/ns help")
+  lu.assertStrContains(WOW.printed[#WOW.printed], "!ns auto") -- the last help line; no origin line
+  lu.assertNil(WOW.printed[#WOW.printed]:find("Stat weights", 1, true))
+end
+
 function TestCommands:test_no_args_toggles_hub()
   local toggled = 0
   self.ns.Hub = { Toggle = function() toggled = toggled + 1 end }

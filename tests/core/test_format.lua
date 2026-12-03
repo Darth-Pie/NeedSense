@@ -446,3 +446,17 @@ function TestFormat:test_guessed_spec_lines_still_fit()
   local lines = ns.Format.Verdict(v, F.data)
   checkLines(lines)
 end
+
+function TestFormat:test_weights_origin_text()
+  lu.assertEquals(ns.Format.WeightsOrigin({ name = "Pawn Forever", version = "1.4.0", date = "2026-12-01" }),
+    "Stat weights: Pawn Forever 1.4.0 (1 Dec 2026)")
+  lu.assertEquals(ns.Format.WeightsOrigin({ name = "Pawn Forever", version = "1.4.0", date = "2027-03-15" }),
+    "Stat weights: Pawn Forever 1.4.0 (15 Mar 2027)")
+end
+
+function TestFormat:test_weights_origin_nil()
+  lu.assertNil(ns.Format.WeightsOrigin(nil))
+  lu.assertNil(ns.Format.WeightsOrigin({ name = "Pawn Forever", version = "1.4.0", date = "soon" }))
+  lu.assertNil(ns.Format.WeightsOrigin({ name = "Pawn Forever", version = "1.4.0", date = "2026-13-01" }))
+  lu.assertNil(ns.Format.WeightsOrigin({ name = "Pawn Forever", version = "1.4.0" }))
+end
