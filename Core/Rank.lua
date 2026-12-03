@@ -127,6 +127,49 @@ local function poorFitOnly(e)
   return ns.Fit.IsReal(e, nil) and not isReal(e)
 end
 
+-- One player's entries over `specs`: the best by-spec and the best by-build
+-- entry (R33 order), and whether a raw real upgrade was kept out only by its
+-- fit in either reading. The one place a player's entries are made, for
+-- Evaluate and Rank.PlayerGain alike.
+local function scanPlayer(player, item, specs, tier, data)
+  local bestSpec, bestBuild
+  local poorSpec, poorBuild = false, false
+  for _, specId in ipairs(specs) do
+    local e = entryFor(player, item, specId, nil, tier, data)
+    if e and (not bestSpec or better(e, bestSpec)) then bestSpec = e end
+    if e and poorFitOnly(e) then poorSpec = true end
+
+    local build = ns.Build.Detect(player, specId, data)
+    local b = entryFor(player, item, specId, build, tier, data)
+    if b and (not bestBuild or better(b, bestBuild)) then bestBuild = b end
+    if b and poorFitOnly(b) then poorBuild = true end
+  end
+  return bestSpec, bestBuild, poorSpec, poorBuild
+end
+
+-- One player's best gain from `item`, over the specs Evaluate would try for
+-- them, with no real-upgrade filter (the loot recap shows small gains too).
+-- nil when they can't use it, aren't inspected, have no usable spec, or no
+-- reading is comparable. `value` is the fit-adjusted gain (R33: math.huge for
+-- an empty slot), `real` the ns.Fit.IsReal test, `emptySlot` and `tier` as
+-- Evaluate sees them; `buildGainPct` is the best by-build gain; `guess` is
+-- the player's roleUnclear (the spec is the best-fitting candidate).
+function Rank.PlayerGain(player, item, data)
+  if not ns.Eligibility.CanUse(player, item, data) then return nil end
+  if not player.inspected then return nil end
+  local specs = usableSpecs(player, data)
+  if #specs == 0 then return nil end
+  local tier = ns.Eligibility.Tier(player, item, data)
+  local bestSpec, bestBuild = scanPlayer(player, item, specs, tier, data)
+  if not bestSpec then return nil end
+  return {
+    gainPct = bestSpec.gainPct, specId = bestSpec.specId, guess = player.roleUnclear == true,
+    buildGainPct = bestBuild and bestBuild.gainPct or nil,
+    emptySlot = bestSpec.emptySlot, tier = tier,
+    value = ns.Fit.Adjusted(bestSpec, bestSpec.statFit), real = isReal(bestSpec),
+  }
+end
+
 -- Returns the listed entries and whether a tier-1 real upgrade exists.
 local function finalize(list)
   local tier1Real = false
@@ -220,18 +263,7 @@ function Rank.Evaluate(item, players, data)
         verdict.unchecked[#verdict.unchecked + 1] = player.name
       else
         local tier = ns.Eligibility.Tier(player, item, data)
-        local bestSpec, bestBuild
-        local poorSpec, poorBuild = false, false
-        for _, specId in ipairs(specs) do
-          local e = entryFor(player, item, specId, nil, tier, data)
-          if e and (not bestSpec or better(e, bestSpec)) then bestSpec = e end
-          if e and poorFitOnly(e) then poorSpec = true end
-
-          local build = ns.Build.Detect(player, specId, data)
-          local b = entryFor(player, item, specId, build, tier, data)
-          if b and (not bestBuild or better(b, bestBuild)) then bestBuild = b end
-          if b and poorFitOnly(b) then poorBuild = true end
-        end
+        local bestSpec, bestBuild, poorSpec, poorBuild = scanPlayer(player, item, specs, tier, data)
         if bestSpec then specList[#specList + 1] = bestSpec end
         if bestBuild then buildList[#buildList + 1] = bestBuild end
         if poorSpec or poorBuild then

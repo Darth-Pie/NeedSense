@@ -937,3 +937,59 @@ function TestRank:test_profile_uses_player_level()
   local p59 = F.player({ level = 59, equipped = { CHEST = old } })
   lu.assertTrue(NS.Rank.GainRange(p59, item, "MAGE_FROST", nil, F.data).consensus.gainPct > 0)
 end
+
+-- Rank.PlayerGain: one player's best gain, by the same entries Evaluate ranks.
+local function gainChest() return F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100 } }) end
+
+local function gainMage(gain, overrides)
+  local p = F.player({ guid = "m", name = "Kaelith",
+    equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, 100, gain) } })
+  for k, v in pairs(overrides or {}) do p[k] = v end
+  return p
+end
+
+function TestRank:test_playergain_matches_the_verdict_entry()
+  local item = gainChest()
+  local lock = F.player({ guid = "w", name = "Zed", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, 100, 22) } })
+  local v = NS.Rank.Evaluate(item, { gainMage(9), lock }, F.data)
+  local g = NS.Rank.PlayerGain(lock, item, F.data)
+  lu.assertEquals(g.specId, v.bySpec[1].specId)
+  lu.assertAlmostEquals(g.gainPct, v.bySpec[1].gainPct, 1e-9)
+  lu.assertEquals(g.specId, "WARLOCK_AFFLICTION")
+  lu.assertAlmostEquals(g.gainPct, 22, 1e-6)
+  lu.assertIs(g.guess, false)
+  lu.assertEquals(#v.byBuild, 2)
+  lu.assertAlmostEquals(g.buildGainPct, v.byBuild[1].gainPct, 1e-9)
+end
+
+function TestRank:test_playergain_has_no_real_upgrade_filter()
+  local item = gainChest()
+  local p = gainMage(2)
+  local v = NS.Rank.Evaluate(item, { p }, F.data)
+  lu.assertEquals(#v.bySpec, 0) -- +2 is not a real upgrade
+  local g = NS.Rank.PlayerGain(p, item, F.data)
+  lu.assertAlmostEquals(g.gainPct, 2, 1e-6)
+end
+
+function TestRank:test_playergain_nil_cases()
+  local item = gainChest()
+  lu.assertNil(NS.Rank.PlayerGain(gainMage(2, { inspected = false }), item, F.data), "not inspected")
+  local noSpec = gainMage(2)
+  noSpec.lootSpec = nil -- an override of nil would be skipped by the builder
+  lu.assertNil(NS.Rank.PlayerGain(noSpec, item, F.data), "no usable spec")
+  lu.assertNil(NS.Rank.PlayerGain(gainMage(2, { lootSpec = "NO_SUCH_SPEC" }), item, F.data), "spec not in the data")
+  lu.assertNil(NS.Rank.PlayerGain(gainMage(2), F.item({ slot = "CHEST", armorType = "PLATE",
+    stats = { SPELL_DAMAGE = 100 } }), F.data), "cannot use")
+end
+
+function TestRank:test_playergain_undeclared_uses_candidate_specs_and_flags_guess()
+  local item = F.item({ slot = "CHEST", armorType = "MAIL", stats = { HEALING = 100 } })
+  local p = F.player({ guid = "s", name = "Shaman", class = "SHAMAN", lootSpec = nil, roleUnclear = true,
+    candidateSpecs = { "SHAMAN_ENHANCEMENT", "SHAMAN_RESTORATION" },
+    equipped = { CHEST = old("CHEST", "HEALING", 1, 100, 8) } })
+  local g = NS.Rank.PlayerGain(p, item, F.data)
+  lu.assertEquals(g.specId, "SHAMAN_RESTORATION")
+  lu.assertAlmostEquals(g.gainPct, 8, 1e-6)
+  lu.assertIs(g.guess, true)
+end
