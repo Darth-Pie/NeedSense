@@ -54,6 +54,47 @@ end
 
 local function parse(text, p) return LC().Parse(text, p or pats()) end
 
+-- OBSERVED (/dump in the Forever client, 2026-12-03): the client's own globals carry the history link,
+--   LOOT_ROLL_WON   = "|HlootHistory:%d|h[Loot]|h: %s won: %s"
+--   LOOT_ROLL_GREED = "|HlootHistory:%d|h[Loot]|h: %s has selected Greed for: %s"
+-- so the handle is the first argument and the name and item follow. The line is the same as above.
+local CLIENT_WON = "|HlootHistory:%d|h[Loot]|h: %s won: %s"
+local CLIENT_GREED = "|HlootHistory:%d|h[Loot]|h: %s has selected Greed for: %s"
+
+function TestLootChat:test_client_globals_with_history_link_won()
+  local p = pats({ LOOT_ROLL_WON = CLIENT_WON })
+  local r = parse(PREFIX .. "Zed Ironfoot won: " .. ITEM, p)
+  lu.assertEquals(r, { kind = "won", self = false, name = "Zed Ironfoot", item = ITEM, handle = "100" })
+end
+
+function TestLootChat:test_client_globals_with_history_link_greed()
+  local p = pats({ LOOT_ROLL_GREED = CLIENT_GREED })
+  local r = parse(PREFIX .. "Zed Ironfoot has selected Greed for: " .. ITEM, p)
+  lu.assertEquals(r, { kind = "greed", self = false, name = "Zed Ironfoot", item = ITEM, handle = "100" })
+end
+
+-- The same shape for the rest of the family (assumed from the two above): the history link's %d is not a role.
+function TestLootChat:test_client_globals_with_history_link_roll_and_all_passed()
+  local p = pats({
+    LOOT_ROLL_ROLLED_GREED = "|HlootHistory:%d|h[Loot]|h: Greed Roll - %d for %s by %s",
+    LOOT_ROLL_ALL_PASSED = "|HlootHistory:%d|h[Loot]|h: Everyone passed on: %s",
+    LOOT_ROLL_YOU_WON = "|HlootHistory:%d|h[Loot]|h: You won: %s",
+  })
+  lu.assertEquals(parse(PREFIX .. "Greed Roll - 60 for " .. ITEM .. " by Zed Ironfoot", p),
+    { kind = "rollGreed", self = false, roll = 60, item = ITEM, name = "Zed Ironfoot", handle = "100" })
+  lu.assertEquals(parse("|HlootHistory:0|h[Loot]|h: Everyone passed on: " .. ITEM, p),
+    { kind = "allPassed", self = false, item = ITEM, handle = "0" })
+  lu.assertEquals(parse(PREFIX .. "You won: " .. ITEM, p),
+    { kind = "won", self = true, item = ITEM, handle = "100" })
+end
+
+-- A translation that numbers its arguments counts the history link's handle as argument 1.
+function TestLootChat:test_client_globals_with_history_link_numbered()
+  local p = pats({ LOOT_ROLL_WON = "|HlootHistory:%1$d|h[Loot]|h: %3$s was won by %2$s" })
+  lu.assertEquals(parse(PREFIX .. ITEM .. " was won by Zed Ironfoot", p),
+    { kind = "won", self = false, name = "Zed Ironfoot", item = ITEM, handle = "100" })
+end
+
 function TestLootChat:test_need_selection()
   local r = parse(PREFIX .. "Zed Ironfoot has selected Need for: " .. ITEM)
   lu.assertEquals(r, { kind = "need", self = false, name = "Zed Ironfoot", item = ITEM, handle = "100" })

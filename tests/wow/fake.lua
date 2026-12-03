@@ -589,17 +589,20 @@ local function defineGlobals()
   time = function() return WOW.epoch + math.floor(WOW.now) end
   date = function(format, at) return os.date("!" .. format, at) end
 
-  LOOT_ROLL_NEED = "%s has selected Need for: %s"
-  LOOT_ROLL_NEED_SELF = "You have selected Need for: %s"
-  LOOT_ROLL_GREED = "%s has selected Greed for: %s"
-  LOOT_ROLL_GREED_SELF = "You have selected Greed for: %s"
-  LOOT_ROLL_PASSED = "%s passed on: %s"
-  LOOT_ROLL_PASSED_SELF = "You passed on: %s"
-  LOOT_ROLL_ROLLED_NEED = "Need Roll - %d for %s by %s"
-  LOOT_ROLL_ROLLED_GREED = "Greed Roll - %d for %s by %s"
-  LOOT_ROLL_WON = "%s won: %s"
-  LOOT_ROLL_YOU_WON = "You won: %s"
-  LOOT_ROLL_ALL_PASSED = "Everyone passed on: %s"
+  -- The Forever client's form: each global begins with the history link. LOOT_ROLL_WON and LOOT_ROLL_GREED
+  -- are the client's own text (/dump, 2026-12-03); the rest are assumed to follow them.
+  local H = "|HlootHistory:%d|h[Loot]|h: "
+  LOOT_ROLL_NEED = H .. "%s has selected Need for: %s"
+  LOOT_ROLL_NEED_SELF = H .. "You have selected Need for: %s"
+  LOOT_ROLL_GREED = H .. "%s has selected Greed for: %s"
+  LOOT_ROLL_GREED_SELF = H .. "You have selected Greed for: %s"
+  LOOT_ROLL_PASSED = H .. "%s passed on: %s"
+  LOOT_ROLL_PASSED_SELF = H .. "You passed on: %s"
+  LOOT_ROLL_ROLLED_NEED = H .. "Need Roll - %d for %s by %s"
+  LOOT_ROLL_ROLLED_GREED = H .. "Greed Roll - %d for %s by %s"
+  LOOT_ROLL_WON = H .. "%s won: %s"
+  LOOT_ROLL_YOU_WON = H .. "You won: %s"
+  LOOT_ROLL_ALL_PASSED = H .. "Everyone passed on: %s"
 
   local function metadata(addon, field)
     local entry = WOW.metadata[addon]
