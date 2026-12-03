@@ -13,11 +13,18 @@ def test_loads_fixture(fixture_root):
     assert ds.specs["HUNTER_MARKSMANSHIP"].conversions is None
     assert ds.specs["HUNTER_MARKSMANSHIP"].spec_ids == [1484]
     assert ds.specs["MAGE_FROST"].spec_ids == []
-    assert ds.sources["HUNTER_MARKSMANSHIP"][0].order[0] == ["AGI"]
-    assert ds.sources["HUNTER_MARKSMANSHIP"][0].caps == {"HIT": 9}
-    frost = ds.sources["MAGE_FROST"][0]
-    assert frost.kind == "weights" and frost.order == [] and frost.standin is False
-    assert frost.note == "" and frost.caps == {}
+    mm, frost = ds.specs["HUNTER_MARKSMANSHIP"], ds.specs["MAGE_FROST"]
+    assert (mm.upstream_spec_id, mm.spell_ratings, mm.weapon_dps_from, mm.caps) == (
+        2, False, "RangedDps", {"HIT": 9})
+    assert (frost.upstream_spec_id, frost.spell_ratings, frost.weapon_dps_from, frost.caps) == (
+        3, True, "MeleeDps", {})
+    up = ds.upstream
+    assert (up.repo, up.version, up.commit_date, up.path) == (
+        "example/pawn-forever", "9.9.9", "2026-01-02", "Pawn_Forever/Weights.lua")
+    assert up.sha == "0123456789abcdef0123456789abcdef01234567"
+    assert set(up.bands) == {("HUNTER", 2), ("HUNTER", 3), ("MAGE", 3)}
+    assert up.bands[("MAGE", 3)]["max"]["CritRating"] == 8.5
+    assert not hasattr(ds, "sources")
 
 
 def _edit(root, rel, old, new):
@@ -27,24 +34,45 @@ def _edit(root, rel, old, new):
     p.write_text(text.replace(old, new, 1))
 
 
-def _m_unknown_stat(r):
-    _edit(r, "sources/HUNTER_MARKSMANSHIP.toml", '["HIT"]', '["FOO"]')
+def _m_unknown_upstream_spec(r):
+    _edit(r, "specs.toml", "upstream_spec_id = 3", "upstream_spec_id = 9")
 
 
-def _m_no_sources(r):
-    (r / "statdata/sources/MAGE_FROST.toml").unlink()
+def _m_dup_upstream_spec(r):
+    _edit(r, "specs.toml", "upstream_spec_id = 3", "upstream_spec_id = 2")
+    _edit(r, "specs.toml", 'class = "MAGE"', 'class = "HUNTER"')
 
 
-def _m_dup_stat(r):
-    _edit(r, "sources/HUNTER_MARKSMANSHIP.toml", '["HIT"]', '["AGI"]')
+def _m_bad_weapon_dps_from(r):
+    _edit(r, "specs.toml", 'weapon_dps_from = "RangedDps"', 'weapon_dps_from = "Dps"')
 
 
-def _m_bad_date(r):
-    _edit(r, "sources/HUNTER_MARKSMANSHIP.toml", "2026-11-12", "12/11/2026")
+def _m_cap_unknown_stat(r):
+    _edit(r, "specs.toml", "caps = { HIT = 9 }", "caps = { FOO = 9 }")
 
 
-def _m_empty_weights(r):
-    _edit(r, "sources/MAGE_FROST.toml", "weights = { SPELL_DAMAGE = 1.0, SPELL_CRIT = 0.8, SPELL_HIT = 1.2 }", "weights = {}")
+def _m_cap_not_number(r):
+    _edit(r, "specs.toml", "caps = { HIT = 9 }", 'caps = { HIT = "9" }')
+
+
+def _m_missing_upstream_spec_id(r):
+    _edit(r, "specs.toml", "upstream_spec_id = 3\n", "")
+
+
+def _m_spell_ratings_not_bool(r):
+    _edit(r, "specs.toml", "spell_ratings = true", "spell_ratings = 1")
+
+
+def _m_weights_malformed(r):
+    _edit(r, "pawn-forever/Weights.lua", "HitRating = 11.8,", "HitRating = abc,")
+
+
+def _m_source_missing_field(r):
+    _edit(r, "pawn-forever/source.toml", 'sha = "0123456789abcdef0123456789abcdef01234567"\n', "")
+
+
+def _m_weights_missing(r):
+    (r / "statdata/pawn-forever/Weights.lua").unlink()
 
 
 def _m_alias(r):
@@ -101,25 +129,11 @@ def _m_unknown_conv_stat(r):
     _edit(r, "classes.toml", "RAP = 2", "BAR = 2")
 
 
-def _m_unknown_weight_stat(r):
-    _edit(r, "sources/MAGE_FROST.toml", "SPELL_CRIT = 0.8", "FOO = 0.8")
-
-
-def _m_unknown_cap_stat(r):
-    _edit(r, "sources/HUNTER_MARKSMANSHIP.toml", "HIT = 9", "FOO = 9")
-
-
-def _m_unknown_source_key(r):
-    # a typo for `caps` must not silently drop the caps
-    _edit(r, "sources/HUNTER_MARKSMANSHIP.toml", "caps = { HIT = 9 }", "cap = { HIT = 9 }")
-
-
 @pytest.mark.parametrize("mutate,needle", [
-    (_m_unknown_stat, "unknown stat 'FOO'"),
-    (_m_no_sources, "no sources for spec"),
-    (_m_dup_stat, "listed twice"),
-    (_m_bad_date, "read_on must be YYYY-MM-DD"),
-    (_m_empty_weights, "weights must not be empty"),
+    (_m_dup_upstream_spec, "upstream spec HUNTER 2 used twice"),
+    (_m_cap_not_number, "cap for 'HIT' must be a number"),
+    (_m_missing_upstream_spec_id, "missing field 'upstream_spec_id'"),
+    (_m_spell_ratings_not_bool, "field 'spell_ratings' must be bool"),
     (_m_alias, "alias 'mm' used twice"),
     (_m_spec_ids_negative, "spec_ids must be a list of positive ints"),
     (_m_spec_ids_string, "spec_ids must be a list of positive ints"),
@@ -131,9 +145,6 @@ def _m_unknown_source_key(r):
     (_m_budget, "budget must be > 0"),
     (_m_unknown_class, "unknown class 'BARD'"),
     (_m_unknown_conv_stat, "unknown stat 'BAR'"),
-    (_m_unknown_weight_stat, "unknown stat 'FOO'"),
-    (_m_unknown_cap_stat, "unknown stat 'FOO'"),
-    (_m_unknown_source_key, "source #1: unknown field 'cap'"),
 ])
 def test_validation_errors(fixture_copy, mutate, needle):
     mutate(fixture_copy)
@@ -141,6 +152,46 @@ def test_validation_errors(fixture_copy, mutate, needle):
         load_dataset(fixture_copy)
     assert needle in str(e.value)
     assert str(e.value).startswith("statdata/")
+
+
+def _load_error(root):
+    with pytest.raises(DataError) as e:
+        load_dataset(root)
+    return str(e.value)
+
+
+def test_unknown_upstream_spec_is_an_error(fixture_copy):
+    _m_unknown_upstream_spec(fixture_copy)
+    msg = _load_error(fixture_copy)
+    assert msg.startswith("statdata/specs.toml: spec MAGE_FROST: ")
+    assert "MAGE 9" in msg
+
+
+def test_bad_weapon_dps_from_is_an_error(fixture_copy):
+    _m_bad_weapon_dps_from(fixture_copy)
+    msg = _load_error(fixture_copy)
+    assert msg.startswith("statdata/specs.toml: spec HUNTER_MARKSMANSHIP: ")
+    assert "weapon_dps_from must be 'MeleeDps' or 'RangedDps'" in msg
+
+
+def test_cap_on_unknown_stat_is_an_error(fixture_copy):
+    _m_cap_unknown_stat(fixture_copy)
+    msg = _load_error(fixture_copy)
+    assert msg.startswith("statdata/specs.toml: ")
+    assert "unknown stat 'FOO'" in msg and "HUNTER_MARKSMANSHIP" in msg
+
+
+@pytest.mark.parametrize("mutate,prefix,needle", [
+    (_m_weights_malformed, "statdata/pawn-forever/Weights.lua: ", "HitRating is not a number"),
+    (_m_source_missing_field, "statdata/pawn-forever/source.toml: ", "missing field 'sha'"),
+    (_m_weights_missing, "statdata/pawn-forever/Weights.lua: ", "file not found"),
+])
+def test_upstream_file_errors_carry_the_path(fixture_copy, mutate, prefix, needle):
+    mutate(fixture_copy)
+    with pytest.raises(DataError) as e:
+        load_dataset(fixture_copy)
+    assert str(e.value).startswith(prefix)
+    assert needle in str(e.value)
 
 
 def test_same_class_different_roles_may_share_spec_id(fixture_copy):

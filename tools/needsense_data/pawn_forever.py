@@ -13,6 +13,37 @@ _PAIR = re.compile(r"\s*(?P<k>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?P<v>[^,\s]+)\s*(?:
 _VERSION = re.compile(r"^##\s*Version:\s*(\S+)\s*$", re.MULTILINE)
 
 
+_DIRECT = {
+    "Strength": "STR", "Agility": "AGI", "Intellect": "INT", "Spirit": "SPI", "Stamina": "STA",
+    "Ap": "AP", "Rap": "RAP", "HasteRating": "HASTE",
+    "SpellDamage": "SPELL_DAMAGE", "Healing": "HEALING",
+    "FireSpellDamage": "FIRE_SPELL_DAMAGE", "FrostSpellDamage": "FROST_SPELL_DAMAGE",
+    "ArcaneSpellDamage": "ARCANE_SPELL_DAMAGE", "ShadowSpellDamage": "SHADOW_SPELL_DAMAGE",
+    "NatureSpellDamage": "NATURE_SPELL_DAMAGE", "HolySpellDamage": "HOLY_SPELL_DAMAGE",
+    "DefenseRating": "DEFENSE", "DodgeRating": "DODGE", "ParryRating": "PARRY",
+    "BlockRating": "BLOCK", "BlockValue": "BLOCK_VALUE", "Mp5": "MP5", "Hp5": "HP5",
+}
+WEAPON_DPS_KEYS = ("MeleeDps", "RangedDps")
+
+
+def map_stats(upstream: dict[str, float], spell_ratings: bool, weapon_dps_from: str) -> dict[str, float]:
+    """Translate one upstream band into NeedSense stat keys; stats we do not model are dropped."""
+    out: dict[str, float] = {}
+    for key, value in upstream.items():
+        if key in _DIRECT:
+            out[_DIRECT[key]] = value
+        elif key == "HitRating":
+            out["SPELL_HIT" if spell_ratings else "HIT"] = value
+        elif key == "CritRating":
+            out["SPELL_CRIT" if spell_ratings else "CRIT"] = value
+        elif key == "Armor":
+            out["ARMOR"] = value
+            out["ARMOR_BONUS"] = value
+        elif key == weapon_dps_from:
+            out["WEAPON_DPS"] = value
+    return out
+
+
 def _parse_band(body: str, who: str, band: str) -> dict[str, float]:
     out: dict[str, float] = {}
     pos = 0

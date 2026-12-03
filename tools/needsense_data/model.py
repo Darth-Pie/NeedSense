@@ -36,19 +36,20 @@ class Spec:
     aliases: list[str]
     conversions: dict[str, dict[str, float]] | None
     spec_ids: list[int]
+    upstream_spec_id: int
+    spell_ratings: bool
+    weapon_dps_from: str
+    caps: dict[str, float]
 
 
 @dataclass(frozen=True)
-class Source:
-    name: str
-    url: str
-    read_on: str
-    kind: str
-    order: list[list[str]]
-    weights: dict[str, float]
-    caps: dict[str, float]
-    standin: bool
-    note: str
+class Upstream:
+    repo: str
+    sha: str
+    version: str
+    commit_date: str
+    path: str
+    bands: dict[tuple[str, int], dict[str, dict[str, float]]]
 
 
 @dataclass(frozen=True)
@@ -56,4 +57,4 @@ class Dataset:
     stats: dict[str, Stat]
     classes: dict[str, ClassInfo]
     specs: dict[str, Spec]
-    sources: dict[str, list[Source]]
+    upstream: Upstream

@@ -2,6 +2,11 @@
 # (https://warcraft.wiki.gg/wiki/WoW_Forever: "talent trees and specs will be rebalanced");
 # I did not verify whether any tree changed role. Phase 0 will restructure if needed.
 # PRIEST_DISCIPLINE is classed HEALER per the brief. Both druid feral entries are tree 2.
+#
+# upstream_spec_id: Pawn Forever's specID within the class (statdata/pawn-forever/Weights.lua).
+# spell_ratings: hit and crit rating count as spell hit and spell crit (casters and healers).
+# weapon_dps_from: which upstream DPS key is WEAPON_DPS; "MeleeDps" unless set, hunters use ranged.
+# caps: stat caps, kept from the guide-consensus data (optional; none means no cap).
 
 [specs.WARRIOR_ARMS]
 class = "WARRIOR"
@@ -11,6 +16,9 @@ role = "DPS"
 tree = 1
 aliases = ["arms"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 1
+spell_ratings = false
+caps = { HIT = 8 }
 
 [specs.WARRIOR_FURY]
 class = "WARRIOR"
@@ -20,6 +28,9 @@ role = "DPS"
 tree = 2
 aliases = ["fury"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 2
+spell_ratings = false
+caps = { HIT = 8 }
 
 [specs.WARRIOR_PROTECTION]
 class = "WARRIOR"
@@ -29,6 +40,9 @@ role = "TANK"
 tree = 3
 aliases = ["prot", "protection", "tank"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 3
+spell_ratings = false
+caps = { DEFENSE = 440, HIT = 8 }
 
 [specs.PALADIN_HOLY]
 class = "PALADIN"
@@ -38,6 +52,8 @@ role = "HEALER"
 tree = 1
 aliases = ["holy", "heal", "healer"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 1
+spell_ratings = true
 
 [specs.PALADIN_PROTECTION]
 class = "PALADIN"
@@ -47,6 +63,9 @@ role = "TANK"
 tree = 2
 aliases = ["prot", "protection", "tank"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 2
+spell_ratings = false
+caps = { DEFENSE = 440, HIT = 8 }
 
 [specs.PALADIN_RETRIBUTION]
 class = "PALADIN"
@@ -56,6 +75,9 @@ role = "DPS"
 tree = 3
 aliases = ["ret", "retri", "retribution"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 3
+spell_ratings = false
+caps = { HIT = 8 }
 
 [specs.HUNTER_BEAST_MASTERY]
 class = "HUNTER"
@@ -67,6 +89,10 @@ tree = 1
 # alias with a space can never be typed.
 aliases = ["bm", "beast", "beastmastery"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 1
+spell_ratings = false
+weapon_dps_from = "RangedDps"
+caps = { HIT = 9 }
 
 [specs.HUNTER_MARKSMANSHIP]
 class = "HUNTER"
@@ -76,6 +102,10 @@ role = "DPS"
 tree = 2
 aliases = ["mm", "marks", "marksmanship"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 2
+spell_ratings = false
+weapon_dps_from = "RangedDps"
+caps = { HIT = 9 }
 
 [specs.HUNTER_SURVIVAL]
 class = "HUNTER"
@@ -85,6 +115,9 @@ role = "DPS"
 tree = 3
 aliases = ["surv", "survival"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 3
+spell_ratings = false
+caps = { HIT = 9 }
 
 [specs.ROGUE_ASSASSINATION]
 class = "ROGUE"
@@ -94,6 +127,8 @@ role = "DPS"
 tree = 1
 aliases = ["assn", "assa", "assassination", "mutilate"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 1
+spell_ratings = false
 
 [specs.ROGUE_COMBAT]
 class = "ROGUE"
@@ -103,6 +138,8 @@ role = "DPS"
 tree = 2
 aliases = ["combat", "swords", "daggers"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 2
+spell_ratings = false
 
 [specs.ROGUE_SUBTLETY]
 class = "ROGUE"
@@ -112,6 +149,8 @@ role = "DPS"
 tree = 3
 aliases = ["sub", "subtlety"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 3
+spell_ratings = false
 
 [specs.PRIEST_DISCIPLINE]
 class = "PRIEST"
@@ -121,6 +160,8 @@ role = "HEALER"
 tree = 1
 aliases = ["disc", "discipline"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 1
+spell_ratings = true
 
 [specs.PRIEST_HOLY]
 class = "PRIEST"
@@ -130,6 +171,8 @@ role = "HEALER"
 tree = 2
 aliases = ["holy", "heal", "healer"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 2
+spell_ratings = true
 
 [specs.PRIEST_SHADOW]
 class = "PRIEST"
@@ -139,6 +182,8 @@ role = "DPS"
 tree = 3
 aliases = ["shadow", "sp"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 3
+spell_ratings = true
 
 [specs.SHAMAN_ELEMENTAL]
 class = "SHAMAN"
@@ -148,6 +193,9 @@ role = "DPS"
 tree = 1
 aliases = ["ele", "elemental", "elem"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 1
+spell_ratings = true
+caps = { SPELL_HIT = 17 }
 
 [specs.SHAMAN_ENHANCEMENT]
 class = "SHAMAN"
@@ -157,6 +205,9 @@ role = "DPS"
 tree = 2
 aliases = ["enh", "enhance", "enhancement"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 2
+spell_ratings = false
+caps = { HIT = 17 }
 
 [specs.SHAMAN_RESTORATION]
 class = "SHAMAN"
@@ -166,6 +217,8 @@ role = "HEALER"
 tree = 3
 aliases = ["resto", "restoration", "heal", "healer"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 3
+spell_ratings = true
 
 [specs.MAGE_ARCANE]
 class = "MAGE"
@@ -175,6 +228,9 @@ role = "DPS"
 tree = 1
 aliases = ["arcane"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 1
+spell_ratings = true
+caps = { SPELL_HIT = 17 }
 
 [specs.MAGE_FIRE]
 class = "MAGE"
@@ -184,6 +240,9 @@ role = "DPS"
 tree = 2
 aliases = ["fire"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 2
+spell_ratings = true
+caps = { SPELL_HIT = 17 }
 
 [specs.MAGE_FROST]
 class = "MAGE"
@@ -193,6 +252,9 @@ role = "DPS"
 tree = 3
 aliases = ["frost"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 3
+spell_ratings = true
+caps = { SPELL_HIT = 17 }
 
 [specs.WARLOCK_AFFLICTION]
 class = "WARLOCK"
@@ -202,6 +264,9 @@ role = "DPS"
 tree = 1
 aliases = ["affl", "aff", "affliction"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 1
+spell_ratings = true
+caps = { SPELL_HIT = 17 }
 
 [specs.WARLOCK_DEMONOLOGY]
 class = "WARLOCK"
@@ -211,6 +276,9 @@ role = "DPS"
 tree = 2
 aliases = ["demo", "demonology"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 2
+spell_ratings = true
+caps = { SPELL_HIT = 17 }
 
 [specs.WARLOCK_DESTRUCTION]
 class = "WARLOCK"
@@ -220,6 +288,9 @@ role = "DPS"
 tree = 3
 aliases = ["destro", "destruction"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 3
+spell_ratings = true
+caps = { SPELL_HIT = 17 }
 
 [specs.DRUID_BALANCE]
 class = "DRUID"
@@ -229,6 +300,9 @@ role = "DPS"
 tree = 1
 aliases = ["balance", "boomkin", "boomy", "moonkin"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 1
+spell_ratings = true
+caps = { SPELL_HIT = 17 }
 
 [specs.DRUID_FERAL_TANK]
 class = "DRUID"
@@ -238,6 +312,9 @@ role = "TANK"
 tree = 2
 aliases = ["bear", "tank", "feraltank"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 3
+spell_ratings = false
+caps = { DEFENSE = 440, HIT = 8 }
 
 [specs.DRUID_FERAL_DPS]
 class = "DRUID"
@@ -247,6 +324,9 @@ role = "DPS"
 tree = 2
 aliases = ["cat", "feral", "feraldps"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 2
+spell_ratings = false
+caps = { HIT = 8.5 }
 
 [specs.DRUID_RESTORATION]
 class = "DRUID"
@@ -256,6 +336,8 @@ role = "HEALER"
 tree = 3
 aliases = ["resto", "restoration", "heal", "healer"]
 spec_ids = []  # filled from probe pass 2 (Plan 2 Task 14)
+upstream_spec_id = 4
+spell_ratings = true
 
 # School spell damage floors (run 4, owner's decision 2026-12-02). A caster whose spells
 # are of one school gets all of a point of that school's damage, the same as a point of

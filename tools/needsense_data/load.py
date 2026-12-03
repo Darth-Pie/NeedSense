@@ -1,18 +1,15 @@
 from __future__ import annotations
 
-import re
 import tomllib
 from pathlib import Path
 
-from .model import ClassInfo, Dataset, Source, Spec, Stat
+from .model import ClassInfo, Dataset, Spec, Stat, Upstream
+from .pawn_forever import WEAPON_DPS_KEYS, parse_weights
 
 ARMOR_TYPES = ("CLOTH", "LEATHER", "MAIL", "PLATE")
 ROLES = ("TANK", "HEALER", "DPS")
-KINDS = ("rank", "weights")
-# Every field a [[source]] entry may have; anything else is a typo (a `cap`
-# for `caps` would silently drop the caps).
-SOURCE_FIELDS = ("name", "url", "read_on", "kind", "order", "weights", "caps", "standin", "note")
-_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+UPSTREAM_SOURCE = "statdata/pawn-forever/source.toml"
+UPSTREAM_WEIGHTS = "statdata/pawn-forever/Weights.lua"
 
 
 class DataError(Exception):
@@ -96,9 +93,10 @@ def _load_classes(root, stats):
     return out
 
 
-def _load_specs(root, stats, classes):
+def _load_specs(root, stats, classes, bands):
     rel = "statdata/specs.toml"
     out = {}
+    upstream_ids = {}  # (class, upstream spec id) -> spec id
     aliases = {}  # (class, alias) -> spec id
     spec_ids = {}  # Forever specialization id -> [(spec id, class, role)]
     for sid, t in _read(root, rel).get("specs", {}).items():
@@ -137,68 +135,50 @@ def _load_specs(root, stats, classes):
         conv = t.get("conversions")
         if conv is not None:
             conv = _conversions(rel, conv, stats, f"spec {sid}")
+        up_id = _req(rel, t, "upstream_spec_id", int, w)
+        if (cls, up_id) not in bands:
+            raise DataError(f"{rel}: {w}upstream spec {cls} {up_id} not in {UPSTREAM_WEIGHTS}")
+        if (cls, up_id) in upstream_ids:
+            raise DataError(f"{rel}: {w}upstream spec {cls} {up_id} used twice "
+                            f"(also {upstream_ids[(cls, up_id)]})")
+        upstream_ids[(cls, up_id)] = sid
+        spell_ratings = _req(rel, t, "spell_ratings", bool, w)
+        weapon_dps_from = t.get("weapon_dps_from", "MeleeDps")
+        if weapon_dps_from not in WEAPON_DPS_KEYS:
+            raise DataError(f"{rel}: {w}weapon_dps_from must be 'MeleeDps' or 'RangedDps'")
+        caps = t.get("caps", {})
+        if not isinstance(caps, dict):
+            raise DataError(f"{rel}: {w}caps must be a table")
+        caps = dict(caps)
+        for s, v in caps.items():
+            _check_stat(rel, stats, s, w.rstrip(": "))
+            if not _num(v):
+                raise DataError(f"{rel}: {w}cap for '{s}' must be a number")
         out[sid] = Spec(sid, cls, _req(rel, t, "name", str, w), _req(rel, t, "short", str, w),
-                        role, tree, al, conv, list(ids))
+                        role, tree, al, conv, list(ids), up_id, spell_ratings, weapon_dps_from, caps)
     return out
 
 
-def _load_sources(root, stats, specs):
-    out = {}
-    for sid in specs:
-        rel = f"statdata/sources/{sid}.toml"
-        if not (root / rel).exists():
-            raise DataError(f"{rel}: no sources for spec {sid}")
-        entries = _read(root, rel).get("source", [])
-        if not entries:
-            raise DataError(f"{rel}: no sources for spec {sid}")
-        lst = []
-        for i, t in enumerate(entries, 1):
-            w = f"source #{i}: "
-            for key in t:
-                if key not in SOURCE_FIELDS:
-                    raise DataError(f"{rel}: {w}unknown field '{key}'")
-            read_on = _req(rel, t, "read_on", str, w)
-            if not _DATE.match(read_on):
-                raise DataError(f"{rel}: {w}read_on must be YYYY-MM-DD")
-            kind = _req(rel, t, "kind", str, w)
-            if kind not in KINDS:
-                raise DataError(f"{rel}: {w}kind must be 'rank' or 'weights'")
-            order, weights = [], {}
-            if kind == "rank":
-                order = [list(tier) for tier in _req(rel, t, "order", list, w)]
-                if not order or any(not tier for tier in order):
-                    raise DataError(f"{rel}: {w}order must not be empty")
-                seen = set()
-                for tier in order:
-                    for s in tier:
-                        _check_stat(rel, stats, s, w.rstrip(": "))
-                        if s in seen:
-                            raise DataError(f"{rel}: {w}stat '{s}' listed twice in order")
-                        seen.add(s)
-            else:
-                weights = dict(_req(rel, t, "weights", dict, w))
-                if not weights:
-                    raise DataError(f"{rel}: {w}weights must not be empty")
-                for s, v in weights.items():
-                    _check_stat(rel, stats, s, w.rstrip(": "))
-                    if not _num(v):
-                        raise DataError(f"{rel}: {w}weight for '{s}' must be a number")
-            caps = dict(t.get("caps", {}))
-            for s, v in caps.items():
-                _check_stat(rel, stats, s, w.rstrip(": "))
-                if not _num(v):
-                    raise DataError(f"{rel}: {w}cap for '{s}' must be a number")
-            lst.append(Source(_req(rel, t, "name", str, w), _req(rel, t, "url", str, w), read_on,
-                              kind, order, weights, caps, bool(t.get("standin", False)),
-                              str(t.get("note", ""))))
-        out[sid] = lst
-    return out
+def _load_upstream(root):
+    rel = UPSTREAM_SOURCE
+    t = _read(root, rel)
+    fields = [_req(rel, t, k, str) for k in ("repo", "sha", "version", "commit_date", "path")]
+    path = root / UPSTREAM_WEIGHTS
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise DataError(f"{UPSTREAM_WEIGHTS}: file not found") from None
+    try:
+        bands = parse_weights(text)
+    except ValueError as e:
+        raise DataError(f"{UPSTREAM_WEIGHTS}: {e}") from None
+    return Upstream(*fields, bands)
 
 
 def load_dataset(root: Path) -> Dataset:
     root = Path(root)
     stats = _load_stats(root)
     classes = _load_classes(root, stats)
-    specs = _load_specs(root, stats, classes)
-    sources = _load_sources(root, stats, specs)
-    return Dataset(stats, classes, specs, sources)
+    upstream = _load_upstream(root)
+    specs = _load_specs(root, stats, classes, upstream.bands)
+    return Dataset(stats, classes, specs, upstream)
