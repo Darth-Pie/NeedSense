@@ -1,0 +1,8 @@
+# Pinned copy of Pawn Forever's generated weights (MIT, see LICENSE).
+# Weights.lua is verbatim from upstream at this sha; refresh it by changing these fields
+# and re-downloading, never by editing the copy.
+repo = "turlockmike/pawn-forever"
+sha = "a788ded74de8f722d25f01ba5e12fef9f87eee51"
+version = "1.4.0"
+commit_date = "2026-12-01"
+path = "Pawn_Forever/Weights.lua"
