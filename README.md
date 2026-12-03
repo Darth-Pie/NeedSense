@@ -3,11 +3,12 @@
 NeedSense is a World of Warcraft: Forever addon (Lua 5.1), in development.
 The goal: when a Bind-on-Pickup item comes up for a group roll, it works out who the item is
 the biggest upgrade for, by loot spec and by gear build, and posts a short,
-neutral recommendation in party or raid chat ("close call" when the guides
-disagree). It also remembers players who rolled Need on items that were far
+neutral recommendation in party or raid chat ("close call" when the gap
+between two players is too small to call). It also remembers players who rolled Need on items that were far
 better for someone else, and warns you privately when you group with them
-again. Its stat values are an average of published Forever stat guides,
-built into `Data/` by a Python generator. The repository root is the
+again. Its stat weights come from the Pawn Forever add-on (built in, nothing to
+install): leveling weights below level 60, max-level weights at 60. A Python
+generator builds them into `Data/`. The repository root is the
 shipped addon folder.
 
 **Status:** Plans 1 and 2 are done: the offline decision engine (`Core/`), the stat-data generator and data, the in-game probe (`probe/`), and the in-game advisor (roll detection, chat posting, the hub window). The in-game checks in [docs/forever-client-notes.md](docs/forever-client-notes.md) are still to be run. Reputation tracking is Plan 3, so it is not live yet.
