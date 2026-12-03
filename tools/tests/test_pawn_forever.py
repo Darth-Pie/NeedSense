@@ -333,6 +333,38 @@ def test_unit_jumps_denominator_counts_only_specs_weighing_the_stat():
     assert unit_jumps(old, new) == ["CritRating"]
 
 
+def _crit(pairs: list[tuple[float, float]]) -> tuple[dict, dict]:
+    old = {i: {"max": {"CritRating": a}} for i, (a, _) in enumerate(pairs)}
+    new = {i: {"max": {"CritRating": b}} for i, (_, b) in enumerate(pairs)}
+    return old, new
+
+
+def test_unit_jumps_zero_weight_specs_do_not_dilute_the_denominator():
+    old, new = _crit([(1.0, 10.0), (1.0, 10.0), (0, 0), (0, 0)])
+    assert unit_jumps(old, new) == ["CritRating"]
+
+
+def test_unit_jumps_zero_weight_specs_do_not_inflate_the_denominator_either():
+    old, new = _crit([(1.0, 10.0), (1.0, 1.0), (0, 0), (0, 0)])
+    assert unit_jumps(old, new) == []
+    old, new = _crit([(1.0, 10.0), (1.0, 1.0), (1.0, 1.0), (0, 0)])
+    assert unit_jumps(old, new) == []
+
+
+def test_unit_jumps_exactly_half_is_not_flagged():
+    old, new = _crit([(1.0, 10.0), (1.0, 10.0), (1.0, 1.0), (1.0, 1.0)])
+    assert unit_jumps(old, new) == []
+
+
+def test_unit_jumps_ratio_exactly_at_the_factor_counts_in_both_directions():
+    old, new = _crit([(1.0, 5.0), (1.0, 5.0)])
+    assert unit_jumps(old, new) == ["CritRating"]
+    old, new = _crit([(5.0, 1.0), (5.0, 1.0)])
+    assert unit_jumps(old, new) == ["CritRating"]
+    old, new = _crit([(1.0, 4.9), (1.0, 4.9)])
+    assert unit_jumps(old, new) == []
+
+
 def test_latest_commit_reads_sha_date_and_first_message_line():
     seen = []
 
