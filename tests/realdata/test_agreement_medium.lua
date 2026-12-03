@@ -57,9 +57,11 @@ end
 
 -- Rule 1 on the shipped data: the roller reads under rollerMaxPct (5) and the
 -- best other at least bigUpgradePct (15), so a record needs a gap above 10,
--- which already clears the 7.5 margin. A lead of 6 points never records; a
--- lead above 10 does. (The margin itself is never the binding condition here.)
-function TestRealAgreementMedium:test_rule1_needs_more_than_7_5_points()
+-- which already clears the 7.5 margin. A lead of 6 points leaves the other at
+-- +10.7%, so it fails the 15% threshold, not the margin; a lead of 11 records.
+-- The two cases pin those thresholds (5% and 15%). The margin itself is never
+-- the binding condition here (the test passes with every spec at "high").
+function TestRealAgreementMedium:test_rule1_record_needs_a_big_upgrade_so_the_margin_never_binds()
   local d = H.data()
   local ring = sdRing()
   local roller = mage("Roller", 191) -- +4.7%
