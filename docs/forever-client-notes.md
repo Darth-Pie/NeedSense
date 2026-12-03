@@ -313,7 +313,7 @@ For the loot recap, the Loot page and the minimap menu. The step-by-step version
 - **Finding:**
 - **Evidence:**
 
-**33.** **Action:** two NeedSense users in one group, then a Group Loot drop. Each types `/run local R=NeedSenseDB.loot.runs local r=R[#R] if r then local h={} for i,x in ipairs(r.rolls) do h[#h+1]=tostring(x.handle) end print(table.concat(h,", ")) end` (paste as one line). **Expected:** both clients show the same handle numbers for the same rolls, in the same order, and a handle never repeats in one session. If they differ, the shared recap can't tell which rolls it already has; it falls back to boss + item + winner, and that is worth knowing. Send back: both printed lines, side by side.
+**33.** **Action:** two NeedSense users in one group, then a Group Loot drop. Each types `/run local R=NeedSenseDB.loot.runs local r=R[#R] if r then local h={} for i,x in ipairs(r.rolls) do h[#h+1]=tostring(x.handle) end print(table.concat(h,", ")) end` (paste as one line). **Expected:** both clients show the same handle numbers for the same rolls, in the same order, and a handle never repeats in one session. If they differ, the shared recap can't tell which rolls it already has; it falls back to boss + item + winner for boss drops, and a shared trash roll can then show twice, so that is worth knowing. Send back: both printed lines, side by side.
 - **Finding:**
 - **Evidence:**
 
@@ -325,7 +325,7 @@ For the loot recap, the Loot page and the minimap menu. The step-by-step version
 - **Finding:**
 - **Evidence:**
 
-**36.** **Action:** click the minimap button with the right mouse button, then **Test an item…**; then type a few words and shift-click an item from your bags. **Expected:** the chat box opens with `/ns test ` already in it, with the cursor after the space, and shift-clicking an item adds its link so Enter prints a verdict. If the chat box does not open, chat shows `NeedSense: Usage: /ns test <shift-click an item>` instead: record that. Send back: a screenshot of the open chat box.
+**36.** **Action:** click the minimap button with the right mouse button, then **Test an item…**; then type a few words and shift-click an item from your bags. **Expected:** the chat box opens with `/ns test ` already in it, with the cursor after the space, and shift-clicking an item adds its link so Enter prints a verdict. If the chat box does not open, chat shows `NeedSense Usage: /ns test <shift-click an item>` (after the NeedSense icon) instead: record that. Send back: a screenshot of the open chat box.
 - **Finding:**
 - **Evidence:**
 

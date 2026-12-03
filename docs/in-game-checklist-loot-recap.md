@@ -1,9 +1,15 @@
 # In-game check: loot recap, notices, Loot page, sharing and class icons
 
-For the loot-recap work (the `feat/loot-recap` branch). Mark each step, and take a screenshot where
-it says 📸. Send the screenshots, any chat lines it asks for, and anything that looked wrong. The minimap menu has its
-own list: `in-game-checklist-minimap.md`, step 7. The numbered checks 31 to 39 in `forever-client-notes.md` are the
-same facts in short form; this list is the order to do them in.
+For `main` at commit 1de7fc2 (version `0.2.0-dev`). None of these steps has been run in game yet. Do the minimap list
+(`in-game-checklist-minimap.md`) first: this one uses its menu. Mark each step, and take a screenshot where it says 📸.
+Send the screenshots, any chat lines it asks for, and anything that looked wrong. The numbered checks 31 to 39 in
+`forever-client-notes.md` are the same facts in short form; this list is the order to do them in.
+
+Suggested order: steps 0 and 1 alone (five minutes); steps 2 to 6, 8 and 9 in one dungeon run with any group; step 7
+when a friend with NeedSense can join you.
+
+NeedSense's own chat lines start with a small die icon and a purple `NeedSense`. Below, they are written without the
+icon, as `NeedSense <text>`.
 
 The names below (Zed, Kaelith) are made up. You'll see your own group's names.
 
@@ -24,7 +30,7 @@ The names below (Zed, Kaelith) are made up. You'll see your own group's names.
 ## 2. Loot notices
 Run a dungeon. Keep notes of the lines NeedSense prints to your own chat.
 - [ ] After a boss's loot is rolled and a few seconds pass, one line prints:
-      `NeedSense  <boss>: <n> items, <k> to you. [Loot recap]`. It prints once per boss, not once per item. 📸
+      `NeedSense <boss>: <n> items, <k> to you. [Loot recap]`. It prints once per boss, not once per item. 📸
       The boss name is the real one (not `Boss 123`). If it says `Boss <number>`, write that number down.
 - [ ] Trash drops (no boss) print no notice.
 - [ ] Click `[Loot recap]` in the line: the NeedSense window opens on the Loot page. No red error, and no empty
@@ -35,6 +41,8 @@ Run a dungeon. Keep notes of the lines NeedSense prints to your own chat.
       NeedSense, with the entry you used and whether you were in combat. 📸
 - [ ] Walk out of the dungeon: `Left <dungeon>: <n> items, <k> to you, <m> Need rolls marked. [Loot recap]` prints
       (the `<m>` part is missing when nobody was marked). The dungeon name is the real one. 📸
+- [ ] If the group goes on to a second dungeon (or back into the same one) and leaves it before any roll there: no
+      `Left …` line prints, and in particular none that names the first dungeon.
 - [ ] In the minimap menu, untick `Boss loot notice`, kill another boss: no boss line. Untick `Leaving-instance
       notice`, leave: no `Left …` line. Tick both back on.
 
@@ -53,13 +61,20 @@ Open it from the minimap menu (**Loot recap**), `/ns loot`, or the link.
 - [ ] The Need choice shown is right. NeedSense learned its roll-line wording from a classic-style guess for Need (no
       example had been seen on this client): compare a few Need rows with what you saw in the roll window or in chat.
       If a Need roller shows as `Greed` or as nobody, copy that player's roll lines out of chat word for word.
-- [ ] A roll still open shows `Rolling` or `still rolling`; a roll everyone passed shows `Everyone passed`.
+- [ ] Someone who chose Need on an item they can't use (for example plate on a mage) appears in the dim line as
+      `<name> can't use (Need)`, whether or not they won. If you see it, 📸.
+- [ ] A roll still open shows `Rolling` or `still rolling`; a roll everyone passed shows `Everyone passed`. Once the
+      winner's line is in chat, the row shows the winner, never `Rolling`: if a row stays on `Rolling` after the item
+      was won, 📸 it and copy that roll's chat lines.
 - [ ] Scroll the page with the mouse wheel and the scroll bar: smooth, nothing flickers.
 
 ## 4. Marks
 Marks are the orange lines for a Need roll on an item that was far better for someone else.
 - [ ] If someone Needed an item that helped another player much more, their row has an orange line such as
-      `Zed: Needed at +2% while Kaelith gained +22%`, or `Needed when it was no upgrade for anyone`. 📸 Marks are for
+      `Zed: Needed at +2% while Kaelith gained +22%`, or `Needed when it was no upgrade for anyone`. When the item's
+      stats suit the roller's spec badly, the mark adds `(stats a poor fit)`, for example
+      `Zed: Needed at +30% (stats a poor fit) while Kaelith gained +22%`. A mark with a higher number for the roller
+      and no `(stats a poor fit)` is wrong. 📸 Marks are for
       your eyes only: check none of them appears in group chat, in **Post**, in **Copy**, or in any whisper.
 - [ ] If no such roll happens, write "no marked roll in this run" in your notes. That is a result too.
 
@@ -77,11 +92,12 @@ Marks are the orange lines for a Need roll on an item that was far better for so
 ## 6. Leaving, relogging and reloading
 - [ ] Reload mid-run (`/reload`) while in the group: the Loot page still has every roll.
 - [ ] **Quit and log in again** (a full relog, not `/reload`) while still in the same group: the Loot page still has
-      the rolls. It needs a group you were in before, with the same people. Look at it about 15 seconds after the
-      world loads. 📸 This is the one that depends on how slow your login is; if the rolls are gone, say how long the
-      login took and whether the group list was complete.
+      the rolls. It needs a group you were in before, with the same people. NeedSense waits up to 10 seconds after the
+      world loads for the group list before it decides; look at the page about 15 seconds after the world loads. 📸
+      This is the one that depends on how slow your login is; if the rolls are gone, say how long the login took and
+      whether the group list was complete.
 - [ ] After that relog, a new roll is added to the same list.
-- [ ] Leave the group: the Loot page is empty and the notice doesn't print. Join another group: still empty.
+- [ ] Leave the group while outside the dungeon: the Loot page is empty. Join another group: still empty.
 - [ ] If you can: log out in a group, have the group disband while you are away, log in alone: the Loot page is
       empty.
 
@@ -89,16 +105,21 @@ Marks are the orange lines for a Need roll on an item that was far better for so
 Two people, both running NeedSense with `Post advice in group chat` on, in one dungeon group. Call them A and B.
 - [ ] A and B run a boss together. Compare the Loot page on both: the same rolls, in the same order. 📸 each
 - [ ] B steps out of range (or out of the instance) while A's group rolls on an item, then comes back. B's Loot page
-      still lists the roll (the choices and winner come from the loot lines B received), and its gains show `?`.
+      still lists the roll with its winner, not `Rolling` (the choices and winner come from the loot lines B received),
+      and its gains show `?`.
 - [ ] Handles: both type this as one line, and compare the numbers:
       `/run local R=NeedSenseDB.loot.runs local r=R[#R] if r then local h={} for i,x in ipairs(r.rolls) do h[#h+1]=tostring(x.handle) end print(table.concat(h,", ")) end`
       The same roll should have the same number on both clients, and no number should repeat on one client. Send both
       lines.
-- [ ] A joins mid-run, or B logs in again in the instance. After about half a minute the newcomer's Loot page fills in
-      with the rolls it missed. They carry no gains (`?`) and no marks. 📸
-- [ ] Count check (the share messages are paced to fit the client's limit on hidden messages): once the newcomer's
-      page has stopped filling in (wait a full minute after it starts), both type this as one line and send both
-      numbers. With no roll still open, the newcomer's count should equal the other's; fewer means some share
+- [ ] The main case: B joins mid-run. B is invited while **outside** the dungeon, then walks or teleports in. Within
+      about half a minute of zoning in, B's Loot page fills in with the rolls it missed. They carry no gains (`?`) and
+      no marks. 📸 Players who were in the group earlier but have left show by their name, not as `?`.
+- [ ] Also try: B logs in again while inside the instance; B gets the missed rolls the same way.
+- [ ] The rolls B received may sit at the bottom of B's list (a boss shared to B can show as the newest section even
+      if it was killed first). That is known; note it, but it is not a failure. Missing rolls or wrong winners are.
+- [ ] Count check (the share messages are paced to fit the client's limit on hidden messages: 4 at once, then 1 a
+      second): once the newcomer's page has stopped filling in (wait about one second per missed roll, plus half a
+      minute), both type this as one line and send both numbers. With no roll still open, the newcomer's count should equal the other's; fewer means some share
       messages were dropped.
       `/run local R=NeedSenseDB.loot.runs local r=R[#R] print(r and #r.rolls or 0)`
 - [ ] A raid-size roll (many players): the newcomer gets all of its choices, none missing. (The share messages are
@@ -107,7 +128,8 @@ Two people, both running NeedSense with `Post advice in group chat` on, in one d
       don't, say how many seconds after the world loaded the group request went out; a reply can be missed when it
       lands before the first check.
 - [ ] B unticks `Post advice in group chat` and then joins late: B gets nothing from A and keeps only what it saw
-      itself. That is meant, not a failure.
+      itself. That is meant, not a failure. Then B ticks it again while inside: B asks again, and within about half a
+      minute gets the missed rolls.
 - [ ] The announcer turns `Post advice in group chat` off: the other user posts the next BoP verdict at once, with no
       2-second wait (check 39).
 - [ ] A recap posted by one NeedSense user (the `[NeedSense recap]` line) does not make another copy go quiet on that
