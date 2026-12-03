@@ -375,3 +375,8 @@ The Dungeon Set 1 and 2 pieces (Feralheart, Shadowcraft, Magister's and the rest
 **42.** **Action:** `/ns test` on an item with a Forever affix that gives a percentage of healing and damage, hit, critical strike or critical damage. **Expected:** if NeedSense can't read the line, the verdict ends with `(has an effect not scored)` and a `not scored:` line shows it. Send back: every affix line, word for word, with whether it was scored.
 - **Finding:**
 - **Evidence:**
+
+**43.** The roll-line globals (2026-12-03, after a run where every recap said "everyone passed").
+- **Finding:** the client's `LOOT_ROLL_*` globals begin with the history link, so the handle is their first argument: `LOOT_ROLL_WON = "|HlootHistory:%d|h[Loot]|h: %s won: %s"`, `LOOT_ROLL_GREED = "|HlootHistory:%d|h[Loot]|h: %s has selected Greed for: %s"`. LootChat built its patterns as if they were the classic `"%s won: %s"`, so no roll line matched: no choice and no winner was recorded. Fixed: LootChat removes the link from the format as it does from the line. The other nine globals are assumed to follow the same form; LootChat reads either form.
+- **Evidence:** `/dump LOOT_ROLL_WON` and `/dump LOOT_ROLL_GREED` in game (screenshot, 2026-12-03).
+- **Still to check:** `/dump LOOT_ROLL_ALL_PASSED` and `/dump LOOT_ROLL_ROLLED_NEED`.

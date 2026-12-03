@@ -40,8 +40,20 @@ end
 -- of the i-th capture in the line. Text between placeholders is literal; %s
 -- becomes (.-) (name, or an item with text after it) or (.+) (the last
 -- placeholder), %d becomes (%d+).
+-- The Forever client's globals begin with the history link itself (/dump, 2026-12-03):
+--   LOOT_ROLL_WON = "|HlootHistory:%d|h[Loot]|h: %s won: %s"
+-- Parse removes that link from the line before matching, so it is removed from the format too; its %d (the
+-- handle) is argument 1, so a numbered placeholder after it (%3$s) counts from the one after it.
+local LINK_FORMAT = "^|HlootHistory:%%%d*%$?d|h%[.-%]|h"
+
 local function compile(format, roles)
   if type(format) ~= "string" or format == "" then return nil end
+  local offset = 0
+  local linkEnd = select(2, format:find(LINK_FORMAT))
+  if linkEnd then
+    format = format:sub(linkEnd + 1):gsub("^[:%s]+", "")
+    offset = 1
+  end
   local parts, order, argCount = {}, {}, 0
   local pos = 1
   while true do
@@ -52,7 +64,7 @@ local function compile(format, roles)
       parts[#parts + 1] = "%%"
     else
       argCount = argCount + 1
-      local arg = tonumber(num) or argCount
+      local arg = tonumber(num) and (tonumber(num) - offset) or argCount
       order[#order + 1] = roles[arg]
       parts[#parts + 1] = conv == "d" and "(%d+)" or "(.-)"
     end
