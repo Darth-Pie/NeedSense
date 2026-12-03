@@ -63,6 +63,8 @@ def test_golden_is_valid_lua(tmp_path):
         "assert(type(mm.weights.AGI) == 'number' and type(mm.scores.AGI) == 'number')\n"
         "assert(mm.caps.HIT == 9 and mm.agreement == 'medium')\n"
         "assert(mm.sourceWeights == nil and mm.sources == nil and mm.standins == nil)\n"
+        "assert(type(mm.levelingWeights.AGI) == 'number' and type(mm.levelingScores.AGI) == 'number')\n"
+        "assert(ns.Data.WeightsOrigin.name == 'Pawn Forever' and ns.Data.WeightsOrigin.version == '9.9.9')\n"
         "print('ok')\n"
     )
     script = tmp_path / "t.lua"
@@ -71,6 +73,43 @@ def test_golden_is_valid_lua(tmp_path):
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == "ok"
+
+
+def test_specs_lua_has_both_bands_and_no_sources(fixture_root, tmp_path):
+    run_build(fixture_root, tmp_path)
+    text = (tmp_path / "Specs.lua").read_text()
+    assert "  levelingScores = {" in text
+    assert "  levelingWeights = {" in text
+    assert "  levelingWeights = { AGI = 1, HIT = 9, WEAPON_DPS = 14 },\n" in text
+    assert "sourceWeights" not in text
+    assert "standins" not in text
+
+
+def test_weights_origin_line(fixture_root, tmp_path):
+    run_build(fixture_root, tmp_path)
+    text = (tmp_path / "Specs.lua").read_text()
+    line = ('ns.Data.WeightsOrigin = { date = "2026-01-02", name = "Pawn Forever", '
+            'sha = "0123456789abcdef0123456789abcdef01234567", version = "9.9.9" }\n')
+    assert text.endswith(line)
+    assert text.count("WeightsOrigin") == 1
+
+
+def test_real_data_origin_line():
+    from needsense_data.emit import emit
+    from needsense_data.load import load_dataset
+
+    root = Path(__file__).resolve().parents[2]
+    text = emit(load_dataset(root))["Specs.lua"]
+    assert text.endswith(
+        'ns.Data.WeightsOrigin = { date = "2026-12-01", name = "Pawn Forever", '
+        'sha = "a788ded74de8f722d25f01ba5e12fef9f87eee51", version = "1.4.0" }\n')
+
+
+def test_report_lists_upstream_ids(fixture_root, tmp_path, capsys):
+    main(["build", "--root", str(fixture_root), "--out", str(tmp_path)])
+    out = capsys.readouterr().out
+    line = [l for l in out.splitlines() if l.startswith("MAGE_FROST")][0]
+    assert "MAGE 3" in line and "medium" in line
 
 
 def test_spec_ids_emitted_sorted_and_empty(fixture_copy, tmp_path):

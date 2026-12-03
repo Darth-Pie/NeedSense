@@ -12,6 +12,8 @@ ns.Data.Specs["HUNTER_MARKSMANSHIP"] = {
   specIds = { 1484 },
   scores = { AGI = 1, HIT = 0.6786, WEAPON_DPS = 14 },
   weights = { AGI = 1, HIT = 9.5, WEAPON_DPS = 14 },
+  levelingScores = { AGI = 1, HIT = 0.6429, WEAPON_DPS = 14 },
+  levelingWeights = { AGI = 1, HIT = 9, WEAPON_DPS = 14 },
   caps = { HIT = 9 },
   agreement = "medium",
 }
@@ -25,6 +27,9 @@ ns.Data.Specs["MAGE_FROST"] = {
   specIds = {},
   scores = { SPELL_CRIT = 0.6071, SPELL_DAMAGE = 1, SPELL_HIT = 0.8429 },
   weights = { SPELL_CRIT = 8.5, SPELL_DAMAGE = 1, SPELL_HIT = 11.8 },
+  levelingScores = { SPELL_DAMAGE = 1, SPELL_HIT = 0.8429 },
+  levelingWeights = { SPELL_DAMAGE = 1, SPELL_HIT = 11.8 },
   caps = {},
   agreement = "medium",
 }
+ns.Data.WeightsOrigin = { date = "2026-01-02", name = "Pawn Forever", sha = "0123456789abcdef0123456789abcdef01234567", version = "9.9.9" }

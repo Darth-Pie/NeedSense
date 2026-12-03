@@ -84,21 +84,26 @@ def emit(ds: Dataset) -> dict[str, str]:
             ("specIds", sorted(sp.spec_ids)),
             ("scores", r.scores),
             ("weights", r.weights),
+            ("levelingScores", r.leveling_scores),
+            ("levelingWeights", r.leveling_weights),
             ("caps", r.caps),
             ("agreement", r.agreement),
         ]))
+    up = ds.upstream
+    origin = {"name": "Pawn Forever", "version": up.version, "date": up.commit_date, "sha": up.sha}
     return {
         "Stats.lua": _file("Stats", stats),
         "Classes.lua": _file("Classes", classes),
-        "Specs.lua": _file("Specs", specs),
+        "Specs.lua": _file("Specs", specs) + f"ns.Data.WeightsOrigin = {value(origin)}\n",
     }
 
 
 def report(ds: Dataset) -> str:
-    lines = [f"{'spec':<28}{'agreement':<12}"]
+    lines = [f"{'spec':<28}{'upstream':<16}{'agreement':<12}"]
     for k in sorted(ds.specs):
         r = build_spec(ds, k)
-        lines.append(f"{k:<28}{r.agreement:<12}".rstrip())
+        sp = ds.specs[k]
+        lines.append(f"{k:<28}{f'{sp.cls} {sp.upstream_spec_id}':<16}{r.agreement:<12}".rstrip())
     for k in sorted(ds.stats):
         if ds.stats[k].estimate:
             lines.append(f"estimated budget: {k}")
