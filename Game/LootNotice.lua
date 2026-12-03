@@ -19,8 +19,11 @@ local addonName, ns = ...
 -- The link. Forever is a classic-era client: its chat frame sends every clicked
 -- hyperlink to the global SetItemRef, and the "addon" link type is the one
 -- Blizzard documents for addons. The link is |Haddon:NeedSense:loot|h[Loot recap]|h
--- and a hooksecurefunc on SetItemRef opens the Loot page (ns.Hub.Show("Loot")).
--- If hooksecurefunc or SetItemRef is missing, or the hook cannot be installed,
+-- and a pass-through wrapper of SetItemRef, installed once, swallows a click on
+-- exactly that link (opening the Loot page, ns.Hub.Show("Loot"), under pcall) and
+-- hands every other link to the original with its arguments and returns. A
+-- post-hook is not enough: the stock function treats an unknown type as an item
+-- link and may raise or open an empty tooltip. Without a SetItemRef function,
 -- Link() returns "(/ns loot)" instead. Unverified in game: see the checklist.
 --
 -- Link() -> the clickable "[Loot recap]" text, or "(/ns loot)".
@@ -47,12 +50,20 @@ local hooked = false
 
 local function install()
   if hooked then return true end
-  if type(hooksecurefunc) ~= "function" or type(SetItemRef) ~= "function" then return false end
-  local ok = pcall(hooksecurefunc, "SetItemRef", function(link)
-    if link == LINK_DATA and ns.Hub and ns.Hub.Show then ns.Hub.Show(PAGE) end
-  end)
-  hooked = ok
-  return ok
+  if type(SetItemRef) ~= "function" then return false end
+  local orig = SetItemRef
+  SetItemRef = function(link, ...)
+    if link == LINK_DATA then
+      if ns.Hub and ns.Hub.Show then
+        local ok, err = pcall(ns.Hub.Show, PAGE)
+        if not ok then geterrorhandler()(err) end
+      end
+      return
+    end
+    return orig(link, ...)
+  end
+  hooked = true
+  return true
 end
 
 function LootNotice.Link()
