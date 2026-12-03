@@ -41,6 +41,20 @@ function TestRealData:test_own_school_counts_as_spell_damage()
   lu.assertTrue(fit >= NS.Defaults.minStatFit, "Coldspire Staff fit for Frost: " .. tostring(fit))
 end
 
+-- Pawn Forever gives every spec a max-level band and a leveling band (read below
+-- Defaults.maxLevel): both weights and per-budget scores, none empty.
+function TestRealData:test_every_spec_has_both_bands()
+  local n = 0
+  for id, spec in pairs(NS.Data.Specs) do
+    n = n + 1
+    for _, field in ipairs({ "weights", "scores", "levelingWeights", "levelingScores" }) do
+      lu.assertEquals(type(spec[field]), "table", id .. "." .. field)
+      lu.assertNotNil(next(spec[field]), id .. "." .. field .. " is empty")
+    end
+  end
+  lu.assertTrue(n > 0)
+end
+
 -- The !ns whisper for every class: the spec words the spec promises for Druid,
 -- and every line within the chat limit.
 function TestRealData:test_help_reply_every_class()
