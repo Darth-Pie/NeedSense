@@ -199,16 +199,17 @@ function TestFit:test_class_fit_values_any_weight_in_the_class()
   -- (Protection) for a Fury warrior's class
   near(fitOf({ DEFENSE = 20, STR = 2 }, "WARRIOR_FURY"), 2 / 22)
   near(classFit({ DEFENSE = 20, STR = 2 }, "WARRIOR"), 1)
-  -- any weight above 0 in the consensus or ANY source counts, even below
-  -- the spec cutoff: one Combat guide weighs HASTE at score 0.1
+  -- a score of at least classLowScore (0.15) in the consensus or ANY source
+  -- counts, even below the spec cutoff (0.25): one Combat guide weighs HASTE
+  -- at score 0.2
   local d = F.clone(F.data)
-  d.Specs.ROGUE_COMBAT.sourceWeights[3].weights.HASTE = 0.1 * 14
+  d.Specs.ROGUE_COMBAT.sourceWeights[3].weights.HASTE = 0.2 * 14
   near(NS.Fit.StatFit({ AGI = 10, HASTE = 1 }, NS.Build.Profile("ROGUE_COMBAT", nil, d), d), 10 / 24)
   near(classFit({ AGI = 10, HASTE = 1 }, "ROGUE", d), 1)
   near(classFit({ AGI = 10, HASTE = 1 }, "ROGUE"), 10 / 24) -- control: no guide weighs HASTE
   -- ... and in the consensus alone
   d = F.clone(F.data)
-  d.Specs.ROGUE_COMBAT.weights.HASTE = 0.1 * 14
+  d.Specs.ROGUE_COMBAT.weights.HASTE = 0.2 * 14
   near(classFit({ AGI = 10, HASTE = 1 }, "ROGUE", d), 1)
   -- the gap tank: no paladin guide weighs BLOCK
   near(classFit({ STA = 14, DEFENSE = 6, BLOCK = 1, ARMOR = 1600 }, "PALADIN"), 20 / 34)
@@ -239,10 +240,11 @@ end
 
 function TestFit:test_class_fit_takes_the_reading_profile()
   -- A reading's own profile (e.g. a build boost) counts like one more guide:
-  -- a SPI build makes SPI valued for that reading, at any weight above 0;
-  -- stamina still needs the cutoff.
+  -- a SPI build makes SPI valued for that reading, at a score of at least
+  -- classLowScore; stamina still needs its own cutoff.
   near(classFit({ SPI = 10, SPELL_DAMAGE = 2 }, "MAGE"), 2 / 12)
-  near(classFit({ SPI = 10, SPELL_DAMAGE = 2 }, "MAGE", nil, { SPI = 0.1 }), 1)
+  near(classFit({ SPI = 10, SPELL_DAMAGE = 2 }, "MAGE", nil, { SPI = 0.2 }), 1)
+  near(classFit({ SPI = 10, SPELL_DAMAGE = 2 }, "MAGE", nil, { SPI = 0.1 }), 2 / 12)
   near(classFit({ STA = 12, ARMOR_BONUS = 100 }, "MAGE", nil, { STA = 0.2 }), 0)
   near(classFit({ STA = 12, ARMOR_BONUS = 100 }, "MAGE", nil, { STA = 0.3 }), 12 / 22)
 end
@@ -256,7 +258,7 @@ function TestFit:test_class_values_any()
   lu.assertTrue(any({ STA = 10 }, "WARRIOR"))
   lu.assertFalse(any({ STA = 10 }, "MAGE"))
   lu.assertFalse(any({ STA = 10 }, "WARLOCK"))
-  -- any weight above 0 for another stat
+  -- a score of at least classLowScore for another stat
   lu.assertTrue(any({ STA = 10, INT = 1 }, "MAGE"))
   lu.assertFalse(any({ INT = 8, SPELL_DAMAGE = 9 }, "WARRIOR"))
   -- base armor and weapon DPS count where weighed (an empty slot gains them)
@@ -267,8 +269,8 @@ function TestFit:test_class_values_any()
   lu.assertFalse(any({ INT = 0, STA = -5 }, "MAGE"))
   lu.assertFalse(any({}, "MAGE"))
   lu.assertFalse(any(nil, "MAGE"))
-  -- one guide's weight is enough
-  local d = F.setSources(F.clone(F.data), "MAGE_FROST", { F.data.Specs.MAGE_FROST.scores, { AGI = 0.1 } })
+  -- one guide's score at the class cutoff is enough (0.1 is not)
+  local d = F.setSources(F.clone(F.data), "MAGE_FROST", { F.data.Specs.MAGE_FROST.scores, { AGI = 0.2 } })
   lu.assertTrue(NS.Fit.ClassValuesAny({ AGI = 5 }, "MAGE", d))
   lu.assertFalse(any({ AGI = 5 }, "MAGE"))
   -- the reading's own profile (a build boost) counts
@@ -283,4 +285,44 @@ function TestFit:test_class_rule_counts_either_band()
   near(classFit({ HASTE = 10, SPELL_DAMAGE = 10 }, "MAGE"), 1)
   -- a stat in neither band stays unvalued
   near(classFit({ AGI = 10 }, "MAGE"), 0)
+end
+
+-- Class rule cutoff: a stat is class-valued only when some spec of the class
+-- scores it (weight / budget) at least Defaults.classLowScore. AGI has budget 1
+-- and CRIT budget 14 in the fixture, so a weight of 0.11 * budget scores 0.11.
+local function classWith(spec)
+  local d = F.clone(F.data)
+  d.Specs.TEST_ONLY = { class = "TESTER", weights = spec.weights, levelingWeights = spec.levelingWeights }
+  return d
+end
+
+function TestFit:test_class_rule_ignores_a_stat_scored_below_class_low_score()
+  local d = classWith({ weights = { AGI = 0.11, CRIT = 0.11 * 14 } })
+  lu.assertEquals(NS.Defaults.classLowScore, 0.15)
+  near(classFit({ AGI = 10, CRIT = 1 }, "TESTER", d), 0)
+  lu.assertFalse(NS.Fit.ClassValuesAny({ AGI = 10 }, "TESTER", d))
+  lu.assertFalse(NS.Fit.ClassValuesAny({ CRIT = 1 }, "TESTER", d))
+end
+
+function TestFit:test_class_rule_counts_a_stat_scored_above_class_low_score()
+  local d = classWith({ weights = { AGI = 0.20, CRIT = 0.20 * 14 } })
+  near(classFit({ AGI = 10, CRIT = 1 }, "TESTER", d), 1)
+  lu.assertTrue(NS.Fit.ClassValuesAny({ AGI = 10 }, "TESTER", d))
+  lu.assertTrue(NS.Fit.ClassValuesAny({ CRIT = 1 }, "TESTER", d))
+  -- exactly at the cutoff counts (tolerance favours the item)
+  d = classWith({ weights = { AGI = 0.15 } })
+  lu.assertTrue(NS.Fit.ClassValuesAny({ AGI = 10 }, "TESTER", d))
+end
+
+function TestFit:test_class_rule_reads_the_leveling_band_with_the_cutoff()
+  local d = classWith({ weights = {}, levelingWeights = { AGI = 0.20 } })
+  lu.assertTrue(NS.Fit.ClassValuesAny({ AGI = 10 }, "TESTER", d))
+  d = classWith({ weights = {}, levelingWeights = { AGI = 0.11 } })
+  lu.assertFalse(NS.Fit.ClassValuesAny({ AGI = 10 }, "TESTER", d))
+  -- the reading's own weights follow the same cutoff, and the cutoff is tunable
+  lu.assertFalse(NS.Fit.ClassValuesAny({ AGI = 10 }, "TESTER", d, { AGI = 0.11 }))
+  lu.assertTrue(NS.Fit.ClassValuesAny({ AGI = 10 }, "TESTER", d, { AGI = 0.2 }))
+  withDefaults({ classLowScore = 0.1 }, function()
+    lu.assertTrue(NS.Fit.ClassValuesAny({ AGI = 10 }, "TESTER", d))
+  end)
 end

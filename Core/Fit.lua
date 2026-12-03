@@ -41,6 +41,12 @@ local function scoreValued(w, def)
   return w ~= nil and w / def.budget >= D.buildLowScore - D.tolerance
 end
 
+-- The same test at the class rule's cutoff (R38): classLowScore.
+local function classScoreValued(w, def)
+  local D = ns.Defaults
+  return w ~= nil and w / def.budget >= D.classLowScore - D.tolerance
+end
+
 -- Spec fit (R34, R39) under one profile: what Rank and the advisor use, and
 -- what the rules use where a GOOD fit would help accuse (R38).
 function Fit.StatFit(stats, profile, data)
@@ -48,10 +54,11 @@ function Fit.StatFit(stats, profile, data)
   return share(stats, data, function(stat, def) return scoreValued(weights[stat], def) end)
 end
 
--- R38's class rule: a stat is valued when ANY spec of `class` weighs it
--- above 0 in its consensus or any source, or `weights` (the reading's own
--- profile, e.g. a build boost) does. Stamina still needs a score >=
--- buildLowScore in one of them (R39). Returns isValued(stat, def).
+-- R38's class rule: a stat is valued when ANY spec of `class` scores it at
+-- least classLowScore (weight / budget) in either band, its consensus or any
+-- source, or `weights` (the reading's own profile, e.g. a build boost) does.
+-- Stamina keeps its own cutoff, buildLowScore (R39). A stat with no budget
+-- keeps "weight above 0". Returns isValued(stat, def).
 local function classValuer(class, data, weights)
   local tables = {}
   for _, spec in pairs((data and data.Specs) or {}) do
@@ -66,6 +73,8 @@ local function classValuer(class, data, weights)
     for _, w in ipairs(tables) do
       if stat == "STA" then
         if def and def.budget and scoreValued(w[stat], def) then return true end
+      elseif def and def.budget then
+        if classScoreValued(w[stat], def) then return true end
       elseif (w[stat] or 0) > 0 then
         return true
       end

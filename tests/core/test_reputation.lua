@@ -1583,7 +1583,7 @@ end
 -- cutoff), like the generated data's 0.06 / 0.17.
 local function hasteData()
   local d = F.clone(F.data)
-  d.Specs.ROGUE_COMBAT.sourceWeights[3].weights.HASTE = 0.1 * 14
+  d.Specs.ROGUE_COMBAT.sourceWeights[3].weights.HASTE = 0.2 * 14
   return d
 end
 
@@ -1604,12 +1604,13 @@ function TestReputation:test_r38_only_beneficiary_with_class_valued_stats_is_not
   lu.assertNil(o3)
   -- control: no guide weighs HASTE -> class fit 10/24 too -> recorded
   lu.assertNotNil((select(2, judge(r, { r }, hasteRing()))))
-  -- Enhancement AP 40 / HIT 1% / STA 8 with AP scored 0.05 (the generated
-  -- data: 0.06 / 0.17): spec fit 14/34, class fit 1; +40% raw.
+  -- Enhancement AP 40 / HIT 1% / STA 8 with AP scored 0.2 (below the spec
+  -- cutoff 0.25, at or above the class cutoff 0.15): spec fit 14/34, class
+  -- fit 1; +40% raw.
   local e = F.clone(F.data)
   local enh = e.Specs.SHAMAN_ENHANCEMENT
-  enh.scores.AP, enh.weights.AP = 0.05, 0.025
-  for _, src in ipairs(enh.sourceWeights) do src.weights.AP = 0.025 end
+  enh.scores.AP, enh.weights.AP = 0.2, 0.1
+  for _, src in ipairs(enh.sourceWeights) do src.weights.AP = 0.1 end
   local item = F.item({ slot = "FINGER", stats = { AP = 40, HIT = 1, STA = 8 }, name = "Ring", link = "[Ring]" })
   local sham = F.player({ guid = "s", name = "Sham", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT", equipped = {
     FINGER1 = old("FINGER1", "AGI", 0.6, 8, 40), FINGER2 = F.item({ slot = "FINGER", stats = { AGI = 40 } }) } })

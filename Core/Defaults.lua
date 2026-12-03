@@ -7,6 +7,7 @@ ns.Defaults = {
   minStatFit = 0.5, -- design 5.4: below this share of the stat budget, never a real upgrade
   winWeight = 1.0, lossWeight = 0.5, fadeDays = 90, warnPoints = 2.0,
   buildMinItems = 4, buildLevelWindow = 10, buildMinQuality = 3, buildLowScore = 0.25,
+  classLowScore = 0.15, -- R38: a spec must score a stat this high for the class rule to count it
   tolerance = 1e-6,
   maxLevel = 60, -- Pawn Forever bands: below this level a spec reads its leveling weights
   maxLines = 3, maxLineBytes = 255,

@@ -843,7 +843,7 @@ end
 -- below the spec cutoff (spec fit does not).
 local function hasteData()
   local d = F.clone(F.data)
-  d.Specs.ROGUE_COMBAT.sourceWeights[3].weights.HASTE = 0.1 * 14
+  d.Specs.ROGUE_COMBAT.sourceWeights[3].weights.HASTE = 0.2 * 14
   return d
 end
 
@@ -865,7 +865,7 @@ function TestRank:test_rank_keeps_spec_fit()
   near(class.fit, 1)
   near(class.value, 40)
   near(class.low, 40)
-  near(class.high, 7.4 / (6 / 1.4) * 100 - 100) -- the HASTE guide
+  near(class.high, 8.8 /(6 / 1.4) * 100 - 100) -- the HASTE guide
   lu.assertEquals(class.consensus.gainPct, spec.consensus.gainPct)
 end
 
