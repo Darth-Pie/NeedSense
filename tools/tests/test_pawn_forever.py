@@ -342,3 +342,25 @@ def test_latest_commit_reads_sha_date_and_first_message_line():
     assert latest_commit(fake) == (NEW_SHA, NEW_DATE, "Tune things")
     assert seen == ["https://api.github.com/repos/turlockmike/pawn-forever/commits"
                     "?path=Pawn_Forever/Weights.lua&per_page=1"]
+
+
+def _drop_spec(text: str, cls: str, spec_id: int) -> str:
+    lines = text.splitlines(keepends=True)
+    out, i = [], 0
+    while i < len(lines):
+        if lines[i].lstrip().startswith('{ class = "%s"' % cls) and "specID = %d," % spec_id in lines[i]:
+            i += 3
+            continue
+        out.append(lines[i])
+        i += 1
+    assert len(out) == len(lines) - 3
+    return "".join(out)
+
+
+def test_pull_refuses_missing_spec(repo, monkeypatch, capsys):
+    _patch_net(monkeypatch, _drop_spec(_real_text(), "WARRIOR", 1))
+    before = _snapshot(repo)
+    assert main(["pull-pawn-forever", "--root", str(repo)]) == 2
+    err = capsys.readouterr().err
+    assert "WARRIOR" in err and err.count("\n") == 1
+    assert _snapshot(repo) == before

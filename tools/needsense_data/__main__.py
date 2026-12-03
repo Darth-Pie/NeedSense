@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import tomllib
@@ -106,6 +108,12 @@ def _pull(args) -> int:
     source_path = root / UPSTREAM_SOURCE
     new_source = _set_source_fields(source_path.read_text(encoding="utf-8"),
                                     {"sha": sha, "version": version, "commit_date": date})
+    with tempfile.TemporaryDirectory() as tmp:
+        trial = Path(tmp)
+        shutil.copytree(root / "statdata", trial / "statdata")
+        (trial / UPSTREAM_WEIGHTS).write_bytes(weights.encode("utf-8"))
+        (trial / UPSTREAM_SOURCE).write_text(new_source, encoding="utf-8", newline="")
+        emit(load_dataset(trial))
     weights_path.write_bytes(weights.encode("utf-8"))
     source_path.write_text(new_source, encoding="utf-8", newline="")
     print(f"pulled {sha} {date} version {version} (was {old['sha']})")
