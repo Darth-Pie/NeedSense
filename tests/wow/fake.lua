@@ -202,7 +202,10 @@
 --                           Task 8). Records each call as { link, text, button, chatFrame } in
 --                           WOW.itemRefCalls (reset to {}), raises "Unknown link type" unless the link's
 --                           type is item, spell, quest, enchant or player (as classic's item-style
---                           fallback may), else returns "shown", link. WOW.clickLink(link) calls
+--                           fallback may), else returns "shown", link. With an EventRegistry (see
+--                           WOW.useEventRegistry) an "addon:" link instead fires its "SetItemRef"
+--                           callbacks with (link, text, button, chatFrame) and returns nothing, as
+--                           the modern client does. WOW.clickLink(link) calls
 --                           SetItemRef(link, "[link]", "LeftButton") as a click on a chat hyperlink
 --                           does and returns its results. A test may nil SetItemRef (in WOW.boot's
 --                           prepare) to model a client without it. The fake has no hooksecurefunc.
@@ -572,6 +575,10 @@ local function defineGlobals()
   SetItemRef = function(link, text, button, chatFrame)
     WOW.itemRefCalls[#WOW.itemRefCalls + 1] = { link, text, button, chatFrame }
     local linkType = type(link) == "string" and link:match("^(%a+):")
+    if linkType == "addon" and EventRegistry then
+      EventRegistry:TriggerEvent("SetItemRef", link, text, button, chatFrame)
+      return
+    end
     if not KNOWN_LINK_TYPES[linkType] then error("Unknown link type: " .. tostring(link)) end
     return "shown", link
   end
@@ -640,6 +647,32 @@ function WOW.reset()
   Enum = nil
   EventRegistry = nil
   defineGlobals()
+end
+
+-- WOW.useEventRegistry() -> EventRegistry: models the client's callback registry (the global
+-- reset clears; call this in WOW.boot's prepare to model a client that has one). Only what the
+-- loot recap link needs: EventRegistry:RegisterCallback(event, fn, owner) -> owner (a generated
+-- number when owner is nil) and EventRegistry:TriggerEvent(event, ...), which calls each fn
+-- registered for event, in order, as fn(owner, ...). WOW.registryCallbacks is
+-- { [event] = { { fn = fn, owner = owner }, ... } }.
+function WOW.useEventRegistry()
+  local callbacks, seq = {}, 0
+  WOW.registryCallbacks = callbacks
+  EventRegistry = {
+    RegisterCallback = function(_, event, fn, owner)
+      if owner == nil then
+        seq = seq + 1
+        owner = seq
+      end
+      callbacks[event] = callbacks[event] or {}
+      table.insert(callbacks[event], { fn = fn, owner = owner })
+      return owner
+    end,
+    TriggerEvent = function(_, event, ...)
+      for _, c in ipairs(callbacks[event] or {}) do c.fn(c.owner, ...) end
+    end,
+  }
+  return EventRegistry
 end
 
 function WOW.cacheItem(link)

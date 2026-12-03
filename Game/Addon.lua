@@ -72,10 +72,10 @@ for _, key in ipairs({ "die", "group", "test", "hide", "info", "loot", "post", "
 end
 
 -- ns.Print(text, iconKey): one local chat line, "<icon> NeedSense <text>". iconKey is a
--- key of ns.ICONS (default "die"). A leading "NeedSense: " or "NeedSense " on `text` is
--- dropped, so the name is not said twice.
+-- key of ns.ICONS (default "die"). A leading "NeedSense: ", "NeedSense " or "[NeedSense] "
+-- (a verdict line's tag; final review 8) on `text` is dropped, so the name is not said twice.
 function ns.Print(text, iconKey)
-  text = tostring(text):gsub("^NeedSense:? ", "")
+  text = tostring(text):gsub("^%[NeedSense%] ", ""):gsub("^NeedSense:? ", "")
   print("|T" .. ns.ICONS[iconKey or "die"] .. ":14|t |cff9a9cffNeedSense|r " .. text)
 end
 

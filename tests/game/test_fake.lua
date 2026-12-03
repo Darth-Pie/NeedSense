@@ -69,6 +69,34 @@ function TestFake:test_is_visible_follows_parents()
   lu.assertTrue(outer:IsVisible())
 end
 
+function TestFake:test_event_registry_model()
+  lu.assertNil(EventRegistry) -- reset: a client without one
+  local got = {}
+  local reg = WOW.useEventRegistry()
+  lu.assertIs(EventRegistry, reg)
+  local owner = reg:RegisterCallback("SetItemRef", function(...) got[#got + 1] = { ... } end)
+  lu.assertEquals(type(owner), "number")
+  reg:RegisterCallback("SetItemRef", function(...) got[#got + 1] = { ... } end, "mine")
+  reg:TriggerEvent("SetItemRef", "addon:x", "[x]")
+  reg:TriggerEvent("Other", 1)
+  lu.assertEquals(got, { { owner, "addon:x", "[x]" }, { "mine", "addon:x", "[x]" } })
+  WOW.reset()
+  lu.assertNil(EventRegistry)
+end
+
+function TestFake:test_set_item_ref_fires_the_registry_for_addon_links()
+  lu.assertErrorMsgContains("Unknown link type", WOW.clickLink, "addon:Other:x") -- no registry
+  local got = {}
+  WOW.useEventRegistry():RegisterCallback("SetItemRef", function(_, ...) got[#got + 1] = { ... } end)
+  WOW.itemRefCalls = {}
+  lu.assertEquals({ WOW.clickLink("addon:Other:x") }, {})
+  lu.assertEquals(got, { { "addon:Other:x", "[link]", "LeftButton" } })
+  lu.assertEquals(WOW.itemRefCalls, { { "addon:Other:x", "[link]", "LeftButton" } })
+  lu.assertEquals({ WOW.clickLink("item:1::") }, { "shown", "item:1::" }) -- other links as before
+  lu.assertEquals(#got, 1)
+  lu.assertErrorMsgContains("Unknown link type", WOW.clickLink, "bogus:1")
+end
+
 function TestFake:test_addon_fields_on_widgets_do_not_break_the_fake()
   local f = CreateFrame("Frame", "NeedSenseRowFrame")
   local hits = 0

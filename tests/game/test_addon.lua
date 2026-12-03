@@ -209,6 +209,16 @@ function TestAddon:test_print_strips_own_name()
   lu.assertEquals(WOW.printed[2], "|T" .. ns.ICONS.die .. ":14|t |cff9a9cffNeedSense|r commands:")
 end
 
+-- Final review 8: a verdict line ("[NeedSense] ...", as /ns test and a self !ns reply print it) loses its tag too.
+function TestAddon:test_print_strips_the_bracketed_tag()
+  local ns = self.ns
+  WOW.printed = {}
+  ns.Print("[NeedSense] Willow Pants: Kaelith (+22%)", "test")
+  ns.Print("[NeedSense recap] stays") -- another tag is text, not the name
+  lu.assertEquals(WOW.printed[1], "|T" .. ns.ICONS.test .. ":14|t |cff9a9cffNeedSense|r Willow Pants: Kaelith (+22%)")
+  lu.assertEquals(WOW.printed[2], "|T" .. ns.ICONS.die .. ":14|t |cff9a9cffNeedSense|r [NeedSense recap] stays")
+end
+
 function TestAddon:test_print_other_icon()
   local ns = self.ns
   WOW.printed = {}

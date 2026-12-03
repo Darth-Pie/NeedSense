@@ -14,6 +14,13 @@ local function iconned(ns, text, key)
   return "|T" .. ns.ICONS[key or "die"] .. ":14|t |cff9a9cffNeedSense|r " .. text
 end
 
+-- A group line ("[NeedSense] ...") as ns.Print shows it: the tag is not said twice (final review 8).
+local TAG = "[NeedSense] "
+local function untagged(line)
+  lu.assertEquals(line:sub(1, #TAG), TAG, "the posted line carries the tag")
+  return line:sub(#TAG + 1)
+end
+
 local function chat(text, event, guid, sender)
   WOW.fire(event or "CHAT_MSG_PARTY", text, sender or "Peer-Realm", "", "", "", "", 0, 0, "", 0, 1, guid)
 end
@@ -115,8 +122,8 @@ function TestCommands:test_slash_test_prints_never_posts()
   WOW.slash("/ns test |cff0070dd|Hitem:1:::|h[Thing]|h|r")
   lu.assertEquals(seen.link, "|cff0070dd|Hitem:1:::|h[Thing]|h|r")
   lu.assertEquals(seen.players, { "P" })
-  lu.assertEquals(WOW.printed,
-    { iconned(self.ns, "[NeedSense] a", "test"), iconned(self.ns, "[NeedSense] b", "test") })
+  lu.assertEquals(WOW.printed, -- final review 8: the verdict's "[NeedSense] " is not said twice
+    { iconned(self.ns, "a", "test"), iconned(self.ns, "b", "test") })
   lu.assertNil(self.posted)
   lu.assertEquals(#WOW.sent, 0)
 end
@@ -170,7 +177,7 @@ function TestCommands:test_slash_set_prints_when_not_posted()
   self.postResult = false
   WOW.slash("/ns set thrall enh")
   lu.assertEquals(WOW.printed,
-    { iconned(self.ns, self.ns.Format.LootSpecSet("Thrall", "SHAMAN_ENHANCEMENT", self.ns.Data), "group") })
+    { iconned(self.ns, untagged(self.ns.Format.LootSpecSet("Thrall", "SHAMAN_ENHANCEMENT", self.ns.Data)), "group") })
 end
 
 function TestCommands:test_slash_set_unchanged_is_silent()
@@ -283,7 +290,7 @@ function TestCommands:test_set_loot_spec_user_prints_when_not_posted()
   lu.assertEquals({ self.ns.Roster.Declaration(GROM) }, { "SHAMAN_ENHANCEMENT", "user" })
   local line = self.ns.Format.LootSpecSet("Grom Hellscream", "SHAMAN_ENHANCEMENT", self.ns.Data)
   lu.assertEquals(self.posted, { { lines = { line }, key = nil } })
-  lu.assertEquals(WOW.printed, { iconned(self.ns, line, "group") })
+  lu.assertEquals(WOW.printed, { iconned(self.ns, untagged(line), "group") })
   -- the same spec again: silent
   lu.assertFalse(C.SetLootSpec(GROM, "SHAMAN_ENHANCEMENT", "user"))
   lu.assertEquals(#self.posted, 1)
@@ -347,7 +354,7 @@ function TestCommands:test_user_change_in_window_prints_locally()
   lu.assertEquals(#self.posted, 1) -- not posted again within the window
   lu.assertEquals({ self.ns.Roster.Declaration(GROM) }, { "SHAMAN_RESTORATION", "user" })
   lu.assertEquals(WOW.printed,
-    { iconned(self.ns, self.ns.Format.LootSpecSet("Grom Hellscream", "SHAMAN_RESTORATION", self.ns.Data), "group") })
+    { iconned(self.ns, untagged(self.ns.Format.LootSpecSet("Grom Hellscream", "SHAMAN_RESTORATION", self.ns.Data)), "group") })
 end
 
 function TestCommands:test_unsent_post_does_not_start_the_window()
@@ -364,7 +371,7 @@ function TestCommands:test_slash_test_prints_unread_lines_after_verdict()
     cb({ "[NeedSense] a" }, { item = { unreadLines = { "Equip: Something odd 5%.", "Use: Boom." } } })
   end
   WOW.slash("/ns test |Hitem:1:::|h[T]|h")
-  lu.assertEquals(WOW.printed, { iconned(self.ns, "[NeedSense] a", "test"),
+  lu.assertEquals(WOW.printed, { iconned(self.ns, "a", "test"),
     iconned(self.ns, "not scored: Equip: Something odd 5%.", "test"),
     iconned(self.ns, "not scored: Use: Boom.", "test") })
   lu.assertNil(self.posted)
@@ -483,7 +490,7 @@ function TestCommands:test_bang_ns_own_request_prints_locally_when_announcer()
   local info = p and { specId = p.lootSpec, source = p.lootSpecSource, guessed = p.roleUnclear or not p.lootSpec }
     or { guessed = true }
   local want = {}
-  for i, line in ipairs(self.ns.Format.HelpReply(info, "WARRIOR", self.ns.Data)) do want[i] = iconned(self.ns, line) end
+  for i, line in ipairs(self.ns.Format.HelpReply(info, "WARRIOR", self.ns.Data)) do want[i] = iconned(self.ns, untagged(line)) end
   lu.assertEquals(#want, 1)
   lu.assertStrContains(want[1], "Spec words for Warrior:")
   lu.assertEquals(WOW.printed, want)

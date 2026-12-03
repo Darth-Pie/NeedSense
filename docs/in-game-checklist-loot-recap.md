@@ -30,6 +30,9 @@ Run a dungeon. Keep notes of the lines NeedSense prints to your own chat.
 - [ ] Click `[Loot recap]` in the line: the NeedSense window opens on the Loot page. No red error, and no empty
       tooltip appears. 📸 (If clicking does nothing, the line should end `(/ns loot)` instead: note which you saw.)
 - [ ] Click an ordinary item link in chat afterwards: its tooltip still opens.
+- [ ] Right-click a player's name in chat and use its menu entries (Whisper, Invite, Target and so on), once out of
+      combat and once in combat. Note any "Interface action failed" message or blocked-action error that names
+      NeedSense, with the entry you used and whether you were in combat. 📸
 - [ ] Walk out of the dungeon: `Left <dungeon>: <n> items, <k> to you, <m> Need rolls marked. [Loot recap]` prints
       (the `<m>` part is missing when nobody was marked). The dungeon name is the real one. 📸
 - [ ] In the minimap menu, untick `Boss loot notice`, kill another boss: no boss line. Untick `Leaving-instance
@@ -125,5 +128,6 @@ Two people, both running NeedSense with `Post advice in group chat` on, in one d
 
 ## Send
 Screenshots from steps 1, 2, 3, 5, 6, 7 and 8, the two lines from step 7's handle check and step 8's last bullet, every
-red Lua error, and any chat line from step 3 that disagrees with a Need row. Say which notice mechanism worked (the
+red Lua error, any "Interface action failed" or blocked-action message from step 2's name menu, and any chat line
+from step 3 that disagrees with a Need row. Say which notice mechanism worked (the
 clickable `[Loot recap]` or the `(/ns loot)` fallback).

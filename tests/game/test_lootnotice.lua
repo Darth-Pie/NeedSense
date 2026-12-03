@@ -229,6 +229,28 @@ function TestLootNotice:test_leave_notice_needs_rolls_and_setting()
   lu.assertEquals(noticesOf(), {})
 end
 
+-- Final review 9: leaving a second instance where nothing dropped names no older run.
+function TestLootNotice:test_leave_notice_only_for_the_instance_just_left()
+  WOW.fire("PLAYER_ENTERING_WORLD") -- inside Maraudon
+  threeRolls()
+  WOW.zone.instance, WOW.zone.name = nil, "Desolace"
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertEquals(#noticesOf(), 1, "Maraudon's own notice")
+  WOW.printed = {}
+  WOW.zone.instance, WOW.zone.name = "Wailing Caverns", "Wailing Caverns"
+  WOW.fire("PLAYER_ENTERING_WORLD") -- inside, no rolls here
+  WOW.zone.instance, WOW.zone.name = nil, "The Barrens"
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertEquals(noticesOf(), {}, "no Left Maraudon line for leaving Wailing Caverns")
+  -- back in Maraudon (the run continues there) and out again: its notice again
+  WOW.zone.instance, WOW.zone.name = "Maraudon", "Maraudon"
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  WOW.zone.instance, WOW.zone.name = nil, "Desolace"
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertEquals(#noticesOf(), 1)
+  lu.assertStrContains(noticesOf()[1], "Left Maraudon: 3 items")
+end
+
 function TestLootNotice:test_leave_notice_needs_is_in_instance()
   WOW.fire("PLAYER_ENTERING_WORLD")
   threeRolls()
@@ -301,6 +323,83 @@ function TestLootNotice:test_click_with_failing_hub_is_reported_not_raised()
   self.ns.Hub = { Show = function() error("boom") end }
   WOW.clickLink("addon:NeedSense:loot")
   lu.assertEquals(#WOW.errors, 1)
+end
+
+-- Final review 7: a client with EventRegistry hands "addon:" links to its "SetItemRef"
+-- callbacks; NeedSense registers one there and leaves the global SetItemRef alone.
+local function bootWithRegistry()
+  local stock
+  local ns = WOW.boot(function()
+    WOW.useEventRegistry()
+    stock = SetItemRef
+  end)
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  return ns, stock
+end
+
+function TestLootNotice:test_registry_callback_opens_page_and_keeps_set_item_ref()
+  local ns, stock = bootWithRegistry()
+  local shown = {}
+  ns.Hub = { Show = function(name) shown[#shown + 1] = name end }
+  lu.assertIs(SetItemRef, stock, "not replaced at load")
+  local link = ns.LootNotice.Link()
+  ns.LootNotice.Link()
+  lu.assertIs(SetItemRef, stock, "not replaced by Link()")
+  lu.assertEquals(#WOW.registryCallbacks.SetItemRef, 1, "one callback, however often Link() runs")
+  lu.assertEquals(link:match("|H(.-)|h"), "addon:NeedSense:loot")
+  lu.assertStrContains(link, "[Loot recap]")
+  WOW.clickLink("addon:NeedSense:loot")
+  lu.assertEquals(shown, { "Loot" })
+  WOW.clickLink("addon:NeedSense:lootx") -- near miss
+  WOW.clickLink("addon:Other:loot") -- another addon's link
+  lu.assertEquals(shown, { "Loot" })
+  lu.assertEquals({ SetItemRef("item:6540::::::::60", "[Willow Pants]", "RightButton", "frame") },
+    { "shown", "item:6540::::::::60" })
+  lu.assertEquals(#WOW.itemRefCalls, 4, "the stock function saw every click")
+  WOW.registryCallbacks.SetItemRef[1].fn("addon:NeedSense:loot", "[Loot recap]") -- a client passing no owner
+  lu.assertEquals(shown, { "Loot", "Loot" })
+  lu.assertEquals(WOW.errors, {})
+end
+
+function TestLootNotice:test_registry_callback_failing_hub_is_reported_not_raised()
+  local ns = bootWithRegistry()
+  ns.Hub = { Show = function() error("boom") end }
+  WOW.clickLink("addon:NeedSense:loot")
+  lu.assertEquals(#WOW.errors, 1)
+  ns.Hub = nil
+  WOW.clickLink("addon:NeedSense:loot")
+  lu.assertEquals(#WOW.errors, 1)
+end
+
+function TestLootNotice:test_unreadable_link_is_never_compared()
+  local ns = bootWithRegistry()
+  local shown = {}
+  ns.Hub = { Show = function(name) shown[#shown + 1] = name end }
+  WOW.secrets["addon:NeedSense:loot"] = true -- a secret value: indexing or comparing it is not safe
+  WOW.clickLink("addon:NeedSense:loot")
+  lu.assertEquals(shown, {})
+  lu.assertEquals(WOW.errors, {})
+  -- the wrapper (no registry) hands it on to the stock function untouched
+  ns = WOW.boot()
+  ns.Hub = { Show = function(name) shown[#shown + 1] = name end }
+  WOW.secrets["addon:NeedSense:loot"] = true
+  lu.assertErrorMsgContains("Unknown link type", WOW.clickLink, "addon:NeedSense:loot")
+  lu.assertEquals(shown, {})
+  lu.assertEquals(#WOW.itemRefCalls, 1)
+end
+
+function TestLootNotice:test_registry_without_register_callback_uses_the_wrapper()
+  local stock
+  local ns = WOW.boot(function()
+    EventRegistry = {}
+    stock = SetItemRef
+  end)
+  local shown = {}
+  ns.Hub = { Show = function(name) shown[#shown + 1] = name end }
+  lu.assertNotIs(SetItemRef, stock)
+  WOW.clickLink("addon:NeedSense:loot")
+  lu.assertEquals(shown, { "Loot" })
+  lu.assertEquals(WOW.itemRefCalls, {})
 end
 
 function TestLootNotice:test_notice_carries_fallback_text()

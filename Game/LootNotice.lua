@@ -9,22 +9,30 @@ local addonName, ns = ...
 --     (encounterID 0) is never finished by LootLog, so it never prints. Off
 --     with recapBossNotice.
 --   Leaving the instance: on PLAYER_ENTERING_WORLD, IsInInstance was true and
---     now is false and the newest run has rolls:
+--     now is false and the newest run has rolls and is the instance just left
+--     (LootLog.Place() remembered at the PLAYER_ENTERING_WORLD that found us
+--     inside; final review 9: leaving a second, empty instance names no older run):
 --     "Left <instance>: <n> items, <k> to you, <m> Need rolls marked. [Loot recap]"
 --     (the marked clause is left out at 0). Off with recapLeaveNotice, and
 --     nothing without IsInInstance.
 -- Encounters already finished when the addon loads are not announced again
 -- (the saved finished flags outlive a reload; what was announced does not).
 --
--- The link. Forever is a classic-era client: its chat frame sends every clicked
--- hyperlink to the global SetItemRef, and the "addon" link type is the one
--- Blizzard documents for addons. The link is |Haddon:NeedSense:loot|h[Loot recap]|h
--- and a pass-through wrapper of SetItemRef, installed once, swallows a click on
--- exactly that link (opening the Loot page, ns.Hub.Show("Loot"), under pcall) and
--- hands every other link to the original with its arguments and returns. A
--- post-hook is not enough: the stock function treats an unknown type as an item
--- link and may raise or open an empty tooltip. Without a SetItemRef function,
--- Link() returns "(/ns loot)" instead. Unverified in game: see the checklist.
+-- The link. The chat frame sends every clicked hyperlink to the global SetItemRef,
+-- and the "addon" link type is the one Blizzard documents for addons. The link is
+-- |Haddon:NeedSense:loot|h[Loot recap]|h. Installed once, one of two ways (final
+-- review 7):
+--   With EventRegistry.RegisterCallback (a client whose SetItemRef hands "addon:"
+--     links to EventRegistry's "SetItemRef" callbacks): a callback opens the Loot
+--     page for exactly that link, and SetItemRef is never replaced (a replaced
+--     global can taint what the chat frame runs after it, such as the player-name menu).
+--   Without it: a pass-through wrapper of SetItemRef swallows a click on exactly
+--     that link and hands every other link to the original with its arguments and
+--     returns. A post-hook is not enough there: the stock function treats an
+--     unknown type as an item link and may raise or open an empty tooltip.
+-- Either way the page opens with ns.Hub.Show("Loot") under pcall, and a link that
+-- is not Readable (a secret value) is never compared. Without either, Link()
+-- returns "(/ns loot)" instead. Unverified in game: see the checklist.
 --
 -- Link() -> the clickable "[Loot recap]" text, or "(/ns loot)".
 local LootNotice = {}
@@ -48,16 +56,36 @@ local PAGE = "Loot"
 
 local hooked = false
 
+-- ours(v): v is readable (never a secret value) and exactly our link's data.
+local function ours(v)
+  local readable = ns.Addon and ns.Addon.Readable
+  if readable and not readable(v) then return false end
+  return v == LINK_DATA
+end
+
+local function openPage()
+  if ns.Hub and ns.Hub.Show then
+    local ok, err = pcall(ns.Hub.Show, PAGE)
+    if not ok then geterrorhandler()(err) end
+  end
+end
+
 local function install()
   if hooked then return true end
+  if type(EventRegistry) == "table" and type(EventRegistry.RegisterCallback) == "function" then
+    -- the callback gets (owner, link, text, button, chatFrame); the link is also
+    -- accepted first, in case this client passes no owner
+    EventRegistry:RegisterCallback("SetItemRef", function(owner, link)
+      if ours(link) or ours(owner) then openPage() end
+    end)
+    hooked = true
+    return true
+  end
   if type(SetItemRef) ~= "function" then return false end
   local orig = SetItemRef
   SetItemRef = function(link, ...)
-    if link == LINK_DATA then
-      if ns.Hub and ns.Hub.Show then
-        local ok, err = pcall(ns.Hub.Show, PAGE)
-        if not ok then geterrorhandler()(err) end
-      end
+    if ours(link) then
+      openPage()
       return
     end
     return orig(link, ...)
@@ -139,6 +167,7 @@ end)
 -- Leaving the instance -----------------------------------------------------------------
 
 local wasInside = false
+local insideOf -- LootLog.Place() at the PLAYER_ENTERING_WORLD that found us inside
 
 local function leaveLine(run)
   local n, k, m, me = #run.rolls, 0, 0, UnitGUID("player")
@@ -157,9 +186,11 @@ ns.Addon.On("PLAYER_ENTERING_WORLD", function()
   if type(IsInInstance) ~= "function" then return end
   local inside = IsInInstance() and true or false
   local left = wasInside and not inside
+  local place = insideOf
   wasInside = inside
+  insideOf = inside and ns.LootLog.Place() or nil
   if not left or not ns.Defaults.recapLeaveNotice then return end
   local runs = ns.LootLog.Runs()
   local run = runs[#runs]
-  if run and #run.rolls > 0 then ns.Print(leaveLine(run), "loot") end
+  if run and run.instance == place and #run.rolls > 0 then ns.Print(leaveLine(run), "loot") end
 end)
