@@ -48,7 +48,8 @@ local function fixtureRuns()
         choices = { [KAE] = choice("Kaelith", "MAGE", "greed", 30) },
         gains = { row(KAE, "Kaelith", "MAGE", 5) } },
       { handle = 103, itemLink = RING, bop = true, encounterID = 426, openedAt = WOW.epoch, done = true,
-        choices = { [ZED] = choice("Zed", "WARRIOR", "pass") } },
+        choices = { [ZED] = choice("Zed", "WARRIOR", "pass") },
+        gains = { row(KAE, "Kaelith", "MAGE", 7), row(ZED, "Zed", "WARRIOR", nil) } },
     },
   }
   local older = {
@@ -106,18 +107,20 @@ function TestLootPage:test_model_roll_rows()
   lu.assertEquals(#ripper.marks, 1)
   lu.assertEquals(ripper.marks[1].text, "Needed at +2% while Kaelith gained +22%")
   lu.assertEquals(ripper.marks[1].name, "Zed")
-  lu.assertEquals(ripper.others, "Kaelith +22%, Grok +19%, Leaf ?") -- unchecked player: "?"
+  -- every other player, with the choice when known (a fair Need has no mark); unchecked player: "?"
+  lu.assertEquals(ripper.others, "Kaelith +22% (Greed), Grok +19%, Leaf ? (Pass)")
   -- BoE: never announced, whatever advice was stored
   lu.assertEquals(pants.said, "BoE " .. DOT .. " not announced")
   lu.assertEquals(pants.winner.gainText, "?") -- Leaf, unchecked
   lu.assertEquals(pants.marks[1].text, "Needed when it was no upgrade for anyone")
-  lu.assertEquals(pants.others, "Kaelith empty slot, Zed -4%") -- an empty slot is not "?"
+  lu.assertEquals(pants.others, "Kaelith empty slot, Zed -4% (Need)") -- an empty slot is not "?"
   -- no winner
   local ring = m.sections[1].rolls[1]
   lu.assertNil(ring.winner)
   lu.assertEquals(ring.result, "Everyone passed")
   lu.assertEquals(ring.marks, {})
   lu.assertNil(ring.said)
+  lu.assertEquals(ring.others, "Kaelith +7%, Zed ? (Pass)")
   -- trash
   lu.assertEquals(m.sections[3].rolls[1].winner.gainText, "+5%")
 end
@@ -169,6 +172,8 @@ function TestLootPage:test_post_lines_format_and_limits()
   for _, line in ipairs(self.ns.LootPage.PostLines()) do
     lu.assertFalse(line:find("Needed", 1, true) ~= nil, "no marks")
     lu.assertFalse(line:find("%%") ~= nil, "no gains")
+    lu.assertNil(line:find("(Need)", 1, true), "no choices beyond the winner's name")
+    lu.assertNil(line:find("(Pass)", 1, true))
   end
   -- entries that don't fit become "+N more"; every line is under 255 bytes
   local long = {}
@@ -240,10 +245,10 @@ function TestLootPage:test_copy_text_plain_no_marks()
   lu.assertEquals(text, table.concat({
     "Maraudon (Dec 2)",
     "Celebras the Cursed",
-    "- Gutgore Ripper: Zed (Need 46, +2%). Kaelith +22%, Grok +19%, Leaf ?.",
-    "- Willow Pants: Leaf (Greed 55, ?). Kaelith empty slot, Zed -4%.",
+    "- Gutgore Ripper: Zed (Need 46, +2%). Kaelith +22% (Greed), Grok +19%, Leaf ? (Pass).",
+    "- Willow Pants: Leaf (Greed 55, ?). Kaelith empty slot, Zed -4% (Need).",
     "Landslide",
-    "- Band of Dim Embers: everyone passed.",
+    "- Band of Dim Embers: everyone passed. Kaelith +7%, Zed ? (Pass).",
     "Trash",
     "- Thornweave Cloak: Kaelith (Greed 30, +5%).",
   }, "\n"))
@@ -358,7 +363,7 @@ function TestLootPage:test_page_draws_rows_marks_and_folds()
   lu.assertEquals(ripper.winner:GetText(), "Zed " .. DOT .. " Need 46 " .. DOT .. " +2%")
   lu.assertEquals(ripper.marks[1]:GetText(), "Zed: Needed at +2% while Kaelith gained +22%")
   lu.assertEquals(WOW.state(ripper.marks[1]).textColor, { self.ns.skin.color("warning") })
-  lu.assertEquals(ripper.others:GetText(), "Kaelith +22%, Grok +19%, Leaf ?")
+  lu.assertEquals(ripper.others:GetText(), "Kaelith +22% (Greed), Grok +19%, Leaf ? (Pass)")
   lu.assertEquals(WOW.state(ripper.others).textColor, { self.ns.skin.color("dim") })
   -- unfolding Trash adds its row; a second click folds it again
   heads[3]:Click()
@@ -370,6 +375,30 @@ function TestLootPage:test_page_draws_rows_marks_and_folds()
   lu.assertEquals(#shown(p.rows), 4)
   lu.assertEquals(#shown(p.heads), 5) -- its own boss header appears
   lu.assertEquals(WOW.errors, {})
+end
+
+-- A raid: every player's gain stays reachable (the others line wraps and the row grows), in Copy too.
+function TestLootPage:test_twelve_players_all_visible_on_page_and_in_copy()
+  local gains, choices = {}, {}
+  for i = 1, 12 do
+    local guid, name = "Player-1-0000010" .. string.char(64 + i), "Raider" .. string.char(64 + i)
+    gains[i] = row(guid, name, "WARRIOR", 30 - i)
+    choices[guid] = choice(name, "WARRIOR", i % 2 == 0 and "need" or "greed", i)
+  end
+  newest().rolls = { { handle = 400, itemLink = RIPPER, bop = true, encounterID = 425, done = true, winner = nil,
+    choices = choices, gains = gains } }
+  local others = self.ns.LootPage.Model().sections[1].rolls[1].others
+  self.ns.Hub.Show("Loot")
+  local r = shown(page().rows)[1]
+  for i = 1, 12 do
+    local want = "Raider" .. string.char(64 + i) .. " +" .. (30 - i) .. "% (" .. (i % 2 == 0 and "Need" or "Greed") .. ")"
+    lu.assertNotNil(others:find(want, 1, true), want)
+    lu.assertNotNil(r.others:GetText():find(want, 1, true), "page: " .. want)
+    lu.assertNotNil(self.ns.LootPage.CopyText():find(want, 1, true), "copy: " .. want)
+  end
+  local h = r.others:GetStringHeight()
+  lu.assertTrue(h > 14, "the line wraps over several lines")
+  lu.assertTrue(r:GetHeight() >= 16 + h, "and the row is as tall as its text")
 end
 
 function TestLootPage:test_item_hover_shows_the_tooltip()

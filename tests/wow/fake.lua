@@ -153,6 +153,7 @@
 --                          lines={}}; AddLine(text) appends; Show / Hide set .shown.
 --                          WOW.tooltip resets to { lines = {}, shown = false }. May be nilled.
 --                          SetHyperlink(link) (Loot page, Task 9) records WOW.tooltip.hyperlink = link.
+--   FontString:GetStringHeight() (Loot page fix): 12 per line, a line holding floor(width / 6) characters (0 for no text).
 --   date(format, time)     UTC (the real one uses local time, which would make tests depend on the machine).
 --   EditBox frames (Loot page copy popup, Task 9): SetText / GetText as on any frame; HighlightText()
 --                          sets WOW.state(box).highlighted = true and SetFocus() sets .focused = true. Other
@@ -241,6 +242,14 @@ function regionMethods:GetParent() return state[self].parent end
 local fontStringMethods = setmetatable({}, { __index = regionMethods })
 function fontStringMethods:SetText(text) state[self].text = text end
 function fontStringMethods:GetText() return state[self].text end
+-- GetStringHeight: 12 per line, a line holding floor(width / 6) characters (no width: one line per text).
+function fontStringMethods:GetStringHeight()
+  local st = state[self]
+  local text = st.text or ""
+  if text == "" then return 0 end
+  local per = st.width and math.max(1, math.floor(st.width / 6)) or #text
+  return 12 * math.ceil(#text / per)
+end
 function fontStringMethods:SetTextColor(r, g, b, a) state[self].textColor = { r, g, b, a } end
 
 local textureMethods = setmetatable({}, { __index = regionMethods })

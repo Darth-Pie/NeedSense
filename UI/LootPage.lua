@@ -10,14 +10,14 @@ local _, ns = ...
 --   Sections: one per boss, the one with the newest roll first, then "Other" (rolls not tied to an encounter yet), then
 --   "Trash" (folded). older: the earlier runs of this group, newest first (the page folds them).
 --   roll = { item = link, itemName, said, winner = { name, choice, roll, gainText } | nil, result, done, marks = { { name,
---   text } }, others, othersAll }.
+--   text } }, others }.
 --   said: "NeedSense: <the advice's first line, shortened>", never worded as if it was said in chat (the log keeps the
 --   advice even when it was not posted); "BoE . not announced" for a BoE item; nil without advice.
 --   gainText: "+22%", "empty slot", "can't use" or "?" (went unchecked, or no snapshot: a merged record).
 --   marks (display only, design 4: never posted, copied or shared): "Needed at +2% while Kaelith gained +22%" ("+2%?" when
 --   the judgement guessed a spec) or "Needed when it was no upgrade for anyone". The roller's number is the roll's own Gains
 --   row, the better player's number is the mark's own best.gainPct (what the rule judged), so a mark never contradicts
---   itself. others: the other players' gains, best first, at most 8 and "+N more"; othersAll has them all.
+--   itself. others: every other player's gain and choice, best first ("Kaelith +22% (Need)"), wrapped on the page.
 -- PostLines() -> { line, ... }: "[NeedSense recap] <boss>: [item] -> <winner>, ..." per section of the newest run, oldest
 --   boss first, Trash last; each under 255 bytes (what doesn't fit becomes "+N more"), at most 6 lines (the sixth says how
 --   many entries were left out). No marks, no gains. The prefix is not "[NeedSense]" on purpose: other clients treat that
@@ -69,7 +69,6 @@ local L = {
 
 local MAX_LINE = 254   -- chat takes 255 bytes
 local MAX_LINES = 6
-local OTHERS_MAX = 8
 local SAID_MAX = 90
 
 local function readable(v) return type(v) == "string" and v ~= "" and ns.Addon.Readable(v) end
@@ -140,9 +139,16 @@ local function winnerOf(record, by)
   }
 end
 
--- The other players' gains, an empty slot first, then the biggest gain, unchecked players last.
-local function othersOf(record, by, cap)
+-- Every other player's gain with their choice when known ("Kaelith +22% (Need)"): an empty slot first, then the biggest
+-- gain, unchecked players last. A player who chose but has no Gains row (a merged record) shows "?".
+local function othersOf(record, by)
   local list = {}
+  local function entry(guid, rank, value, text)
+    local c = record.choices and record.choices[guid]
+    local what = c and c.choice and L.choice[c.choice]
+    list[#list + 1] = { rank = rank, value = value, name = nameOf(record, guid, by),
+      text = text .. (what and (" (" .. what .. ")") or "") }
+  end
   for _, r in ipairs(type(record.gains) == "table" and record.gains or {}) do
     if r.guid ~= record.winner and (r.emptySlot or number(r.gainPct) or r.canUse) then
       local rank, value = 2, 0
@@ -151,8 +157,11 @@ local function othersOf(record, by, cap)
       elseif number(r.gainPct) then
         rank, value = 1, -r.gainPct
       end
-      list[#list + 1] = { rank = rank, value = value, name = nameOf(record, r.guid, by), text = gainText(r) }
+      entry(r.guid, rank, value, gainText(r))
     end
+  end
+  for guid, c in pairs(record.choices or {}) do
+    if guid ~= record.winner and c.choice and not by[guid] then entry(guid, 2, 0, L.unchecked) end
   end
   table.sort(list, function(a, b)
     if a.rank ~= b.rank then return a.rank < b.rank end
@@ -160,13 +169,7 @@ local function othersOf(record, by, cap)
     return a.name < b.name
   end)
   local parts = {}
-  for i, e in ipairs(list) do
-    if cap and i > cap then
-      parts[#parts + 1] = L.more:format(#list - cap)
-      break
-    end
-    parts[#parts + 1] = e.name .. " " .. e.text
-  end
+  for _, e in ipairs(list) do parts[#parts + 1] = e.name .. " " .. e.text end
   if #parts == 0 then return nil end
   return table.concat(parts, ", ")
 end
@@ -217,8 +220,7 @@ local function rollOf(record)
     result = result,
     done = record.done and true or false,
     marks = marksOf(record, by),
-    others = othersOf(record, by, OTHERS_MAX),
-    othersAll = othersOf(record, by, nil),
+    others = othersOf(record, by),
   }
 end
 
@@ -365,10 +367,10 @@ function LootPage.CopyText()
       local line = "- " .. r.itemName .. ": "
       if r.winner then
         line = line .. winnerCopy(r.winner) .. "."
-        if r.othersAll then line = line .. " " .. r.othersAll .. "." end
       else
         line = line .. (r.done and L.passedLower or L.stillRolling) .. "."
       end
+      if r.others then line = line .. " " .. r.others .. "." end
       lines[#lines + 1] = line
     end
   end
@@ -510,7 +512,7 @@ local function newRow(page)
   row.said:SetWordWrap(false)
   row.marks = {}
   row.others = skin.text(row, "small", "dim", CHILD_W - 12)
-  row.others:SetWordWrap(false)
+  row.others:SetWordWrap(true)
   page.rows[#page.rows + 1] = row
   return row
 end
@@ -566,7 +568,8 @@ local function drawRoll(page, index, roll, indent, y)
     row.others:SetPoint("TOPLEFT", row, "TOPLEFT", 6, -down)
     row.others:SetText(roll.others)
     row.others:Show()
-    down = down + LINE_H
+    local h = row.others.GetStringHeight and row.others:GetStringHeight()
+    down = down + math.max(LINE_H, tonumber(h) or LINE_H)
   else
     row.others:SetText("")
     row.others:Hide()
