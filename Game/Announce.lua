@@ -65,6 +65,8 @@ local CHAT_EVENTS = {
 
 local peers = {}    -- [guid] = true: heard this session (in the roster or not)
 local peerCount = 0
+local byed = {}     -- [guid] = true: said BYE this session; a late group line must not re-add it
+local byedCount = 0
 local seen = {}     -- { { text=, at= }, ... } other senders' lines, oldest first
 local sessionId = ns.Roster.Session().id -- the session peers belong to
 local loadSessionId = sessionId          -- a session already running at load wasn't "joined"
@@ -80,6 +82,7 @@ local function syncSession()
   if id ~= sessionId then
     sessionId = id
     peers, peerCount = {}, 0
+    byed, byedCount = {}, 0
   end
 end
 
@@ -303,10 +306,18 @@ local function onAddonMessage(prefix, text, channel)
       peers[guid] = nil
       peerCount = peerCount - 1
     end
+    if not byed[guid] and byedCount < MAX_PEERS then
+      byed[guid] = true
+      byedCount = byedCount + 1
+    end
     return
   end
   if not Announce.Channel() then return end
   if not addPeer(guid) then return end
+  if byed[guid] then -- it announces again: HELLO or HERE clears its BYE
+    byed[guid] = nil
+    byedCount = byedCount - 1
+  end
   if intro then ns.Roster.Session().introDone = true end
   if kind == "HELLO" then sendComm("HERE", ns.Roster.Session().introDone and "1" or "0") end
 end
@@ -326,7 +337,7 @@ local function onGroupChat(text, ...)
   -- client learns of us too; its HERE answer is ignored as usual.
   if senderGuid == nil then return end
   syncSession()
-  if peers[senderGuid] or not ns.Roster.Members()[senderGuid] or not Announce.Channel() then return end
+  if peers[senderGuid] or byed[senderGuid] or not ns.Roster.Members()[senderGuid] or not Announce.Channel() then return end
   if not addPeer(senderGuid) then return end
   if healHelloAt == nil or now - healHelloAt >= ns.Defaults.announceSeenSec then
     healHelloAt = now

@@ -773,3 +773,32 @@ function TestAnnounce:test_set_announce_off_sends_bye_while_on()
   lu.assertEquals(#comms("HELLO"), 1) -- sent on switching back on (the join's was cleared above)
   lu.assertEquals(self.ns.Defaults.announce, true)
 end
+
+function TestAnnounce:test_late_group_line_does_not_bring_back_a_peer_that_said_bye()
+  join(party({ LOW }, HIGH))
+  hello(LOW)
+  peerSays("BYE", LOW)
+  lu.assertTrue(self.A.IsAnnouncer())
+  local before = #WOW.addonSent
+  chat("[NeedSense] late line", "CHAT_MSG_PARTY", LOW) -- LOW's line, processed after its BYE
+  lu.assertTrue(self.A.IsAnnouncer()) -- LOW stays out of the election
+  lu.assertEquals(#WOW.addonSent, before) -- and no healing HELLO went out
+  hello(LOW) -- LOW announces again
+  lu.assertFalse(self.A.IsAnnouncer())
+  chat("[NeedSense] another", "CHAT_MSG_PARTY", LOW)
+  lu.assertFalse(self.A.IsAnnouncer())
+end
+
+function TestAnnounce:test_bye_then_here_brings_peer_back_and_new_session_forgets_bye()
+  join(party({ LOW }, HIGH))
+  hello(LOW)
+  peerSays("BYE", LOW)
+  here(LOW)
+  lu.assertFalse(self.A.IsAnnouncer())
+  peerSays("BYE", LOW)
+  join(party({ LOW }, HIGH, { })) -- same members: a new session after leaving
+  leave()
+  join(party({ LOW }, HIGH))
+  chat("[NeedSense] hi", "CHAT_MSG_PARTY", LOW) -- the BYE belonged to the old session
+  lu.assertFalse(self.A.IsAnnouncer())
+end
