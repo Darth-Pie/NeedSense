@@ -3,12 +3,14 @@ local _, ns = ...
 -- The hub's Group page (design section 5.9): one row per group member with class, talents now, loot spec (a dropdown) and
 -- inspect status.
 --
--- Model() -> { rows = { { guid=, name=, class=ClassName|"?", classToken=TOKEN|nil, talents=SpecShort|"?",
+-- Model() -> { rows = { { guid=, name=, class=ClassName|"?", classToken=TOKEN|nil, classIcon={path,l,r,t,b}|nil,
+--   talents=SpecShort|"?",
 --   lootSpec=SpecShort|"Auto", lootSource="talents"|"declared"|"user", inspect="ok"|"…"|"?" }, ... } }
 --   Pure data from Roster, Players, Inspect and ns.Data (no frames). Rows: the player first, then by name, then GUID.
 --   Cells show each spec's `short` name (P38). lootSpec is "Auto" only when no loot spec is known (from talents or a
 --   declaration). A member whose class isn't known yet gets class "?", talents "?", lootSpec "Auto", lootSource "talents"
---   and no classToken (so no dropdown). inspect (P7): "ok" for a complete cache entry, "…" while Inspect.Pending or for
+--   and no classToken or classIcon (so no dropdown). classIcon: the icon the client gives the class's spec ID (full
+--   texture, 0 1 0 1), else the stock class sheet's coordinates, else nil. inspect (P7): "ok" for a complete cache entry, "…" while Inspect.Pending or for
 --   an incomplete entry, "?" otherwise.
 -- MenuItems(classToken) -> { {label=, value=}, ... }: "Auto (talents)" then the class's specs (full names, talent-tree
 --   order), for skin.menu.
@@ -44,6 +46,30 @@ local function inspectState(guid)
   return L.inspectNone
 end
 
+-- Class icons: Forever answers GetSpecializationInfoByID for one ID per class (client notes, check 17 evidence); the
+-- 4th return is the icon. Without one, the stock class sheet's coordinates (CLASS_ICON_TCOORDS) are used.
+local CLASS_IDS = {
+  MAGE = 1482, DRUID = 1484, HUNTER = 1485, PALADIN = 1486, PRIEST = 1487,
+  ROGUE = 1488, SHAMAN = 1489, WARLOCK = 1490, WARRIOR = 1491,
+}
+local CLASS_SHEET = "Interface/Glues/CharacterCreate/UI-CharacterCreate-Classes"
+
+-- { path, l, r, t, b } or nil. The client's answer first (the whole texture), then the class sheet, else nothing.
+local function classIconFor(classToken)
+  local id = CLASS_IDS[classToken]
+  if id and type(GetSpecializationInfoByID) == "function" then
+    local ok, _, _, _, icon = pcall(GetSpecializationInfoByID, id)
+    if ok and ((type(icon) == "number" and icon > 0) or (type(icon) == "string" and icon ~= "")) then
+      return { icon, 0, 1, 0, 1 }
+    end
+  end
+  local coords = type(CLASS_ICON_TCOORDS) == "table" and CLASS_ICON_TCOORDS[classToken]
+  if type(coords) == "table" and coords[1] and coords[2] and coords[3] and coords[4] then
+    return { CLASS_SHEET, coords[1], coords[2], coords[3], coords[4] }
+  end
+  return nil
+end
+
 local function rowFor(member)
   local row = {
     guid = member.guid, name = member.name, class = L.unknown, talents = L.unknown,
@@ -54,6 +80,7 @@ local function rowFor(member)
     local class = ns.Data.Classes[player.class]
     row.class = class and class.name or player.class
     row.classToken = player.class
+    row.classIcon = classIconFor(player.class)
     row.talents = specShort(player.talentSpec) or L.unknown
     local loot = specShort(player.lootSpec)
     if loot then row.lootSpec, row.lootSource = loot, player.lootSpecSource end
@@ -126,6 +153,9 @@ local function cell(row, column, width)
   return fs
 end
 
+-- The class icon sits at the class column's left edge; the class text moves right of it only while there is an icon.
+local ICON, ICON_GAP = 16, 4
+
 local function newRow(parent, index)
   local skin = ns.skin
   local row = CreateFrame("Frame", nil, parent)
@@ -135,6 +165,10 @@ local function newRow(parent, index)
   row:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, -(index - 1) * ROW_H)
   row.name = cell(row, 1)
   row.class = cell(row, 2)
+  row.icon = row:CreateTexture(nil, "ARTWORK")
+  row.icon:SetSize(ICON, ICON)
+  row.icon:SetPoint("LEFT", row, "LEFT", COLUMNS[2].x, 0)
+  row.icon:Hide()
   row.talents = cell(row, 3)
   row.lootText = cell(row, 4)
   row.inspect = cell(row, 5)
@@ -160,6 +194,17 @@ local function fill(row, data)
   row.guid = data.guid
   row.name:SetText(data.name)
   row.class:SetText(data.class)
+  local icon, offset = data.classIcon, 0
+  if icon then
+    offset = ICON + ICON_GAP
+    row.icon:SetTexture(icon[1])
+    row.icon:SetTexCoord(icon[2], icon[3], icon[4], icon[5])
+    row.icon:Show()
+  else
+    row.icon:Hide()
+  end
+  row.class:SetPoint("LEFT", row, "LEFT", COLUMNS[2].x + offset, 0)
+  row.class:SetWidth(COLUMNS[2].width - offset)
   setColor(row.class, data.class == L.unknown and "dim" or "text")
   row.talents:SetText(data.talents)
   setColor(row.talents, data.talents == L.unknown and "dim" or "text")

@@ -97,9 +97,10 @@
 --                          GetSpecialization() -> 1 when the player's entry has a spec
 --                          (else nil); GetSpecializationInfo(1) -> that spec ID, "Spec".
 --                          Reset to {}.
---   WOW.specInfo           [specID] = { name=, role= "TANK"|"HEALER"|"DAMAGER", classFile= }
+--   WOW.specInfo           [specID] = { name=, role= "TANK"|"HEALER"|"DAMAGER", classFile=, icon= }
 --                          backing GetSpecializationInfoByID(specID) (retail returns:
---                          id, name, description, icon, role, classFile, className);
+--                          id, name, description, icon, role, classFile, className;
+--                          icon is the entry's icon, else 0 -- Group page class icons, Task 10);
 --                          nil for an ID with no entry. A test may nil the global to
 --                          model a client without it, or replace it to make it raise
 --                          (P41). Reset to {}.
@@ -187,6 +188,9 @@
 --                           ("%s has selected Need for: %s", "Need Roll - %d for %s by %s",
 --                           ...; Core/LootChat's tests use the same). A test may nil one.
 --   IsInInstance, GetInstanceInfo, GetRealZoneText (see WOW.zone), time() (see WOW.epoch)
+--   CLASS_ICON_TCOORDS     { CLASSTOKEN = { l, r, t, b } } for the nine classic classes (Task 10; no
+--                          DEATHKNIGHT). A test may nil it or edit an entry; reset re-creates it.
+--   Textures also have SetTexCoord(l, r, t, b), recorded as WOW.state(tex).texCoord = { l, r, t, b }.
 --   SetItemRef(link, text, button, chatFrame)  The chat frame's link-click entry point (loot recap,
 --                           Task 8). Records each call as { link, text, button, chatFrame } in
 --                           WOW.itemRefCalls (reset to {}), raises "Unknown link type" unless the link's
@@ -254,6 +258,7 @@ function fontStringMethods:SetTextColor(r, g, b, a) state[self].textColor = { r,
 
 local textureMethods = setmetatable({}, { __index = regionMethods })
 function textureMethods:SetTexture(file) state[self].texture = file end
+function textureMethods:SetTexCoord(l, r, t, b) state[self].texCoord = { l, r, t, b } end
 
 local function makeRegion(kind, meta, parent, name, layer)
   local obj = setmetatable({}, meta)
@@ -491,8 +496,21 @@ local function defineGlobals()
   GetSpecializationInfoByID = function(specID)
     local i = WOW.specInfo[specID]
     if not i then return nil end
-    return specID, i.name, "", 0, i.role, i.classFile, i.classFile
+    return specID, i.name, "", i.icon or 0, i.role, i.classFile, i.classFile
   end
+
+  -- The stock class sheet's coordinates, as the client's FrameXML table gives them.
+  CLASS_ICON_TCOORDS = {
+    WARRIOR = { 0, 0.25, 0, 0.25 },
+    MAGE = { 0.25, 0.49609375, 0, 0.25 },
+    ROGUE = { 0.49609375, 0.7421875, 0, 0.25 },
+    DRUID = { 0.7421875, 0.98828125, 0, 0.25 },
+    HUNTER = { 0, 0.25, 0.25, 0.5 },
+    SHAMAN = { 0.25, 0.49609375, 0.25, 0.5 },
+    PRIEST = { 0.49609375, 0.7421875, 0.25, 0.5 },
+    WARLOCK = { 0.7421875, 0.98828125, 0.25, 0.5 },
+    PALADIN = { 0, 0.25, 0.5, 0.75 },
+  }
 
   print = function(...)
     local parts = {}

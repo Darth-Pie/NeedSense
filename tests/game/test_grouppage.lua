@@ -238,6 +238,88 @@ function TestGroupPage:test_cell_colours()
   lu.assertEquals(WOW.state(rows[KAEL].button.label).textColor, { skin.color("accent") })
 end
 
+-- Class icons (loot recap, Task 10) ------------------------------------------
+
+local CLASS_SHEET = "Interface/Glues/CharacterCreate/UI-CharacterCreate-Classes"
+
+local function rowsShown()
+  local rows = {}
+  for _, row in ipairs(shownRows()) do rows[row.guid] = row end
+  return rows
+end
+
+function TestGroupPage:test_class_icon_from_class_spec_info()
+  local ns = self.ns
+  -- the class's own spec ID answers with an icon; the stock sheet disagrees, the spec-info icon wins
+  WOW.specInfo[1482] = { name = "", role = "DAMAGER", classFile = "MAGE", icon = 135770 }
+  CLASS_ICON_TCOORDS.MAGE = { 0.1, 0.2, 0.3, 0.4 }
+  local rows = rowsByGuid(ns.GroupPage.Model())
+  lu.assertEquals(rows[KAEL].classIcon, { 135770, 0, 1, 0, 1 })
+  lu.assertEquals(rows[SELF].classIcon[1], CLASS_SHEET) -- Warrior's ID has no answer: the sheet
+  ns.Hub.Show("Group")
+  local row = rowsShown()[KAEL]
+  local st = WOW.state(row.icon)
+  lu.assertEquals(st.texture, 135770)
+  lu.assertEquals(st.texCoord, { 0, 1, 0, 1 })
+  lu.assertTrue(row.icon:IsShown())
+  lu.assertEquals(st.width, 16)
+  lu.assertEquals(st.height, 16)
+  -- the class text moves right of the icon
+  lu.assertTrue(WOW.state(row.class).point[4] > 140)
+end
+
+function TestGroupPage:test_class_icon_falls_back_to_tcoords()
+  local ns = self.ns
+  -- no answer for Mage's or Shaman's ID; Warrior's answers with no usable icon (the fake gives 0)
+  WOW.specInfo[1491] = { name = "", role = "DAMAGER", classFile = "WARRIOR" } -- the fake's icon is 0
+  local rows = rowsByGuid(ns.GroupPage.Model())
+  lu.assertEquals(rows[KAEL].classIcon, { CLASS_SHEET, 0.25, 0.49609375, 0, 0.25 })
+  lu.assertEquals(rows[SELF].classIcon, { CLASS_SHEET, 0, 0.25, 0, 0.25 })
+  lu.assertEquals(rows[GROM].classIcon, { CLASS_SHEET, 0.25, 0.49609375, 0.25, 0.5 })
+  ns.Hub.Show("Group")
+  local st = WOW.state(rowsShown()[KAEL].icon)
+  lu.assertEquals(st.texture, CLASS_SHEET)
+  lu.assertEquals(st.texCoord, { 0.25, 0.49609375, 0, 0.25 })
+  -- a class missing from the sheet's table gets nothing from it
+  CLASS_ICON_TCOORDS.MAGE = nil
+  lu.assertNil(rowsByGuid(ns.GroupPage.Model())[KAEL].classIcon)
+end
+
+function TestGroupPage:test_no_icon_keeps_name_in_place()
+  local ns = self.ns
+  CLASS_ICON_TCOORDS = nil
+  GetSpecializationInfoByID = nil
+  local rows = rowsByGuid(ns.GroupPage.Model())
+  for _, guid in ipairs({ SELF, GROM, KAEL, ABE }) do lu.assertNil(rows[guid].classIcon, guid) end
+  ns.Hub.Show("Group")
+  local shown = rowsShown()
+  for _, guid in ipairs({ SELF, GROM, KAEL, ABE }) do
+    lu.assertFalse(shown[guid].icon:IsShown(), guid)
+    lu.assertEquals(WOW.state(shown[guid].class).point, { "LEFT", shown[guid], "LEFT", 140, 0 }, guid)
+  end
+  -- a pooled row that had an icon loses it again
+  GetSpecializationInfoByID = function() return 1491, "", "", 135770 end
+  ns.Hub.Refresh()
+  shown = rowsShown()
+  lu.assertTrue(shown[KAEL].icon:IsShown())
+  lu.assertEquals(WOW.state(shown[KAEL].icon).texture, 135770)
+  GetSpecializationInfoByID = nil
+  ns.Hub.Refresh()
+  shown = rowsShown()
+  lu.assertFalse(shown[KAEL].icon:IsShown())
+  lu.assertEquals(WOW.state(shown[KAEL].class).point, { "LEFT", shown[KAEL], "LEFT", 140, 0 })
+  -- a member whose class isn't known never has one
+  lu.assertFalse(shown[ABE].icon:IsShown())
+end
+
+function TestGroupPage:test_class_icon_survives_a_raising_spec_info()
+  local ns = self.ns
+  GetSpecializationInfoByID = function() error("boom") end
+  local rows = rowsByGuid(ns.GroupPage.Model())
+  lu.assertEquals(rows[KAEL].classIcon[1], CLASS_SHEET) -- the sheet still answers
+  lu.assertNil(rows[ABE].classIcon)                      -- no class, no icon
+end
+
 function TestGroupPage:test_row_count_follows_model_and_rows_are_pooled()
   local ns = self.ns
   ns.Hub.Show("Group")
