@@ -326,11 +326,11 @@ function TestLootShare:test_answer_carries_each_roll_age()
   WOW.advance(40)
   WOW.addonSent = {}
   local opened = { [100] = runs()[1].rolls[1].openedAt, [101] = runs()[1].rolls[2].openedAt }
-  -- the client refuses the second message for its first 20 seconds in the queue
+  -- the client refuses the second message for its first 8 seconds in the queue (under the 10-try cap)
   local real, sentAt, refuseUntil = C_ChatInfo.SendAddonMessage, {}, nil
   C_ChatInfo.SendAddonMessage = function(prefix, msg, chatType)
     if msg:find(" 1/1 101;", 1, true) then
-      refuseUntil = refuseUntil or time() + 20
+      refuseUntil = refuseUntil or time() + 8
       if time() < refuseUntil then return false end
     end
     if msg:sub(1, 5) == "LOOT " then sentAt[#sentAt + 1] = time() end
@@ -340,7 +340,7 @@ function TestLootShare:test_answer_carries_each_roll_age()
   WOW.advance(40)
   local sent = comms("LOOT")
   lu.assertEquals(#sent, 2)
-  lu.assertTrue(sentAt[2] - sentAt[1] >= 20, "control: the second message waited")
+  lu.assertTrue(sentAt[2] - sentAt[1] >= 8, "control: the second message waited")
   for i, handle in ipairs({ 100, 101 }) do
     local age = tonumber(sent[i]:match(" 1/1 " .. handle .. ";.*;(%d+)$"))
     lu.assertNotNil(age, sent[i])
@@ -466,6 +466,61 @@ function TestLootShare:test_refused_send_is_retried_in_order()
   for i = 1, 3 do lu.assertStrContains(sent[i], " 1/1 " .. (100 + i) .. ";") end
   WOW.advance(10)
   lu.assertEquals(#comms("LOOT"), 3)
+end
+
+-- The client refusing one roll's message for good (a message it will never take) doesn't stall the queue: after
+-- 10 refused tries in a row, one a second, that message is dropped and the next roll goes. Then the queue is idle.
+function TestLootShare:test_refused_send_given_up_after_ten_tries()
+  self.ns = boot({ SELF, ZED, KAE })
+  wonRolls(3)
+  WOW.addonSent = {}
+  local real, tries, calls = C_ChatInfo.SendAddonMessage, 0, 0
+  C_ChatInfo.SendAddonMessage = function(prefix, msg, chatType)
+    if msg:find("^LOOT ") then
+      calls = calls + 1
+      if msg:find(" 1/1 102;", 1, true) then
+        tries = tries + 1
+        return false
+      end
+    end
+    return real(prefix, msg, chatType)
+  end
+  request(KAE, "abc123", "Maraudon", 0)
+  WOW.advance(self.ns.Defaults.announceBackupSec)
+  lu.assertEquals(tries, 1, "control: 101 went, 102 was refused")
+  WOW.advance(8)
+  lu.assertEquals(tries, 9)
+  lu.assertEquals(#comms("LOOT"), 1, "103 still waits behind 102")
+  WOW.advance(1)
+  lu.assertEquals(tries, 10)
+  local sent = comms("LOOT")
+  lu.assertEquals(#sent, 2, "102 given up; 103 goes on the same tick")
+  lu.assertStrContains(sent[1], " 1/1 101;")
+  lu.assertStrContains(sent[2], " 1/1 103;")
+  local before = calls
+  WOW.advance(60)
+  lu.assertEquals(calls, before, "nothing more is tried")
+end
+
+-- A refusal that clears before the tenth try loses nothing.
+function TestLootShare:test_refused_nine_times_then_sent()
+  self.ns = boot({ SELF, ZED, KAE })
+  wonRolls(2)
+  WOW.addonSent = {}
+  local real, tries = C_ChatInfo.SendAddonMessage, 0
+  C_ChatInfo.SendAddonMessage = function(prefix, msg, chatType)
+    if msg:find(" 1/1 102;", 1, true) then
+      tries = tries + 1
+      if tries < 10 then return 3 end -- throttled
+    end
+    return real(prefix, msg, chatType)
+  end
+  request(KAE, "abc123", "Maraudon", 0)
+  WOW.advance(self.ns.Defaults.announceBackupSec + 20)
+  lu.assertEquals(tries, 10)
+  local sent = comms("LOOT")
+  lu.assertEquals(#sent, 2)
+  lu.assertStrContains(sent[2], " 1/1 102;")
 end
 
 -- The success code comes from Enum.SendAddonMessageResult when the client has it.
@@ -811,6 +866,43 @@ function TestLootShare:test_long_roll_split_fits_the_longest_age()
     end
   end
   lu.assertTrue(tightest >= 250, "control: some part was filled close to the limit (" .. tightest .. ")")
+end
+
+-- A part given up after 10 refused tries takes the rest of its roll with it (the requester can't merge a roll
+-- with a part missing); the next roll still goes.
+function TestLootShare:test_given_up_part_drops_its_roll()
+  local attempts = {}
+  local sent = answerOf(RAID, true, function()
+    open(1, 100, PANTS_API)
+    drop(425, 100)
+    for i = 1, 40 do
+      local name = string.format("Raider%02d", i)
+      chat("100", (i == 1 and "You have" or (name .. " has")) .. " selected Greed for: " .. PANTS_CHAT, RAID[i])
+    end
+    chat("100", "Raider40 won: " .. PANTS_CHAT, RAID[40])
+    complete(100)
+    open(2, 101, CLOAK_API)
+    chat("101", "Raider40 won: " .. CLOAK_CHAT, RAID[40])
+    complete(101)
+    local real = C_ChatInfo.SendAddonMessage
+    C_ChatInfo.SendAddonMessage = function(prefix, msg, chatType)
+      if msg:find("^LOOT ") then
+        attempts[#attempts + 1] = msg
+        if msg:find(" 1/%d+ 100;") then return false end
+      end
+      return real(prefix, msg, chatType)
+    end
+  end)
+  local firstParts, otherParts = 0, 0
+  for _, msg in ipairs(attempts) do
+    if msg:find(" 1/%d+ 100;") then firstParts = firstParts + 1 end
+    if msg:find(" [2-9]/%d+ 100;") then otherParts = otherParts + 1 end
+  end
+  lu.assertTrue(attempts[1]:find(" 1/%d+ 100;") ~= nil, "control: the roll was split into parts")
+  lu.assertEquals(firstParts, 10)
+  lu.assertEquals(otherParts, 0)
+  lu.assertEquals(#sent, 1)
+  lu.assertStrContains(sent[1], " 1/1 101;")
 end
 
 function TestLootShare:test_long_roll_splits()

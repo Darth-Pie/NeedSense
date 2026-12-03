@@ -81,6 +81,7 @@ local MAX_SEEN = 200         -- reqIds remembered per session
 local MAX_AGE_SEC = 86400    -- a received roll age over a day is ignored
 local MAX_SENT_AGE = 99999   -- a sent roll age is capped here: five digits
 local AGE_RESERVE = 6        -- bytes kept in each LOOT message for ";" and the age
+local MAX_TRIES = 10         -- refused sends in a row before a LOOT message is given up
 local LETTER = { need = "N", greed = "G", pass = "P" }
 local CHOICE = { N = "need", G = "greed", P = "pass" }
 
@@ -242,9 +243,11 @@ end
 -- The one client-wide LOOT queue (final review 6). A token bucket holding at most BURST
 -- sends, refilled at one per second: a burst after a quiet spell, then one a second,
 -- however many answers are queued. A send the client refuses stays at the head and is
--- tried on the next tick. Entries of an older group session are dropped; announcing
--- off drops the whole queue.
-local queue = {}             -- { { text, openedAt, session }, ... } in sending order
+-- tried on the next tick, up to MAX_TRIES in a row; then it is given up, with the rest
+-- of its roll's parts (the requester can't merge a roll with a part missing), and the
+-- next roll goes. Entries of an older group session are dropped; announcing off drops
+-- the whole queue.
+local queue = {}             -- { { text, openedAt, roll, session, tries }, ... } in sending order
 local tokens, tokensAt = BURST, nil
 local ticking = false
 
@@ -259,13 +262,19 @@ local function tick()
   end
   local current = ns.Roster.Session().id
   while queue[1] do
-    if queue[1].session ~= current then
+    local head = queue[1]
+    if head.session ~= current then
       table.remove(queue, 1)
-    elseif tokens < 1 or not ns.Announce.SendComm("LOOT", queue[1].text .. ageField(queue[1].openedAt)) then
+    elseif tokens < 1 then
       break
-    else
+    elseif ns.Announce.SendComm("LOOT", head.text .. ageField(head.openedAt)) then
       table.remove(queue, 1)
       tokens = tokens - 1
+    else
+      head.tries = (head.tries or 0) + 1
+      if head.tries < MAX_TRIES then break end
+      -- given up: this part and the rest of its roll's parts, which come right after it
+      while queue[1] and queue[1].roll == head.roll do table.remove(queue, 1) end
     end
   end
   if queue[1] then
@@ -275,7 +284,9 @@ local function tick()
 end
 
 local function enqueue(entries, id)
-  for _, e in ipairs(entries) do queue[#queue + 1] = { text = e.text, openedAt = e.openedAt, session = id } end
+  for _, e in ipairs(entries) do
+    queue[#queue + 1] = { text = e.text, openedAt = e.openedAt, roll = e.roll, session = id }
+  end
   if not ticking then tick() end
 end
 
@@ -288,7 +299,9 @@ local function answer(reqId, name, id)
   local entries = {}
   for _, bodies in ipairs(bodiesFor(run, room)) do
     for i, body in ipairs(bodies) do
-      entries[#entries + 1] = { text = reqId .. " " .. i .. "/" .. #bodies .. " " .. body, openedAt = bodies.openedAt }
+      entries[#entries + 1] = { -- roll: the parts' own list, a key no other roll shares
+        text = reqId .. " " .. i .. "/" .. #bodies .. " " .. body, openedAt = bodies.openedAt, roll = bodies,
+      }
     end
   end
   enqueue(entries, id)
