@@ -50,6 +50,23 @@ function TestPlayers:test_declaration_overrides_talents_but_keeps_talentSpec()
   lu.assertEquals(p.candidateSpecs, { "SHAMAN_ENHANCEMENT" })
 end
 
+-- TalentGuess: what Build gives a member with no declaration, whether or not one is declared.
+function TestPlayers:test_talent_guess_ignores_declaration()
+  self:cache("G-grom", 4242, true)
+  local undeclared = self.ns.Players.Build("G-grom")
+  self.ns.Roster.Declare("G-grom", "SHAMAN_ENHANCEMENT", "user")
+  local talentSpec, roleUnclear, candidates = self.ns.Players.TalentGuess("G-grom")
+  lu.assertNil(talentSpec)
+  lu.assertTrue(roleUnclear)
+  lu.assertEquals(candidates, undeclared.candidateSpecs)
+  lu.assertTrue(#candidates > 1)
+  lu.assertEquals(self.ns.Players.Build("G-grom").candidateSpecs, { "SHAMAN_ENHANCEMENT" },
+    "control: Build still gives the declaration")
+  self:cache("G-grom", 9002, true)
+  lu.assertEquals({ self.ns.Players.TalentGuess("G-grom") }, { "SHAMAN_RESTORATION", false, { "SHAMAN_RESTORATION" } })
+  lu.assertNil(self.ns.Players.TalentGuess("G-nobody"))
+end
+
 function TestPlayers:test_unknown_spec_id_role_unclear()
   self:cache("G-grom", 4242, true)
   local p = self.ns.Players.Build("G-grom")

@@ -1,6 +1,7 @@
 # In-game check: icon, minimap button and its right-click menu
 
-For `main` at commit 1de7fc2 (version `0.2.0-dev`). None of these steps has been run in game yet. Do this list first:
+For `main` at commit 1de7fc2 or later (version `0.2.0-dev`); step 6's `Auto` row check needs the later commit that
+keeps the guess while a spec is picked. None of these steps has been run in game yet. Do this list first:
 it takes about fifteen minutes, most of it alone, and the loot-recap list (`in-game-checklist-loot-recap.md`) uses the
 menu. Mark each step, and take a screenshot where it says 📸. Send the screenshots and anything that looked wrong.
 
@@ -69,8 +70,8 @@ Join any party; the steps below need nothing more than that.
       specs ended with a `?`, for example `Auto (Balance/Cat/Bear/Resto?)` for a druid. The dot is on `Auto`. Write
       down what yours says.
 - [ ] Click a spec row (click on its dot once, on its text another time): the menu closes, and the next time you open
-      it that row has the dot. Hover the button: `Rolling for:` shows that spec. While a spec is picked, the `Auto` row
-      reads just `Auto`, without the guess; that is known, not a failure.
+      it that row has the dot. Hover the button: `Rolling for:` shows that spec. The `Auto` row still shows the same
+      guess as before (for example `Auto (Balance/Cat/Bear/Resto?)`), not the spec you picked and not a bare `Auto`.
 - [ ] Click the `You roll for` label: nothing happens and the menu stays open.
 - [ ] Pick `Auto` again: the dot goes back to it, and `Rolling for:` shows the guess again.
 - [ ] `/reload` while still in the group: the dot is where you left it.

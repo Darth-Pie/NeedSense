@@ -6,6 +6,9 @@ local _, ns = ...
 -- Build(guid) -> Player | nil. nil for a GUID not in the roster and for a member
 --   whose class isn't known yet. The Player's `equipped` SHARES the cached Items
 --   (read-only for callers); use Snapshot() for tables you keep.
+-- TalentGuess(guid) -> talentSpec, roleUnclear, candidateSpecs: the spec guess from talents alone, as Build gives
+--   a member with no declaration, whether or not one is declared (the minimap's Auto row shows it). nil where Build
+--   gives nil.
 -- Snapshot() -> { Player... } every buildable roster member, sorted by name (nil as "")
 --   then GUID, with everything (each Item and its `stats` included) deep-copied: later
 --   changes to the roster, cache or declarations don't show through, nor do edits
@@ -65,12 +68,18 @@ local function talentSpecOf(class, specID, role)
   return ns.LootSpec.FromSpecInfo(class, name, apiRole, role, ns.Data)
 end
 
+function Players.TalentGuess(guid)
+  local m = ns.Roster.Members()[guid]
+  if not m or not m.class then return nil end
+  local entry = ns.Inspect.Get(guid)
+  return talentSpecOf(m.class, entry and entry.specID, assignedRole(m.unit))
+end
+
 function Players.Build(guid)
   local m = ns.Roster.Members()[guid]
   if not m or not m.class then return nil end
   local entry = ns.Inspect.Get(guid)
-  local talentSpec, roleUnclear, candidates =
-    talentSpecOf(m.class, entry and entry.specID, assignedRole(m.unit))
+  local talentSpec, roleUnclear, candidates = Players.TalentGuess(guid)
   local p = {
     guid = guid, name = m.name, class = m.class, level = m.level,
     inspected = entry ~= nil and entry.complete == true,

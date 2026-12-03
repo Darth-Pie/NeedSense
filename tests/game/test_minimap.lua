@@ -333,6 +333,21 @@ function TestMinimap:test_menu_items_in_group()
   lu.assertEquals(#WOW.errors, 0)
 end
 
+-- While a spec is picked, the Auto row still shows what NeedSense would guess if Auto were picked again: the
+-- candidates while the talents leave it open, the talent spec once known. The picked spec is not the guess.
+function TestMinimap:test_auto_row_keeps_guess_while_a_spec_is_picked()
+  local ns = start(party)
+  ns.Commands.SetLootSpec(SELF, "SHAMAN_RESTORATION", "user")
+  local menu = ns.Minimap.OpenMenu()
+  lu.assertTrue(marked(rowNamed(menu, "Restoration")), "control: the spec is picked")
+  lu.assertEquals(menu.rows[6].label:GetText(), "Auto (Ele/Enh/Resto?)")
+  lu.assertFalse(marked(menu.rows[6]))
+  ns.Data.Specs.SHAMAN_ENHANCEMENT.specIds = { 9102 }
+  ns.Inspect.Get = function(guid) if guid == SELF then return { specID = 9102, complete = true } end end
+  lu.assertEquals(ns.Minimap.OpenMenu().rows[6].label:GetText(), "Auto (Enh)")
+  lu.assertEquals(#WOW.errors, 0)
+end
+
 function TestMinimap:test_pick_spec_declares_and_refreshes()
   local ns = start(party)
   local refreshed = 0

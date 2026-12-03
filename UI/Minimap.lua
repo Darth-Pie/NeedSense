@@ -21,9 +21,10 @@ local _, ns = ...
 -- Toggle(): flips and saves hidden, shows or hides the button, prints one line (ns.Print). /ns minimap calls it.
 -- State() -> NeedSenseDB.minimap with its values made readable, or nil before the saved data is loaded.
 -- TooltipLines() -> the tooltip's lines, in order.
--- MenuItems() -> the right-click menu's items for skin.menu, in the design's order. The "You roll for" section (a label,
---   an "Auto (<guess>)" radio and one radio per spec of the player's class) is there only in a group where the player's
---   class is known. Settings rows are checks over ns.Settings (announce, recapBossNotice, recapLeaveNotice).
+-- MenuItems() -> the right-click menu's items for skin.menu, in the design's order. The "You roll for" section (a
+--   label, an "Auto (<guess>)" radio, the guess from talents even while a spec is picked, and one radio per spec of
+--   the player's class) is there only in a group where the player's class is known. Settings rows are checks over
+--   ns.Settings (announce, recapBossNotice, recapLeaveNotice).
 -- OpenMenu() -> the menu frame (skin.menu anchored "left" to the button), or nil without a button. Picking a row acts as
 --   the design's table says: pages through ns.Hub.Show, "Test an item" through ChatFrame_OpenChat("/ns test ") (else the
 --   usage line), specs through ns.GroupPage.Pick, settings through ns.Settings.Set, hide through Toggle.
@@ -106,12 +107,14 @@ local function shortOf(specId)
   return spec and spec.short or nil
 end
 
--- The player's own spec guess, as the verdict lines write it: the talent spec, or while the talents leave it open the
--- candidates ("Ele/Enh?"). nil when NeedSense has nothing to go on.
-local function guessOf(player)
-  if player.talentSpec then return shortOf(player.talentSpec) end
+-- The player's own spec guess from talents alone, a declaration aside (Players.TalentGuess), as the verdict lines
+-- write it: the talent spec, or while the talents leave it open the candidates ("Ele/Enh?"). nil when NeedSense has
+-- nothing to go on.
+local function guessOf(guid)
+  local talentSpec, roleUnclear, candidates = ns.Players.TalentGuess(guid)
+  if talentSpec then return shortOf(talentSpec) end
   local shorts = {}
-  for _, id in ipairs(player.roleUnclear and player.candidateSpecs or {}) do shorts[#shorts + 1] = shortOf(id) end
+  for _, id in ipairs(roleUnclear and candidates or {}) do shorts[#shorts + 1] = shortOf(id) end
   if #shorts > 0 then return table.concat(shorts, "/") .. "?" end
 end
 
@@ -133,10 +136,10 @@ function Button.TooltipLines()
       if entry and entry.complete then inspected = inspected + 1 end
     end
     lines[#lines + 1] = L.group:format(members, inspected)
-    local _, player = playerNow()
+    local guid, player = playerNow()
     if player then
       local declared = player.lootSpecSource ~= "talents"
-      local spec = declared and shortOf(player.lootSpec) or guessOf(player)
+      local spec = declared and shortOf(player.lootSpec) or guessOf(guid)
       lines[#lines + 1] = L.rolling:format(spec or L.menuAuto)
     end
   else
@@ -174,7 +177,7 @@ function Button.MenuItems()
   if player then
     local declared, source = ns.Roster.Declaration(guid)
     items[#items + 1] = { label = L.menuRoll, kind = "label" }
-    local guess = guessOf(player)
+    local guess = guessOf(guid)
     items[#items + 1] = { label = guess and L.menuAutoGuess:format(guess) or L.menuAuto, value = ns.GroupPage.AUTO,
       kind = "radio", checked = declared == nil }
     local specs = ns.GroupPage.MenuItems(player.class)
