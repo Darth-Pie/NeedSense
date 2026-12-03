@@ -300,3 +300,43 @@ Before the run: keep **NeedSenseProbe** on for one more run, but type `/nsprobe 
 **30.** **Action:** in the dungeon, watch any verdict of two or three lines (a close call `1. … 2. …`, or "by spec … / by build …"). **Expected:** the lines show in order. Run 3 showed this client reordering a multi-line whisper; group-chat posts go through the same send call, so a reordered verdict needs the same one-line fix.
 - **Finding:**
 - **Evidence:**
+
+### Loot recap checks
+
+For the loot recap, the Loot page and the minimap menu. The step-by-step version, with what to click, is in [in-game-checklist-loot-recap.md](in-game-checklist-loot-recap.md) and [in-game-checklist-minimap.md](in-game-checklist-minimap.md). Checks 31 to 39 are the ones the design lists (section 8); each says what to send back. Keep BugSack on, and send any red Lua error with the check it happened in.
+
+**31.** **Action:** in a dungeon, kill a boss. Right after it, wait a few seconds for the notice and open the Loot page. **Expected:** `ENCOUNTER_END` fires on this client and gives the boss name: the Loot page names the boss section after the boss, and the boss notice reads `<boss>: <n> items, <k> to you. [Loot recap]`. If the name is missing, the section is called `Boss N` (N is the encounter number): record that and the number. Send back: the notice line, a screenshot of the Loot page's boss header, and any red error.
+- **Finding:**
+- **Evidence:**
+
+**32.** **Action:** inside a dungeon, type `/run print(IsInInstance, GetInstanceInfo, GetRealZoneText)` and then `/run print(IsInInstance())` and `/run print((GetInstanceInfo()))`. Walk out, and type the same again. **Expected:** the first line prints three functions (not `nil`). Inside, `IsInInstance()` prints `true` and the instance name matches the dungeon you are in (for example `Maraudon`); outside it prints `false`. Walking out also prints the `Left <dungeon>: …` notice. Send back: the three printed lines, and the dungeon's real name next to the name the Loot page shows.
+- **Finding:**
+- **Evidence:**
+
+**33.** **Action:** two NeedSense users in one group, then a Group Loot drop. Each types `/run local r=NeedSenseDB.loot.runs[1] if r then local h={} for i,x in ipairs(r.rolls) do h[#h+1]=tostring(x.handle) end print(table.concat(h,", ")) end` (paste as one line). **Expected:** both clients show the same handle numbers for the same rolls, in the same order, and a handle never repeats in one session. If they differ, the shared recap can't tell which rolls it already has; it falls back to boss + item + winner, and that is worth knowing. Send back: both printed lines, side by side.
+- **Finding:**
+- **Evidence:**
+
+**34.** **Action:** stand outside loot range (far from the group, in the same instance) while the others roll on a drop, then look at the Loot page. **Expected:** you get no roll window, but the Loot page still lists the roll with the winner and each player's choice, because `CHAT_MSG_LOOT` lines reach you. Its gains show as "?" (you had no item to judge). Send back: a screenshot of that row, and whether any line of the roll is missing.
+- **Finding:**
+- **Evidence:**
+
+**35.** **Action:** after a boss drop, click the `[Loot recap]` link at the end of the notice in chat. Then click a normal item link in chat. **Expected:** the link opens the NeedSense window on the Loot page. No Lua error, no empty tooltip pops up, and the ordinary item link still opens its tooltip. If clicking does nothing, the notice should end with `(/ns loot)` instead: record which of the two you saw. Send back: a screenshot after the click, and any red error.
+- **Finding:**
+- **Evidence:**
+
+**36.** **Action:** click the minimap button with the right mouse button, then **Test an item…**; then type a few words and shift-click an item from your bags. **Expected:** the chat box opens with `/ns test ` already in it, with the cursor after the space, and shift-clicking an item adds its link so Enter prints a verdict. If the chat box does not open, chat shows `NeedSense: Usage: /ns test <shift-click an item>` instead: record that. Send back: a screenshot of the open chat box.
+- **Finding:**
+- **Evidence:**
+
+**37.** **Action:** type `/ns help`, `/ns test` on any item, and open the right-click menu. **Expected:** the small NeedSense icons show as pictures (not as text like `|T…|t` or empty boxes) at the start of printed lines and beside the menu entries (die, group, loot, test, hide, info), sized to the text. Send back: a screenshot of the help lines and of the menu.
+- **Finding:**
+- **Evidence:**
+
+**38.** **Action:** open the Group page in a group. **Expected:** each member has a small class icon before the class name, not a blank square or the whole class sheet, and the class name is not cut off. Note which source worked: a numeric icon from `GetSpecializationInfoByID` or the classic class sheet; to find out, type `/run print(GetSpecializationInfoByID and GetSpecializationInfoByID(1484))` and `/run print(CLASS_ICON_TCOORDS and "sheet" or "no sheet")`. Send back: a screenshot of the Group page with a few classes, and the two printed lines.
+- **Finding:**
+- **Evidence:**
+
+**39.** **Action:** two NeedSense users, one announcing. The announcer right-clicks the minimap button and unticks "Post advice in group chat", then a BoP item drops. **Expected:** the other client posts the verdict at once on this roll, with no 2-second wait, because the first sent a BYE and the peer dropped it from the list of announcers. Turn it back on and check that the first becomes the announcer again after its next HELLO. Send back: which client posted, how soon after the roll opened, and any red error.
+- **Finding:**
+- **Evidence:**
