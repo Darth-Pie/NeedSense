@@ -301,6 +301,16 @@ Before the run: keep **NeedSenseProbe** on for one more run, but type `/nsprobe 
 - **Finding:**
 - **Evidence:**
 
+### Run 4 and 5 checks
+
+**29.** **Action:** in a dungeon, loot during combat. **Expected:** no Lua errors.
+- **Finding:** (run 4, 2026-12-02) Fail: `Inspect.lua:383` compared a party member's ID, which the client hides in combat. Fixed in 76659ca (combat-safe GUID reads). (run 5, 2026-12-03) Pass.
+- **Evidence:** run 4: the BugSack error; run 5: the owner's report, 2026-12-04.
+
+**44.** **Action:** with a Frost mage in the group, type `/ns test item:271215` (Coldspire Staff). **Expected:** the Frost mage is not listed under "poor stat fit". If they already wear the staff, "no clear upgrade" is right. (The run 5 test page numbered this 31, which the loot recap checks below use.)
+- **Finding:** (run 4, 2026-12-02) Fail: "poor stat fit" for the Frost mage, because Frost damage counted for a quarter of spell damage. Fixed in 76659ca: a caster's own school counts the same as spell damage. (run 5, 2026-12-03) Pass.
+- **Evidence:** run 4: probe/27.png; run 5: the owner's report, 2026-12-04.
+
 ### Loot recap checks
 
 For the loot recap, the Loot page and the minimap menu. The step-by-step version, with what to click, is in [in-game-checklist-loot-recap.md](in-game-checklist-loot-recap.md) and [in-game-checklist-minimap.md](in-game-checklist-minimap.md). Checks 31 to 39 are the ones the design lists (section 8); each says what to send back. Keep BugSack on, and send any red Lua error with the check it happened in.
