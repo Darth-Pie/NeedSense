@@ -270,8 +270,8 @@ The announcer is the group leader if the leader runs NeedSense, otherwise the Ne
 - **Evidence:**
 
 **16.** **Action:** after a long fight, a member swaps a piece of gear, then an item drops. **Expected:** the new item's effect shows in the next verdict (the inspect cache refreshed when combat ended).
-- **Finding:**
-- **Evidence:**
+- **Finding:** (run 6) Pass.
+- **Evidence:** test-run page, run 6.
 
 **21.** **Action:** during a boss fight, have people talk in party or raid chat, and type `!ns <spec>` once. **Expected:** no Lua errors appear (newer clients may hide chat text from addons during encounters).
 - **Finding:** (run 2, 2026-12-02) Fail. During boss fights this client hands addons party chat as secret values: the text, the sender's name and the sender's GUID (arg 12). `type()` still says "string", but reading one raises. Announce's chat reader errored on it. Fixed: both chat readers (Announce and Commands) now skip a line whose text or GUID they can't read (`Addon.Readable`, using `issecretvalue` when the client has it). Retest in run 3.
@@ -316,12 +316,12 @@ Before the run: keep **NeedSenseProbe** on for one more run, but type `/nsprobe 
 For the loot recap, the Loot page and the minimap menu. The step-by-step version, with what to click, is in [in-game-checklist-loot-recap.md](in-game-checklist-loot-recap.md) and [in-game-checklist-minimap.md](in-game-checklist-minimap.md). Checks 31 to 39 are the ones the design lists (section 8); each says what to send back. Keep BugSack on, and send any red Lua error with the check it happened in.
 
 **31.** **Action:** in a dungeon, kill a boss. Right after it, wait a few seconds for the notice and open the Loot page. **Expected:** `ENCOUNTER_END` fires on this client and gives the boss name: the Loot page names the boss section after the boss, and the boss notice reads `<boss>: <n> items, <k> to you. [Loot recap]`. If the name is missing, the section is called `Boss N` (N is the encounter number): record that and the number. Send back: the notice line, a screenshot of the Loot page's boss header, and any red error.
-- **Finding:**
-- **Evidence:**
+- **Finding:** (run 6, 2026-12-04/05) Pass: notices and recap sections carry the real boss names (Morphaz, Jammal'an the Prophet, Dreamscythe, Shade of Eranikus).
+- **Evidence:** probe/42.png (the posted recap).
 
 **32.** **Action:** inside a dungeon, type `/run print(IsInInstance, GetInstanceInfo, GetRealZoneText)` and then `/run print(IsInInstance())` and `/run print((GetInstanceInfo()))`. Walk out, and type the same again. **Expected:** the first line prints three functions (not `nil`). Inside, `IsInInstance()` prints `true` and the instance name matches the dungeon you are in (for example `Maraudon`); outside it prints `false`. Walking out also prints the `Left <dungeon>: …` notice. Send back: the three printed lines, and the dungeon's real name next to the name the Loot page shows.
-- **Finding:**
-- **Evidence:**
+- **Finding:** (run 6) Pass.
+- **Evidence:** test-run page, run 6 (no lines copied).
 
 **33.** **Action:** two NeedSense users in one group, then a Group Loot drop. Each types `/run local R=NeedSenseDB.loot.runs local r=R[#R] if r then local h={} for i,x in ipairs(r.rolls) do h[#h+1]=tostring(x.handle) end print(table.concat(h,", ")) end` (paste as one line). **Expected:** both clients show the same handle numbers for the same rolls, in the same order, and a handle never repeats in one session. If they differ, the shared recap can't tell which rolls it already has; it falls back to boss + item + winner for boss drops, and a shared trash roll can then show twice, so that is worth knowing. Send back: both printed lines, side by side.
 - **Finding:**
@@ -332,20 +332,20 @@ For the loot recap, the Loot page and the minimap menu. The step-by-step version
 - **Evidence:**
 
 **35.** **Action:** after a boss drop, click the `[Loot recap]` link at the end of the notice in chat. Then click a normal item link in chat. **Expected:** the link opens the NeedSense window on the Loot page. No Lua error, no empty tooltip pops up, and the ordinary item link still opens its tooltip. If clicking does nothing, the notice should end with `(/ns loot)` instead: record which of the two you saw. Send back: a screenshot after the click, and any red error.
-- **Finding:**
-- **Evidence:**
+- **Finding:** (run 6) Pass.
+- **Evidence:** test-run page, run 6.
 
 **36.** **Action:** click the minimap button with the right mouse button, then **Test an item…**; then type a few words and shift-click an item from your bags. **Expected:** the chat box opens with `/ns test ` already in it, with the cursor after the space, and shift-clicking an item adds its link so Enter prints a verdict. If the chat box does not open, chat shows `NeedSense Usage: /ns test <shift-click an item>` (after the NeedSense icon) instead: record that. Send back: a screenshot of the open chat box.
-- **Finding:**
-- **Evidence:**
+- **Finding:** (run 6) Pass, as part of the minimap menu check (minimap list step 5).
+- **Evidence:** probe/33.png.
 
 **37.** **Action:** type `/ns help`, `/ns test` on any item, and open the right-click menu. **Expected:** the small NeedSense icons show as pictures (not as text like `|T…|t` or empty boxes) at the start of printed lines and beside the menu entries (die, group, loot, test, hide, info), sized to the text. Send back: a screenshot of the help lines and of the menu.
-- **Finding:**
-- **Evidence:**
+- **Finding:** (run 6) Pass.
+- **Evidence:** probe/34.png.
 
 **38.** **Action:** open the Group page in a group. **Expected:** each member has a small class icon before the class name, not a blank square or the whole class sheet, and the class name is not cut off. Note which source worked: a numeric icon from `GetSpecializationInfoByID` or the classic class sheet; to find out, type `/run print(GetSpecializationInfoByID and GetSpecializationInfoByID(1484))` and `/run print(CLASS_ICON_TCOORDS and "sheet" or "no sheet")`. Send back: a screenshot of the Group page with a few classes, and the two printed lines.
-- **Finding:**
-- **Evidence:**
+- **Finding:** (run 6) Pass. The two printed lines (which icon source worked) were not recorded.
+- **Evidence:** test-run page, run 6.
 
 **39.** **Action:** two NeedSense users, one announcing. The announcer right-clicks the minimap button and unticks "Post advice in group chat", then a BoP item drops. **Expected:** the other client posts the verdict at once on this roll, with no 2-second wait, because the first sent a BYE and the peer dropped it from the list of announcers. Turn it back on and check that the first becomes the announcer again after its next HELLO. Send back: which client posted, how soon after the roll opened, and any red error.
 - **Finding:**
@@ -375,18 +375,18 @@ Because of the first, caster and healer specs weigh the plain hit and crit lines
 The Dungeon Set 1 and 2 pieces (Feralheart, Shadowcraft, Magister's and the rest: 18 sets, 144 items) name no class on their tooltips, unlike raid and PvP set pieces. NeedSense knows them by item id (`statdata/sets.toml`) and lists the set's own class first; another class is listed only when nobody of that class has a real upgrade.
 
 **40.** **Action:** `/ns test` on a melee item with a hit or crit line (such as Blademaster Leggings) and on a caster-only item with one (such as Robe of the Archmage or Gloves of Spell Mastery). **Expected:** a verdict with no `not scored:` line for the hit or crit, and the caster item is not a poor fit for a mage. Send back: both lines word for word. Does the number read `1%` or `1.0%`? Does the caster item say "with spells"?
-- **Finding:**
-- **Evidence:**
+- **Finding:** (run 6) Pass: no `not scored:` line. The `1%`/`1.0%` and "with spells" questions are still open: the screenshot shows the verdicts, not the tooltips. Blackstone Ring's tooltip (probe/40.png) reads `Equip: Improves your chance to hit by 1.0%.`
+- **Evidence:** probe/35.png, 40.png.
 
 **41.** **Action:** `/ns test` on an item with mana per 5 seconds (such as Burst of Knowledge or Feralheart Vest) and on one with extra armor (such as Dark Iron Plate). **Expected:** no `not scored:` line for either. Send back: the mana line and the armor line or lines, word for word.
-- **Finding:**
-- **Evidence:**
+- **Finding:** (run 6) Fail, though marked Pass on the test page: Resurgence Rod printed `not scored: Equip: Restores 11 Mana per 5 sec.` and `not scored: Equip: Restores 11 Health per 5 sec.` The client capitalises Mana and Health; TooltipParse's patterns matched only the lower-case words. Fixed: they take either case. The armor half has no evidence; recheck both.
+- **Evidence:** probe/36.png.
 
 **42.** **Action:** `/ns test` on an item with a Forever affix that gives a percentage of healing and damage, hit, critical strike or critical damage. **Expected:** if NeedSense can't read the line, the verdict ends with `(has an effect not scored)` and a `not scored:` line shows it. Send back: every affix line, word for word, with whether it was scored.
-- **Finding:**
-- **Evidence:**
+- **Finding:** (run 6) Not done as written: no affix item was tested. Marked Fail for what came up instead. Defense IS read (`Equip: Increased Defense +8.`, TooltipParse); the verdicts were Resto verdicts. The tester's own spec was unset, so the druid guess covered all four specs and the best-fitting one won (R33), shown as `Druid-Resto?`. Both numbers reproduce under Resto's leveling weights (level 54): Necromancer Leggings +141% over Leggings of Freedom and Sorrow (Defense 8 is worth 0.09 there; the linked copy's enchant isn't counted, and Shadow damage isn't Resto's school), and Solid Gold Band +747% over Blackstone Ring (whose hit and attack power are worth nothing to Resto, leaving 6 Stamina). Open questions: worn gear doesn't narrow a guessed spec, and a percentage over an item worth little to the spec gets very large (Resurgence Rod +1466%, probe/36.png).
+- **Evidence:** probe/37.png, 39.png, 40.png.
 
 **43.** The roll-line globals (2026-12-03, after a run where every recap said "everyone passed").
 - **Finding:** the client's `LOOT_ROLL_*` globals begin with the history link, so the handle is their first argument: `LOOT_ROLL_WON = "|HlootHistory:%d|h[Loot]|h: %s won: %s"`, `LOOT_ROLL_GREED = "|HlootHistory:%d|h[Loot]|h: %s has selected Greed for: %s"`. LootChat built its patterns as if they were the classic `"%s won: %s"`, so no roll line matched: no choice and no winner was recorded. Fixed: LootChat removes the link from the format as it does from the line. The other nine globals are assumed to follow the same form; LootChat reads either form.
 - **Evidence:** `/dump LOOT_ROLL_WON` and `/dump LOOT_ROLL_GREED` in game (screenshot, 2026-12-03).
-- **Still to check:** `/dump LOOT_ROLL_ALL_PASSED` and `/dump LOOT_ROLL_ROLLED_NEED`.
+- **Run 6 (2026-12-04):** the other globals have the same form: `LOOT_ROLL_ALL_PASSED = "|HlootHistory:%d|h[Loot]|h: Everyone passed on: %s"`, `LOOT_ROLL_NEED = "|HlootHistory:%d|h[Loot]|h: %s has selected Need for: %s"`, `LOOT_ROLL_ROLLED_NEED = "|HlootHistory:%d|h[Loot]|h: Need Roll - %d for %s by %s"` (probe/41.png). The posted recap names winners again (probe/42.png).
