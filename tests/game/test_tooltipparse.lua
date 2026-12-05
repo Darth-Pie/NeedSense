@@ -196,6 +196,16 @@ function TestTooltipParse:test_every_5_sec_regen()
   self:stat("Equip: Restores 2 health per 5 sec.", "HP5", 2)
 end
 
+-- Run 6 (probe/36.png, Resurgence Rod): the client capitalises Mana and Health.
+function TestTooltipParse:test_capitalised_regen()
+  self:stat("Equip: Restores 11 Mana per 5 sec.", "MP5", 11)
+  self:stat("Equip: Restores 11 Health per 5 sec.", "HP5", 11)
+  self:stat("Equip: Restores 4 Mana every 5 sec.", "MP5", 4)
+  self:stat("Equip: Restores 6 Health every 5 sec.", "HP5", 6)
+  self:stat("Restores +4 Mana per 5 sec.", "MP5", 4)
+  self:stat("Restores +3 Health per 5 sec.", "HP5", 3)
+end
+
 -- D2: thousands separators.
 function TestTooltipParse:test_comma_numbers()
   local r = self:parse({ "2,089 Armor" }, true)
