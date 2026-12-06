@@ -218,6 +218,102 @@ function TestEverySpec:test_tier2_other_hidden_by_rollers_tier1_entry()
   lu.assertNil(j.rule3)
 end
 
+-- The tier-1 lead clause, first half (canLead: a tier-2 other never keeps a
+-- tier-1 entry from leading, since that entry drops his). Leather jerkin AGI
+-- 100 + STA 100.
+--   Rogue roller (tier 1): old = jerkin / 1.02 -> +2, not real (no entry).
+--   Druid (tier 1): old AGI 71.43 + STA 107.14. Cat (AGI .6): 60 against
+--   42.86 -> +40; Bear (STA .6, AGI .5): 110 against 64.29 + 35.71 = 100 ->
+--   +10. Both real.
+--   Hunter (leather is tier 2): old AGI 83.33 -> MM 60 against 50 -> +20,
+--   real; dropped whenever the druid's tier-1 entry is listed.
+-- Druid as Cat: first other +40: (A) 2 < 5, (B) 40 >= 15, (C) 38 > 5 ->
+-- offense. As Bear: first other +10 (the hunter's +20 dropped): (B) fails.
+-- Mixed, so no offense; a judge that let the hunter's +20 keep the Bear
+-- entry from leading would judge only the +40 and record one.
+function TestEverySpec:test_tier2_other_never_blocks_a_tier1_lead()
+  local jerkin = F.item({ name = "Jerkin", link = "[Jerkin]", slot = "CHEST", armorType = "LEATHER",
+    stats = { AGI = 100, STA = 100 } })
+  local rogue = F.player({ guid = "r", name = "Rogue", class = "ROGUE", lootSpec = "ROGUE_COMBAT",
+    equipped = { CHEST = worn("CHEST", jerkin.stats, 2) } })
+  local druid = F.player({ guid = "d", name = "Druid", class = "DRUID", lootSpec = "DRUID_FERAL_DPS",
+    equipped = { CHEST = F.item({ slot = "CHEST", name = "Old CHEST",
+      stats = { AGI = 60 / 0.6 / 1.4, STA = (110 / 1.1 - 0.5 * (60 / 0.6 / 1.4)) / 0.6 } }) } })
+  local hunter = F.player({ guid = "h", name = "Hunt", class = "HUNTER", lootSpec = "HUNTER_MARKSMANSHIP",
+    equipped = { CHEST = F.item({ slot = "CHEST", name = "Old CHEST", stats = { AGI = 60 / 0.6 / 1.2 } }) } })
+  local players = { rogue, druid, hunter }
+  local O = oracle()
+  local o = O.judge(jerkin, players, "r", CTX)
+  lu.assertEquals(NS.Eligibility.Tier(rogue, jerkin, F.data), 1)
+  lu.assertEquals(NS.Eligibility.Tier(druid, jerkin, F.data), 1)
+  lu.assertEquals(NS.Eligibility.Tier(hunter, jerkin, F.data), 2)
+  local alone = NS.Rank.Evaluate(jerkin, { O.as(hunter, "HUNTER_MARKSMANSHIP") }, F.data)
+  lu.assertAlmostEquals(alone.bySpec[1].gainPct, 20, 1e-6)
+  lu.assertEquals(#o.results, 2)
+  for _, r in ipairs(o.results) do
+    local fo = r.firstOther
+    lu.assertEquals(fo.player.name, "Druid")
+    for _, e in ipairs(r.verdict.bySpec) do lu.assertNotEquals(e.player.name, "Hunt") end
+    if r.copies[2].lootSpec == "DRUID_FERAL_TANK" then
+      lu.assertAlmostEquals(fo.gainPct, 10, 1e-6)
+      lu.assertNil(r.rule1)
+    else
+      lu.assertAlmostEquals(fo.gainPct, 40, 1e-6)
+      lu.assertNotNil(r.rule1)
+    end
+  end
+  lu.assertFalse(o.rule1)
+  lu.assertNil(judge(jerkin, players, "r").rule1)
+end
+
+-- The tier-1 lead clause, second half (canLead: a tier-1 other keeps a tier-1
+-- entry from leading only if every entry he can show comes before it).
+-- Neck AGI 100; Enhancement's two sources here are its consensus and one
+-- that weighs no AGI.
+--   Warrior roller: old = neck / 1.02 -> +2 under Fury (AGI .6) and
+--   Protection (AGI .4), not real.
+--   Shaman, nothing on the neck. Enhancement (AGI .6): an empty slot, spec
+--   fit 1: real, listed first; the AGI-blind source rates it 0 (poor fit), so
+--   its gainLow is 0. Restoration weighs no AGI: poor fit, value 0, no entry.
+--   Druid: old = neck / 1.3 -> +30 under Bear and Cat, real, tier 1.
+-- Every spec here has 2 sources, so rule 1 takes the range path. Shaman as
+-- Enhancement: the first other is his empty slot, and (B) fails on its
+-- gainLow 0 -> none. As Restoration: the druid's +30: (A) 2 < 5, (B) on 30
+-- and gainLow 30, (C) 28 > 5 -> offense. Mixed, so no offense; a judge that
+-- let the druid's entries (after the empty slot) keep it from leading would
+-- judge only the +30s and record one.
+function TestEverySpec:test_tier1_other_after_a_tier1_lead_never_blocks_it()
+  local data = F.setSources(F.clone(F.data), "SHAMAN_ENHANCEMENT", {
+    { AGI = 0.6, STR = 0.5, AP = 0.5, CRIT = 0.5, HIT = 0.5 }, { STR = 0.5, AP = 0.5, CRIT = 0.5, HIT = 0.5 } })
+  local neck = F.item({ name = "Choker", link = "[Choker]", slot = "NECK", stats = { AGI = 100 } })
+  local war = F.player({ guid = "w", name = "Warr", class = "WARRIOR", lootSpec = "WARRIOR_FURY",
+    equipped = { NECK = worn("NECK", neck.stats, 2) } })
+  local sham = F.player({ guid = "s", name = "Sham", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT" })
+  local druid = F.player({ guid = "d", name = "Druid", class = "DRUID", lootSpec = "DRUID_FERAL_DPS",
+    equipped = { NECK = worn("NECK", neck.stats, 30) } })
+  local players = { war, sham, druid }
+  local O = oracle(data)
+  local o = O.judge(neck, players, "w", CTX)
+  local enh = NS.Rank.Evaluate(neck, { O.as(sham, "SHAMAN_ENHANCEMENT") }, data).bySpec[1]
+  lu.assertTrue(enh.emptySlot)
+  lu.assertEquals(enh.gainLow, 0)
+  lu.assertEquals(#NS.Rank.Evaluate(neck, { O.as(sham, "SHAMAN_RESTORATION") }, data).bySpec, 0)
+  lu.assertEquals(#o.results, 8)
+  for _, r in ipairs(o.results) do
+    if r.copies[2].lootSpec == "SHAMAN_ENHANCEMENT" then
+      lu.assertEquals(r.firstOther.player.name, "Sham")
+      lu.assertEquals(r.verdict.bySpec[2].player.name, "Druid")
+      lu.assertNil(r.rule1)
+    else
+      lu.assertEquals(r.firstOther.player.name, "Druid")
+      lu.assertAlmostEquals(r.firstOther.gainPct, 30, 1e-6)
+      lu.assertNotNil(r.rule1)
+    end
+  end
+  lu.assertFalse(o.rule1)
+  lu.assertNil(judge(neck, players, "w", data).rule1)
+end
+
 -- Shield STR 10 + INT 10 + STA 10.
 --   Shaman roller: old = shield / 1.02 -> +2 under Enhancement (STR) and
 --   Restoration (INT); class fit 1 (STA weighed by no shaman spec: neutral).
@@ -556,24 +652,25 @@ end
 -- 300 seeded groups of 2 to 5 players, every user tried as roller: the judge
 -- gives the oracle's answer on both rules, and the oracle's evidence on every
 -- offense. The generator (not these floors) is tuned until the run holds at
--- least 10 rule-1 offenses, 10 rule-3 offenses and 10 mixed cases.
+-- least 10 rule-1 offenses, 10 rule-3 offenses, 10 mixed cases and 10 cases
+-- where rule 1 is mixed across the OTHER players' specs (the roller held at
+-- one spec: where canLead and firstOthers decide).
 function TestEverySpec:test_judge_equals_oracle_on_generated_groups()
   local O = oracle()
   local groups = O.groups(20261206, 300, F.data, { minPlayers = 2, maxPlayers = 5 })
   local res = O.compare(groups, function(item, players, guid, ctx)
     return NS.EverySpec.Judge(item, players, guid, F.data, ctx)
   end, CTX)
-  print(("  everyspec (fixtures): %d cases, rule 1 %d, rule 3 %d, mixed %d, mismatches %d"):format(
-    res.cases, res.rule1, res.rule3, res.mixed, #res.mismatches))
   lu.assertEquals(res.mismatches, {})
   lu.assertTrue(res.rule1 >= 10, res.rule1 .. " rule-1 offenses")
   lu.assertTrue(res.rule3 >= 10, res.rule3 .. " rule-3 offenses")
   lu.assertTrue(res.mixed >= 10, res.mixed .. " mixed cases")
+  lu.assertTrue(res.rule1MixedOthers >= 10, res.rule1MixedOthers .. " rule-1 cases mixed across the other players")
 end
 
--- Acceptance 4: no Rank.Evaluate per assignment. 40 users of a neck piece
--- (anyone can wear it): at most one one-player evaluation per spec per user.
-function TestEverySpec:test_raid_cost()
+-- 40 users of a neck piece (anyone can wear it), and the bound: one
+-- one-player evaluation per spec per user.
+local function raidNeck()
   local classes = { "MAGE", "WARLOCK", "PRIEST", "HUNTER", "SHAMAN", "DRUID", "ROGUE", "WARRIOR", "PALADIN" }
   local neck = F.item({ name = "Choker", slot = "NECK", stats = { INT = 20, STA = 10, AGI = 10 } })
   local players, bound = {}, 0
@@ -589,6 +686,13 @@ function TestEverySpec:test_raid_cost()
     players[i] = F.player({ guid = "R" .. i, name = ("Raider%02d"):format(i), class = class, lootSpec = first,
       equipped = { NECK = worn("NECK", neck.stats, (i * 7) % 30 - 5) } })
   end
+  return neck, players, bound
+end
+
+-- Acceptance 4: no Rank.Evaluate per assignment: at most one one-player
+-- evaluation per spec per user.
+function TestEverySpec:test_raid_cost()
+  local neck, players, bound = raidNeck()
   local calls, widest = 0, 0
   local evaluate = NS.Rank.Evaluate
   NS.Rank.Evaluate = function(item, list, data)
@@ -603,4 +707,350 @@ function TestEverySpec:test_raid_cost()
     lu.assertTrue(calls <= bound, calls .. " calls for a bound of " .. bound)
   end
   lu.assertEquals(widest, 1)
+end
+
+-- ===== Rule 2 under every spec, and one offense per Need (Task 3) =====
+
+-- Controller ruling P1: ExemptAny is exact. IsExempt needs no other in both
+-- lists under the same assignment, so the test is joint per user.
+-- Neck DEFENSE 12. Warrior Wall: old neck STA 8 + HIT 1, and four more worn
+-- pieces each with DEFENSE 5 + HIT 1 (five qualifying items).
+--   Fury scores no DEFENSE: a DEFENSE build (4 of 5 items, weight 0.8). Spec
+--   reading 0 against HIT 1 x 8.4 = 8.4 -> -100, spec fit 0: no entry. Build
+--   reading 12 x 0.8 = 9.6 against 8.4 -> +14.3, real.
+--   Protection scores no HIT: a HIT build (5 of 5, weight 14). Spec reading
+--   12 x 0.8 = 9.6 against STA 8 -> +20, real. Build reading 9.6 against
+--   8 + 14 = 22 -> -56: no entry.
+--   Priest roller: no spec weighs DEFENSE, no entry (so nothing is dropped).
+-- Under Fury the warrior is out of the spec list only, under Protection out
+-- of the build list only: no assignment is exempt, though each list alone
+-- can be emptied.
+local function hiddenPerListGroup()
+  local neck = F.item({ name = "Bastion Chain", slot = "NECK", stats = { DEFENSE = 12 } })
+  local equipped = { NECK = F.item({ slot = "NECK", name = "Old NECK", stats = { STA = 8, HIT = 1 } }) }
+  for _, slot in ipairs({ "HEAD", "SHOULDER", "CHEST", "WAIST" }) do
+    equipped[slot] = F.item({ slot = slot, name = "Old " .. slot, stats = { DEFENSE = 5, HIT = 1 } })
+  end
+  local wall = F.player({ guid = "w", name = "Wall", class = "WARRIOR", lootSpec = "WARRIOR_PROTECTION", equipped = equipped })
+  local priest = F.player({ guid = "p", name = "Priest", class = "PRIEST", lootSpec = "PRIEST_HOLY",
+    equipped = { NECK = F.item({ slot = "NECK", name = "Old NECK", stats = { INT = 10 } }) } })
+  return neck, { priest, wall }
+end
+
+function TestEverySpec:test_exempt_any_equals_oracle()
+  local O = oracle()
+  -- the hand-built case
+  local neck, players = hiddenPerListGroup()
+  local readings = NS.EverySpec.Readings(neck, players, F.data)
+  local wall = readings.users[2]
+  lu.assertEquals(wall.player.name, "Wall")
+  lu.assertFalse(wall.spec.WARRIOR_FURY)
+  lu.assertAlmostEquals(wall.build.WARRIOR_FURY.gainPct, 9.6 / 8.4 * 100 - 100, 1e-6)
+  lu.assertAlmostEquals(wall.spec.WARRIOR_PROTECTION.gainPct, 20, 1e-6)
+  lu.assertFalse(wall.build.WARRIOR_PROTECTION)
+  for _, s in ipairs(O.specsOf("PRIEST")) do
+    lu.assertFalse(readings.users[1].spec[s])
+    lu.assertFalse(readings.users[1].build[s])
+  end
+  lu.assertFalse(O.exemptAny(neck, players, "p", "PRIEST_HOLY"))
+  for _, s in ipairs(O.specsOf("PRIEST")) do
+    lu.assertFalse(NS.EverySpec.ExemptAny(neck, players, "p", s, F.data), s)
+  end
+
+  -- 300 seeded groups (Task 2's), every user as roller under each spec of
+  -- his class, incomplete groups (a user not inspected, an effect NeedSense
+  -- cannot score) included
+  local groups = O.groups(20261206, 300, F.data, { minPlayers = 2, maxPlayers = 5 })
+  local yes, no, incomplete, bad = 0, 0, 0, {}
+  for g, grp in ipairs(groups) do
+    local partial = not NS.EverySpec.Readings(grp.item, grp.players, F.data).complete
+    for _, p in ipairs(grp.players) do
+      if NS.Eligibility.CanUse(p, grp.item, F.data) then
+        for _, s in ipairs(O.specsOf(p.class)) do
+          local want = O.exemptAny(grp.item, grp.players, p.guid, s)
+          local got = NS.EverySpec.ExemptAny(grp.item, grp.players, p.guid, s, F.data)
+          if got ~= want then
+            bad[#bad + 1] = ("group %d, roller %s as %s: ExemptAny %s, oracle %s"):format(g, p.guid, s,
+              tostring(got), tostring(want))
+          end
+          if want then yes = yes + 1 else no = no + 1 end
+          if partial then incomplete = incomplete + 1 end
+        end
+      end
+    end
+  end
+  lu.assertEquals(bad, {})
+  lu.assertTrue(yes >= 10, yes .. " exempt cases")
+  lu.assertTrue(no >= 10, no .. " non-exempt cases")
+  lu.assertTrue(incomplete >= 10, incomplete .. " cases in incomplete groups")
+end
+
+-- Ruling 1 rests on Possible: true whenever some assignment gives rule 1 or
+-- rule 3 (it may say true more often, never less). Checked on the 300 seeded
+-- groups against the oracle's per-assignment results.
+function TestEverySpec:test_possible_covers_every_assignment_offense()
+  local O = oracle()
+  local groups = O.groups(20261206, 300, F.data, { minPlayers = 2, maxPlayers = 5 })
+  local some, mixed, bad = 0, 0, {}
+  for g, grp in ipairs(groups) do
+    for _, p in ipairs(grp.players) do
+      if NS.Eligibility.CanUse(p, grp.item, F.data) then
+        local o = O.judge(grp.item, grp.players, p.guid, CTX)
+        local any = false
+        for _, r in ipairs(o.results) do
+          if r.rule1 or r.rule3 then any = true end
+        end
+        if any then
+          some = some + 1
+          if not (o.rule1 or o.rule3) then mixed = mixed + 1 end
+          if not NS.EverySpec.Possible(grp.item, grp.players, p.guid, F.data) then
+            bad[#bad + 1] = ("group %d, roller %s: an assignment gives an offense, Possible false"):format(g, p.guid)
+          end
+        end
+      end
+    end
+  end
+  lu.assertEquals(bad, {})
+  lu.assertTrue(some >= 10, some .. " cases with an offense under some assignment")
+  lu.assertTrue(mixed >= 10, mixed .. " of them with no offense under every assignment")
+end
+
+-- One cast for the hand-built runs, each player's gear worn for the whole run.
+--   INT neck (INT 20). Shaman Sham, old neck INT 16 + AGI 16: Restoration
+--   (INT .4) 8 against 6.4 -> +25, real; Enhancement weighs no INT: 0 against
+--   9.6 -> -100. FitSpecs {Restoration} as either spec (no build). Priest,
+--   old neck INT 18.18: +10 under all three specs, real, tier 1. Druid: no
+--   INT weight, no entry.
+--   AGI neck (AGI 20). Sham: Enhancement (AGI .6) 12 against 9.6 -> +25,
+--   real; Restoration -100. FitSpecs {Enhancement}. Druid, old neck AGI
+--   18.18: +10 under Bear (.5) and Cat (.6). Priest: no entry.
+-- On each neck someone else gains really under every spec of theirs, so no
+-- assignment is exempt; nobody else reaches 15, so rule 1 fails (B) under
+-- every assignment; the lists are never empty, so rule 3 never holds. No
+-- assignment gives an offense.
+--   Leather vest (AGI 100), Sham (leather is tier 2) and Druid (tier 1) both
+--   at +25: as in test_tier2_roller_against_tier1_best, rule 1 under every
+--   assignment (the priest cannot wear leather). FitSpecs {Enhancement}.
+local SHAMAN_SPECS = { "SHAMAN_ENHANCEMENT", "SHAMAN_RESTORATION" }
+
+local function rule2Cast()
+  local items = {
+    int = F.item({ name = "Sage Pendant", link = "[Sage Pendant]", slot = "NECK", stats = { INT = 20 } }),
+    agi = F.item({ name = "Fang Pendant", link = "[Fang Pendant]", slot = "NECK", stats = { AGI = 20 } }),
+    vest = F.item({ name = "Hide Vest", link = "[Hide Vest]", slot = "CHEST", armorType = "LEATHER", stats = { AGI = 100 } }),
+  }
+  local sham = F.player({ guid = "s", name = "Sham", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT", equipped = {
+    NECK = F.item({ slot = "NECK", name = "Old NECK", stats = { INT = 16, AGI = 16 } }),
+    CHEST = worn("CHEST", items.vest.stats, 25) } })
+  local priest = F.player({ guid = "p", name = "Priest", class = "PRIEST", lootSpec = "PRIEST_HOLY",
+    equipped = { NECK = worn("NECK", items.int.stats, 10) } })
+  local druid = F.player({ guid = "d", name = "Druid", class = "DRUID", lootSpec = "DRUID_FERAL_DPS", equipped = {
+    NECK = worn("NECK", items.agi.stats, 10), CHEST = worn("CHEST", items.vest.stats, 25) } })
+  return items, { sham, priest, druid }
+end
+
+-- The Needs { item, players, rollerGuid } by Sham on items[k] for k in `keys`.
+local function needsOf(items, players, keys)
+  local out = {}
+  for i, k in ipairs(keys) do out[i] = { item = items[k], players = players, rollerGuid = "s" } end
+  return out
+end
+
+-- Each Need through EverySpec.EvaluateRoll on `run`, in order; the offense
+-- types (false: none).
+local function play(run, needs)
+  local out = {}
+  for i, need in ipairs(needs) do
+    local off = NS.EverySpec.EvaluateRoll(run, need.item, need.players, need.rollerGuid, F.data, CTX)
+    out[i] = off and off.type or false
+  end
+  return out
+end
+
+function TestEverySpec:test_rule2_charges_a_run_every_assignment_fires_unabsorbed()
+  local items, players = rule2Cast()
+  local O = oracle()
+  -- shape: disjoint spec sets under each spec, no exempt assignment, no
+  -- offense under any assignment, and every fixed assignment's Run fires at
+  -- Need 2, unabsorbed
+  for _, s in ipairs(SHAMAN_SPECS) do
+    local copy = NS.EverySpec.As(players[1], s)
+    lu.assertEquals(NS.Reputation.FitSpecs(copy, items.int, F.data), { SHAMAN_RESTORATION = true })
+    lu.assertEquals(NS.Reputation.FitSpecs(copy, items.agi, F.data), { SHAMAN_ENHANCEMENT = true })
+  end
+  for _, item in ipairs({ items.int, items.agi }) do
+    local o = O.judge(item, players, "s", CTX)
+    lu.assertEquals(#o.results, 12)
+    for _, r in ipairs(o.results) do
+      lu.assertFalse(NS.Reputation.IsExempt("s", r.verdict))
+      lu.assertNil(r.rule1)
+      lu.assertNil(r.rule3)
+      lu.assertAlmostEquals(r.firstOther.gainPct, 10, 1e-6)
+    end
+  end
+  local res, n = O.rule2Run(needsOf(items, players, { "int", "agi" }), F.data, CTX), 0
+  for _, v in pairs(res) do
+    n = n + 1
+    lu.assertEquals(v.fireAt, 2)
+    lu.assertNil(v.absorbedAt)
+  end
+  lu.assertEquals(n, 12)
+  -- the mechanism
+  for _, item in ipairs({ items.int, items.agi }) do
+    lu.assertFalse(NS.EverySpec.Possible(item, players, "s", F.data))
+    for _, s in ipairs(SHAMAN_SPECS) do lu.assertFalse(NS.EverySpec.ExemptAny(item, players, "s", s, F.data)) end
+  end
+  local run = NS.EverySpec.NewRun()
+  lu.assertNil(NS.EverySpec.EvaluateRoll(run, items.int, players, "s", F.data, CTX))
+  local off = NS.EverySpec.EvaluateRoll(run, items.agi, players, "s", F.data, CTX)
+  lu.assertEquals(off, {
+    type = "TWO_SPECS", itemName = "Fang Pendant", itemLink = "[Fang Pendant]",
+    time = 1000, instance = "Test Keep", won = false, specSource = "every",
+  })
+  for _, s in ipairs(SHAMAN_SPECS) do lu.assertTrue(run.runs[s].fired.s) end
+  lu.assertTrue(run.charged.s)
+  lu.assertNil(run.absorbed.s)
+end
+
+-- R52 under every spec: the vest is rule 1 under every assignment and, after
+-- the INT neck, would also fire every per-spec Run: one offense,
+-- BIGGER_UPGRADE, and Sham's rule 2 is absorbed for the run (ruling 1).
+function TestEverySpec:test_one_offense_per_need_r52()
+  local items, players = rule2Cast()
+  local O = oracle()
+  local o = O.judge(items.vest, players, "s", CTX)
+  lu.assertEquals(#o.results, 4)
+  lu.assertTrue(o.rule1)
+  -- every fixed assignment: the vest fires the Run and takes its place
+  local res, n = O.rule2Run(needsOf(items, players, { "int", "vest", "agi" }), F.data, CTX), 0
+  for _, v in pairs(res) do
+    n = n + 1
+    lu.assertEquals(v.fireAt, 2)
+    lu.assertEquals(v.absorbedAt, 2)
+  end
+  lu.assertEquals(n, 12)
+  local run = NS.EverySpec.NewRun()
+  lu.assertNil(NS.EverySpec.EvaluateRoll(run, items.int, players, "s", F.data, CTX))
+  local off = NS.EverySpec.EvaluateRoll(run, items.vest, players, "s", F.data, CTX)
+  lu.assertEquals(off.type, "BIGGER_UPGRADE")
+  lu.assertEquals(off.specSource, "every")
+  lu.assertEquals(off.best.name, "Druid")
+  lu.assertTrue(run.absorbed.s)
+  -- the AGI neck after it is not charged; without the vest it is
+  lu.assertNil(NS.EverySpec.EvaluateRoll(run, items.agi, players, "s", F.data, CTX))
+  lu.assertNil(run.charged.s)
+  lu.assertEquals(play(NS.EverySpec.NewRun(), needsOf(items, players, { "int", "agi" })), { false, "TWO_SPECS" })
+end
+
+function TestEverySpec:test_rule2_once_per_player_per_run()
+  local items, players = rule2Cast()
+  local run = NS.EverySpec.NewRun()
+  lu.assertEquals(play(run, needsOf(items, players, { "int", "agi", "int", "agi", "int" })),
+    { false, "TWO_SPECS", false, false, false })
+  lu.assertEquals(run.charged, { s = true })
+  lu.assertEquals(run.absorbed, {})
+end
+
+function TestEverySpec:test_new_run_starts_fresh()
+  local items, players = rule2Cast()
+  local first = NS.EverySpec.NewRun()
+  lu.assertEquals(first, { runs = {}, absorbed = {}, charged = {} })
+  lu.assertEquals(play(first, needsOf(items, players, { "int", "agi" })), { false, "TWO_SPECS" })
+  -- a charge does not carry over
+  local second = NS.EverySpec.NewRun()
+  lu.assertEquals(second, { runs = {}, absorbed = {}, charged = {} })
+  lu.assertEquals(play(second, needsOf(items, players, { "int", "agi" })), { false, "TWO_SPECS" })
+  -- nor does an absorption
+  local third = NS.EverySpec.NewRun()
+  lu.assertEquals(play(third, needsOf(items, players, { "vest" })), { "BIGGER_UPGRADE" })
+  lu.assertTrue(third.absorbed.s)
+  lu.assertEquals(play(NS.EverySpec.NewRun(), needsOf(items, players, { "int", "agi" })), { false, "TWO_SPECS" })
+  lu.assertEquals(first.charged, { s = true })
+  lu.assertEquals(first.absorbed, {})
+end
+
+-- Task 2's counter: EvaluateRoll makes no more one-player evaluations than
+-- Judge alone (the readings are shared by Judge, Possible and ExemptAny).
+function TestEverySpec:test_raid_cost_with_rule2()
+  local neck, players, bound = raidNeck()
+  local calls, widest = 0, 0
+  local evaluate = NS.Rank.Evaluate
+  NS.Rank.Evaluate = function(item, list, data)
+    calls = calls + 1
+    if #list > widest then widest = #list end
+    return evaluate(item, list, data)
+  end
+  for _, roller in ipairs({ "R1", "R3", "R5" }) do
+    calls = 0
+    NS.EverySpec.Judge(neck, players, roller, F.data, CTX)
+    local judged = calls
+    calls = 0
+    NS.EverySpec.EvaluateRoll(NS.EverySpec.NewRun(), neck, players, roller, F.data, CTX)
+    lu.assertTrue(calls > 0)
+    lu.assertTrue(calls <= judged, calls .. " calls, Judge alone " .. judged)
+    lu.assertTrue(calls <= bound, calls .. " calls for a bound of " .. bound)
+  end
+  lu.assertEquals(widest, 1)
+end
+
+-- Rule 2's oracle on seeded runs (acceptance 1): 60 runs of 2 to 5 Needs by
+-- one player, among 2 or 3 players of the fixture's PRIEST, PALADIN, SHAMAN,
+-- DRUID and WARRIOR specs (O.runs). For each run: the oracle's fixed
+-- assignments (rule2Run) and the Needs the mechanism charged. Computed once
+-- for the tests below.
+local rule2Cache
+
+local function rule2Runs()
+  if rule2Cache then return rule2Cache end
+  local O = oracle()
+  local out = {}
+  local runs = O.runs(20261208, 60, F.data, { classes = { "PRIEST", "PALADIN", "SHAMAN", "DRUID", "WARRIOR" } })
+  for g, run in ipairs(runs) do
+    local mech = NS.EverySpec.NewRun()
+    local charges = {}
+    for i, t in ipairs(play(mech, run.needs)) do
+      if t == "TWO_SPECS" then charges[#charges + 1] = i end
+    end
+    out[g] = { oracle = O.rule2Run(run.needs, F.data, CTX), charges = charges }
+  end
+  rule2Cache = out
+  return out
+end
+
+-- Never charged on a Need before every fixed assignment's Run has fired (or
+-- before an assignment's absorption), and at most once per run.
+function TestEverySpec:test_rule2_never_before_every_fixed_assignment_fired()
+  local charged, bad = 0, {}
+  for g, r in ipairs(rule2Runs()) do
+    lu.assertTrue(#r.charges <= 1, "run " .. g .. " charged twice")
+    local c = r.charges[1]
+    if c then
+      charged = charged + 1
+      for key, v in pairs(r.oracle) do
+        if not (v.fireAt and v.fireAt <= c) or (v.absorbedAt and v.absorbedAt > c) then
+          bad[#bad + 1] = ("run %d charged at %d; %s fires at %s, absorbed at %s"):format(g, c, key,
+            tostring(v.fireAt), tostring(v.absorbedAt))
+        end
+      end
+    end
+  end
+  lu.assertEquals(bad, {})
+  lu.assertTrue(charged >= 5, charged .. " runs charged")
+end
+
+-- Never charged in a run where some fixed assignment absorbed rule 2.
+function TestEverySpec:test_rule2_never_where_some_assignment_absorbed()
+  local absorbed, bad = 0, {}
+  for g, r in ipairs(rule2Runs()) do
+    local some = false
+    for _, v in pairs(r.oracle) do
+      if v.absorbedAt then some = true end
+    end
+    if some then
+      absorbed = absorbed + 1
+      if r.charges[1] then bad[#bad + 1] = ("run %d charged at %d"):format(g, r.charges[1]) end
+    end
+  end
+  lu.assertEquals(bad, {})
+  lu.assertTrue(absorbed >= 5, absorbed .. " runs with an absorbing assignment")
 end

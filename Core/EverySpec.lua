@@ -41,16 +41,19 @@ end
 -- real one. The tier belongs to the player, not the spec.
 -- complete = false when the verdict of every assignment is incomplete: an
 -- effect NeedSense cannot score, a user not inspected, or a user whose class
--- has no spec (no assignment exists). The readings are then not made.
-function EverySpec.Readings(item, players, data)
+-- has no spec (no assignment exists). The readings are then not made, unless
+-- `partial` (ExemptAny, which the lists alone decide): then every user is
+-- read as Rank would read him (a user not inspected shows no entry; a user
+-- with no spec has an empty `specs`).
+local function scan(item, players, data, partial)
   local out = { users = {}, complete = item.unscoredEffect ~= true }
-  if not out.complete then return out end
+  if not out.complete and not partial then return out end
   for j, p in ipairs(players or {}) do
     if ns.Eligibility.CanUse(p, item, data) then
       local specs = EverySpec.SpecsOf(p.class, data)
       if not p.inspected or #specs == 0 then
         out.complete = false
-        return out
+        if not partial then return out end
       end
       out.users[#out.users + 1] = { player = p, index = j, tier = ns.Eligibility.Tier(p, item, data), specs = specs,
         spec = {}, build = {} }
@@ -64,6 +67,17 @@ function EverySpec.Readings(item, players, data)
     end
   end
   return out
+end
+
+function EverySpec.Readings(item, players, data)
+  return scan(item, players, data, false)
+end
+
+local function userOf(readings, guid)
+  for _, u in ipairs(readings.users) do
+    if u.player.guid == guid then return u end
+  end
+  return nil
 end
 
 local LISTS = { "spec", "build" }
@@ -135,13 +149,33 @@ local function canLead(e, owner, list, roller, users)
   return true
 end
 
+-- True when the roller's own entry in `list` as `s` drops every tier-2 one
+-- (a tier-1 real entry; the readings hold real entries only). `roller` may
+-- be nil (not a user: no entry).
+local function drops(list, s, roller)
+  return roller ~= nil and roller[list][s] and roller.tier == 1 or false
+end
+
 -- The entries that are the roller's first other in `list` under some
--- assignment with the roller as `s`, or nil when some assignment leaves no
--- other in the list (exempt for that reading: no offense). `drop`: the
--- roller's own tier-1 real entry drops every tier-2 one.
+-- assignment with the roller as `s` (each list on its own).
+local function leaders(list, s, roller, users)
+  local drop = drops(list, s, roller)
+  local out = {}
+  for _, u in ipairs(users) do
+    if u ~= roller then
+      for _, t in ipairs(u.specs) do
+        local e = u[list][t]
+        if e and not (e.tier == 2 and drop) and canLead(e, u, list, roller, users) then out[#out + 1] = e end
+      end
+    end
+  end
+  return out
+end
+
+-- The leaders of `list` as `s`, or nil when some assignment leaves no other
+-- in the list (exempt for that reading: no offense).
 local function firstOthers(list, s, roller, users)
-  local mine = roller[list][s]
-  local drop = mine and roller.tier == 1 or false
+  local drop = drops(list, s, roller)
   -- "No other" is feasible when every other user can show nothing here.
   local noOther = true
   for _, u in ipairs(users) do
@@ -156,16 +190,31 @@ local function firstOthers(list, s, roller, users)
     end
   end
   if noOther then return nil end
-  local out = {}
+  return leaders(list, s, roller, users)
+end
+
+-- Controller ruling P1, exact: true when some assignment of the other users'
+-- specs, with the roller as `s`, makes the roll exempt (Reputation.IsExempt:
+-- no other in either list). Both lists must be empty under the SAME
+-- assignment, so each other user needs one spec that keeps him out of both:
+-- in each list no entry, or a tier-2 one the roller's own tier-1 entry drops
+-- (in an exempt assignment no other tier-1 entry is listed, so only the
+-- roller's can drop it). `roller` nil: not a user.
+local function exemptAny(users, roller, s)
+  local dropS, dropB = drops("spec", s, roller), drops("build", s, roller)
   for _, u in ipairs(users) do
     if u ~= roller then
+      local out = false
       for _, t in ipairs(u.specs) do
-        local e = u[list][t]
-        if e and not (e.tier == 2 and drop) and canLead(e, u, list, roller, users) then out[#out + 1] = e end
+        if (not u.spec[t] or (u.tier == 2 and dropS)) and (not u.build[t] or (u.tier == 2 and dropB)) then
+          out = true
+          break
+        end
       end
+      if not out then return false end
     end
   end
-  return out
+  return true
 end
 
 -- Rule 1 (Reputation.EvaluateBiggerUpgrade) under every assignment. Its
@@ -225,29 +274,33 @@ local function rule1(item, readings, roller, data, ctx)
   }
 end
 
--- Rule 3 (Reputation.EvaluateNeedOnGreed) under every assignment: no entry in
--- any reading of any user (else some assignment lists it), and then the
--- verdict of every assignment is V0. The others' scans read every spec of
--- their class whatever spec they show, so the rule is run once per roller
--- spec, the others shown as their class's first spec.
+-- Rule 3 (Reputation.EvaluateNeedOnGreed) with the roller as `s` under an
+-- assignment whose lists are both empty (verdict V0). The others' scans read
+-- every spec of their class whatever spec they show, so they are shown as
+-- their class's first spec: the result is that of every such assignment.
+local function greedUnder(item, players, readings, roller, s, data, ctx)
+  local v0 = { item = item, bySpec = {}, byBuild = {}, unscored = false, unchecked = {} }
+  local group = {}
+  for j, p in ipairs(players) do group[j] = p end
+  for _, u in ipairs(readings.users) do
+    if u ~= roller then group[u.index] = EverySpec.As(u.player, u.specs[1]) end
+  end
+  local copy = EverySpec.As(roller.player, s)
+  group[roller.index] = copy
+  return ns.Reputation.EvaluateNeedOnGreed(copy, false, group, v0, data, ctx)
+end
+
+-- Rule 3 under every assignment: no entry in any reading of any user (else
+-- some assignment lists it), and then the verdict of every assignment is V0.
 local function rule3(item, players, readings, roller, data, ctx)
   for _, u in ipairs(readings.users) do
     for _, t in ipairs(u.specs) do
       if u.spec[t] or u.build[t] then return nil end
     end
   end
-  local v0 = { item = item, bySpec = {}, byBuild = {}, unscored = false, unchecked = {} }
-  local others = {}
-  for _, u in ipairs(readings.users) do
-    if u ~= roller then others[u.index] = EverySpec.As(u.player, u.specs[1]) end
-  end
   local gain = nil
   for _, s in ipairs(roller.specs) do
-    local group = {}
-    for j, p in ipairs(players) do group[j] = others[j] or p end
-    local copy = EverySpec.As(roller.player, s)
-    group[roller.index] = copy
-    local o = ns.Reputation.EvaluateNeedOnGreed(copy, false, group, v0, data, ctx)
+    local o = greedUnder(item, players, readings, roller, s, data, ctx)
     if not o then return nil end
     if o.rollerGain ~= nil and (gain == nil or o.rollerGain > gain) then gain = o.rollerGain end
   end
@@ -260,6 +313,76 @@ local function rule3(item, players, readings, roller, data, ctx)
   }
 end
 
+-- Rule 1 under SOME assignment, over-approximated (only toward true): for
+-- some roller spec s past the fixed checks, each list has an entry that can
+-- be the first other (leaders, each list on its own) and passes Rule1Reading
+-- at the smallest margin any verdict can have (closeMarginPts x the smallest
+-- agreement multiplier; Rule1Reading only gets easier as the margin falls).
+local function rule1Possible(item, readings, roller, data)
+  local D = ns.Defaults
+  local mult
+  for _, m in pairs(D.agreementMultiplier) do
+    if mult == nil or m < mult then mult = m end
+  end
+  local margin = D.closeMarginPts * (mult or 1)
+  local tier2 = roller.tier == 2
+  for _, s in ipairs(roller.specs) do
+    if data.Specs[s] and not ns.Reputation.UnmeasuredWeapon(item, s, data) then
+      local copy = EverySpec.As(roller.player, s)
+      local holds = true
+      for _, list in ipairs(LISTS) do
+        local build = nil
+        if list == "build" then build = ns.Build.Detect(copy, s, data) end
+        local found = false
+        for _, e in ipairs(leaders(list, s, roller, readings.users)) do
+          if ns.Reputation.Rule1Reading(copy, item, data, build, e, tier2, margin) then
+            found = true
+            break
+          end
+        end
+        if not found then
+          holds = false
+          break
+        end
+      end
+      if holds then return true end
+    end
+  end
+  return false
+end
+
+-- Rule 3 under SOME assignment, exactly: both lists empty needs every user to
+-- show a spec with no entry in either reading; then some such spec of the
+-- roller must give the offense (greedUnder).
+local function rule3Possible(item, players, readings, roller, data, ctx)
+  for _, u in ipairs(readings.users) do
+    if u ~= roller then
+      local empty = false
+      for _, t in ipairs(u.specs) do
+        if not u.spec[t] and not u.build[t] then empty = true break end
+      end
+      if not empty then return false end
+    end
+  end
+  for _, s in ipairs(roller.specs) do
+    if not roller.spec[s] and not roller.build[s] and greedUnder(item, players, readings, roller, s, data, ctx) then
+      return true
+    end
+  end
+  return false
+end
+
+local function possible(item, players, readings, roller, data, ctx)
+  return rule1Possible(item, readings, roller, data) or rule3Possible(item, players, readings, roller, data, ctx)
+end
+
+local function judge(item, players, readings, roller, data, ctx)
+  return {
+    rule1 = rule1(item, readings, roller, data, ctx),
+    rule3 = rule3(item, players, readings, roller, data, ctx),
+  }
+end
+
 -- { rule1 = offense|nil, rule3 = offense|nil } for the roller's Need on
 -- `item`, each rule judged under every assignment. Empty when the roller is
 -- not a user, or the verdict is incomplete in every assignment (Readings).
@@ -268,13 +391,83 @@ function EverySpec.Judge(item, players, rollerGuid, data, ctx)
   ctx = ctx or {}
   local readings = EverySpec.Readings(item, players, data)
   if not readings.complete then return {} end
-  local roller
-  for _, u in ipairs(readings.users) do
-    if u.player.guid == rollerGuid then roller = u break end
-  end
+  local roller = userOf(readings, rollerGuid)
   if not roller then return {} end
-  return {
-    rule1 = rule1(item, readings, roller, data, ctx),
-    rule3 = rule3(item, players, readings, roller, data, ctx),
-  }
+  return judge(item, players, readings, roller, data, ctx)
+end
+
+-- See exemptAny. Exact on any group: a user not inspected shows no entry, a
+-- class with no spec leaves no assignment (false).
+function EverySpec.ExemptAny(item, players, rollerGuid, specId, data)
+  local readings = scan(item, players, data, true)
+  return exemptAny(readings.users, userOf(readings, rollerGuid), specId)
+end
+
+-- True when rule 1 or rule 3 could hold under at least one assignment (an
+-- over-approximation, only toward true). False when the verdict is
+-- incomplete in every assignment or the roller is not a user: then neither
+-- rule holds anywhere.
+function EverySpec.Possible(item, players, rollerGuid, data)
+  local readings = EverySpec.Readings(item, players, data)
+  if not readings.complete then return false end
+  local roller = userOf(readings, rollerGuid)
+  if not roller then return false end
+  return possible(item, players, readings, roller, data, {})
+end
+
+-- One instance run's rule-2 state: an addon Reputation Run per spec (runs[s],
+-- made on first use: the roller's talents show s in it) and, per GUID,
+-- absorbed (ruling 1: never charged in this run) and charged (once per
+-- player per run).
+function EverySpec.NewRun()
+  return { runs = {}, absorbed = {}, charged = {} }
+end
+
+-- Design 6.1 and R52 under every spec: the entry point for a Need. Returns at
+-- most one offense, rule 1, else rule 3, else rule 2 (TWO_SPECS):
+-- 1. Judge (rules 1 and 3 under every assignment).
+-- 2. Ruling 1: a Need that rule 1 or 3 holds on under some assignment
+--    (Possible) absorbs the player's rule 2 for the run.
+-- 3. Unless absorbed or charged, the Need is stored in the Run of each roller
+--    spec s that no assignment makes exempt (Run:Add on the roller as s).
+-- 4. Rule 2 holds under every spec once every one of those Runs has fired:
+--    charged on this Need, once per player per run.
+-- Nothing is stored or judged when the verdict is incomplete in every
+-- assignment or the roller is not a user. The readings are made once and
+-- shared, so no step adds a Rank.Evaluate call.
+function EverySpec.EvaluateRoll(run, item, players, rollerGuid, data, ctx)
+  ctx = ctx or {}
+  local readings = EverySpec.Readings(item, players, data)
+  if not readings.complete then return nil end
+  local roller = userOf(readings, rollerGuid)
+  if not roller then return nil end
+  local j = judge(item, players, readings, roller, data, ctx)
+  if j.rule1 or j.rule3 or (not run.absorbed[rollerGuid] and not run.charged[rollerGuid]
+      and possible(item, players, readings, roller, data, ctx)) then
+    run.absorbed[rollerGuid] = true
+  end
+  local twoSpecs = nil
+  if not run.absorbed[rollerGuid] and not run.charged[rollerGuid] then
+    for _, s in ipairs(roller.specs) do
+      if not exemptAny(readings.users, roller, s) then
+        run.runs[s] = run.runs[s] or ns.Reputation.NewRun()
+        run.runs[s]:Add(EverySpec.As(roller.player, s), item, data, ctx)
+      end
+    end
+    local all = true
+    for _, s in ipairs(roller.specs) do
+      if not (run.runs[s] and run.runs[s].fired[rollerGuid]) then all = false break end
+    end
+    if all then
+      run.charged[rollerGuid] = true
+      twoSpecs = {
+        type = "TWO_SPECS",
+        itemName = item.name, itemLink = item.link,
+        time = ctx.time, instance = ctx.instance, won = false,
+        rollerGain = nil, best = nil, why = nil,
+        specSource = "every",
+      }
+    end
+  end
+  return j.rule1 or j.rule3 or twoSpecs
 end

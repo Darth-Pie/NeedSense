@@ -9,7 +9,8 @@ local Oracle = require("core.everyspec_oracle")
 TestRealEverySpec = {}
 
 -- 120 seeded groups of 2 to 4 players, every user tried as roller. As in the
--- core test, the generator (not the floors) is what gets tuned.
+-- core test, the generator (not the floors) is what gets tuned, and rule 1
+-- mixed across the other players' specs is counted on its own.
 function TestRealEverySpec:test_judge_equals_oracle_on_generated_groups()
   local data = H.data()
   local O = Oracle(NS, data)
@@ -17,10 +18,9 @@ function TestRealEverySpec:test_judge_equals_oracle_on_generated_groups()
   local res = O.compare(groups, function(item, players, guid, ctx)
     return NS.EverySpec.Judge(item, players, guid, data, ctx)
   end, H.CTX)
-  print(("  everyspec (real data): %d cases, rule 1 %d, rule 3 %d, mixed %d, mismatches %d"):format(
-    res.cases, res.rule1, res.rule3, res.mixed, #res.mismatches))
   lu.assertEquals(res.mismatches, {})
   lu.assertTrue(res.rule1 >= 10, res.rule1 .. " rule-1 offenses")
   lu.assertTrue(res.rule3 >= 10, res.rule3 .. " rule-3 offenses")
   lu.assertTrue(res.mixed >= 10, res.mixed .. " mixed cases")
+  lu.assertTrue(res.rule1MixedOthers >= 10, res.rule1MixedOthers .. " rule-1 cases mixed across the other players")
 end

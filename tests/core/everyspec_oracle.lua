@@ -7,7 +7,8 @@
 --
 -- Usage: local O = require("core.everyspec_oracle")(NS, data)
 -- The runner loads only test_*.lua, so this file is a helper, not a test.
--- Task 3 adds exemptAny (controller ruling P1).
+-- Task 3 adds exemptAny (controller ruling P1), rule2Run (rule 2's oracle:
+-- every assignment held fixed for a whole run) and seeded runs.
 return function(NS, data)
   local O = {}
 
@@ -116,6 +117,85 @@ return function(NS, data)
     return yes and no
   end
 
+  -- True when, with the roller held at one spec, some assignments of the
+  -- OTHER users' specs give `key` and some do not.
+  function O.mixedAcrossOthers(o, key)
+    local by = {}
+    for _, r in ipairs(o.results) do
+      local s = r.roller.lootSpec
+      by[s] = by[s] or {}
+      if r[key] then by[s].yes = true else by[s].no = true end
+    end
+    for _, b in pairs(by) do
+      if b.yes and b.no then return true end
+    end
+    return false
+  end
+
+  -- Controller ruling P1: true when some assignment of the other users' specs,
+  -- with the roller as `specId`, makes the roll exempt
+  -- (Reputation.IsExempt on that assignment's Rank.Evaluate verdict).
+  function O.exemptAny(item, players, rollerGuid, specId)
+    local fixed = {}
+    for j, p in ipairs(players) do
+      if p.guid == rollerGuid then fixed[j] = specId end
+    end
+    return O.allAssignments(players, item, fixed, function(list)
+      return NS.Reputation.IsExempt(rollerGuid, NS.Rank.Evaluate(item, list, data))
+    end)
+  end
+
+  -- Rule 2's oracle (acceptance 1). `needs` = { { item, players, rollerGuid },
+  -- ... }, the same players (by GUID, in the same order) in every Need. Every
+  -- assignment of specs to those players is held fixed for the whole run:
+  -- each Need goes, in order, through a fresh addon Reputation.NewRun() with
+  -- Reputation.EvaluateRoll on the copies (users of that Need's item shown as
+  -- their assigned spec, the others as they are). Returns { [key] = {
+  -- fireAt = i|nil, absorbedAt = i|nil } }, key "guid=spec;..." in player
+  -- order: fireAt is the Need on which the roller's run.fired turned true,
+  -- absorbedAt the same Need when its returned offense was not TWO_SPECS
+  -- (rule 1 or 3 took the roll).
+  function O.rule2Run(needs, runData, ctx)
+    assert(runData == data, "rule2Run: build the oracle with the same data")
+    ctx = ctx or {}
+    local cast = needs[1].players
+    local out, pick = {}, {}
+    local function play()
+      local run, res = NS.Reputation.NewRun(), {}
+      for i, need in ipairs(needs) do
+        local copies, rollerIndex = {}, nil
+        for j, p in ipairs(need.players) do
+          assert(p.guid == cast[j].guid, "rule2Run: the same players in every Need")
+          if canUse(p, need.item) then copies[j] = as(p, pick[j]) else copies[j] = p end
+          if p.guid == need.rollerGuid then rollerIndex = j end
+        end
+        local guid = need.rollerGuid
+        local was = run.fired[guid]
+        local verdict = NS.Rank.Evaluate(need.item, copies, data)
+        local off = NS.Reputation.EvaluateRoll(run, copies[rollerIndex], false, need.item, copies, verdict, data, ctx)
+        if not was and run.fired[guid] then
+          res.fireAt = i
+          if not (off and off.type == "TWO_SPECS") then res.absorbedAt = i end
+        end
+      end
+      return res
+    end
+    local function walk(k)
+      if k > #cast then
+        local parts = {}
+        for j, p in ipairs(cast) do parts[j] = p.guid .. "=" .. pick[j] end
+        out[table.concat(parts, ";")] = play()
+        return
+      end
+      for _, s in ipairs(O.specsOf(cast[k].class)) do
+        pick[k] = s
+        walk(k + 1)
+      end
+    end
+    walk(1)
+    return out
+  end
+
   -- The evidence design 6.1 asks for, read off the oracle's assignments (a
   -- rule-1 or rule-3 offense under every one). Rule 1: best = the first other
   -- that comes last in Rank.Before order over all assignments; rollerGain =
@@ -191,6 +271,10 @@ return function(NS, data)
   -- Gains an old item scaled from the new one gives every spec that weighs
   -- one of its stats: many small ones (rule 3), some big ones (rule 1).
   local GAINS = { -0.1, 0, 0.01, 0.02, 0.03, 0.04, 0.07, 0.12, 0.2, 0.3, 0.5, 1.0 }
+  -- Seeded runs (rule 2): real gains under the 15% line, so that a Need is
+  -- often stored (someone else gains really) without being a possible rule-1
+  -- offense; empty slots and unscaled old items still give big ones.
+  local RUN_GAINS = { -0.1, 0.03, 0.07, 0.08, 0.1, 0.12, 0.13 }
 
   local classes = {}
   for c in pairs(byClass) do
@@ -199,10 +283,11 @@ return function(NS, data)
   table.sort(classes)
 
   -- Stats some spec values (score >= buildLowScore), weapon damage and base
-  -- armor aside: the pool and, per spec, the item "themes".
-  local pool, themes = {}, {}
+  -- armor aside: the pool and, per spec, the item "themes". own[id]: the
+  -- stats spec id values and no other spec of its class does (seeded runs).
+  local pool, themes, own, everyOf = {}, {}, {}, {}
   do
-    local seen, ids = {}, {}
+    local seen, ids, valuedBy = {}, {}, {}
     for id in pairs(data.Specs) do ids[#ids + 1] = id end
     table.sort(ids)
     for _, id in ipairs(ids) do
@@ -216,10 +301,38 @@ return function(NS, data)
         end
       end
       table.sort(valued)
+      valuedBy[id] = valued
       if #valued > 0 then themes[#themes + 1] = valued end
     end
     for stat in pairs(seen) do pool[#pool + 1] = stat end
     table.sort(pool)
+    local function values(id, stat)
+      for _, s in ipairs(valuedBy[id]) do
+        if s == stat then return true end
+      end
+      return false
+    end
+    for _, id in ipairs(ids) do
+      own[id] = {}
+      for _, stat in ipairs(valuedBy[id]) do
+        local shared = false
+        for _, other in ipairs(byClass[data.Specs[id].class]) do
+          if other ~= id and values(other, stat) then shared = true end
+        end
+        if not shared then own[id][#own[id] + 1] = stat end
+      end
+    end
+    -- everyOf[class]: the stats every spec of the class values.
+    for class, specs in pairs(byClass) do
+      everyOf[class] = {}
+      for _, stat in ipairs(pool) do
+        local all = true
+        for _, id in ipairs(specs) do
+          if not values(id, stat) then all = false end
+        end
+        if all then everyOf[class][stat] = true end
+      end
+    end
   end
 
   local function amount(r, stat) return (5 + r.int(36)) / data.Stats[stat].budget end
@@ -270,12 +383,13 @@ return function(NS, data)
 
   -- `mixed`: less often scaled. A scaled old item gains the same under every
   -- profile, a build's boosted one included.
-  local function oldItem(r, item, equip, mixed)
+  -- `gains` (seeded runs): the scale list, fewer empty slots, scaled more often.
+  local function oldItem(r, item, equip, mixed, gains)
     local u = r.float()
-    if u < 0.1 then return nil end -- an empty slot
+    if u < (gains and 0.05 or 0.1) then return nil end -- an empty slot
     local stats
-    if u < (mixed and 0.35 or 0.65) then
-      local g = r.pick(GAINS)
+    if u < (mixed and 0.35 or gains and 0.85 or 0.65) then
+      local g = r.pick(gains or GAINS)
       stats = {}
       for k, v in pairs(item.stats) do stats[k] = v / (1 + g) end
     else
@@ -285,8 +399,10 @@ return function(NS, data)
     return { name = "Old " .. equip, slot = item.slot, stats = stats, quality = 3, reqLevel = 58 }
   end
 
-  local function newPlayer(r, g, i, item)
-    local class = r.pick(classes)
+  -- `cast` (seeded runs): { class, level, inspected } kept for the whole run.
+  -- Without it the draws are exactly as before, so seeded groups do not change.
+  local function newPlayer(r, g, i, item, cast)
+    local class = cast and cast.class or r.pick(classes)
     local specs = byClass[class]
     local p = {
       guid = ("G%d-%d"):format(g, i), name = ("N%03d%d"):format(g, i), class = class,
@@ -294,6 +410,7 @@ return function(NS, data)
       lootSpec = r.pick(specs), lootSpecSource = r.pick({ "talents", "declared", "default" }),
       roleUnclear = false, candidateSpecs = {}, equipped = {},
     }
+    if cast then p.level, p.inspected = cast.level, cast.inspected end
     if r.chance(0.5) then p.talentSpec = r.pick(specs) end
     if r.chance(0.1) then p.roleUnclear, p.candidateSpecs = true, specs end
     -- now and then four pieces sharing a stat (below): a build, or off-spec
@@ -313,7 +430,7 @@ return function(NS, data)
     local slots = equipSlots(item)
     local taken = {}
     for _, equip in ipairs(slots) do
-      local old = oldItem(r, item, equip, kit ~= nil)
+      local old = oldItem(r, item, equip, kit ~= nil, cast and RUN_GAINS)
       if old and kit and r.chance(0.5) then old.stats[kit] = (old.stats[kit] or 0) + amount(r, kit) end
       p.equipped[equip] = old
       taken[equip] = true
@@ -353,6 +470,101 @@ return function(NS, data)
     return out
   end
 
+  -- The stats that roller spec s values alone in its class and every spec of
+  -- `class` values: an item carrying only these is for s alone among the
+  -- roller's specs, and a real upgrade for that class under every spec when
+  -- its gain is.
+  local function backing(s, class)
+    local out = {}
+    for _, stat in ipairs(own[s]) do
+      if everyOf[class][stat] then out[#out + 1] = stat end
+    end
+    return out
+  end
+
+  -- n seeded runs for rule 2, each { rollerGuid, needs = { { item, players,
+  -- rollerGuid }, ... } }: opts.minNeeds to opts.maxNeeds Needs (default 2 to
+  -- 5) by the run's first player, among opts.minPlayers to opts.maxPlayers
+  -- players (default 2 to 3) of opts.classes (default every class). GUID,
+  -- name, class, level and inspected hold for the whole run; each Need is a
+  -- new item the roller can use, with everyone's gear for it drawn afresh
+  -- (scaled old items from RUN_GAINS).
+  -- Rule 2 under every spec needs Needs for different specs of the roller
+  -- that someone else gains from under every spec of theirs, so half the
+  -- casts are shaped: a roller with two specs some class backs (backing),
+  -- and one such class for each. Most items are then neck or finger pieces
+  -- carrying backed stats of one roller spec; the rest are plain newItem ones.
+  function O.runs(seed, n, runData, opts)
+    assert(runData == data, "runs: build the oracle with the same data")
+    opts = opts or {}
+    local from = opts.classes or classes
+    local lo, hi = opts.minPlayers or 2, opts.maxPlayers or 3
+    local nlo, nhi = opts.minNeeds or 2, opts.maxNeeds or 5
+    -- per class in `from`: its specs that a class in `from` backs, each with
+    -- those classes
+    local backers, shapedRollers = {}, {}
+    for _, c in ipairs(from) do
+      backers[c] = {}
+      for _, s in ipairs(byClass[c] or {}) do
+        local hs = {}
+        for _, h in ipairs(from) do
+          if #backing(s, h) > 0 then hs[#hs + 1] = h end
+        end
+        if #hs > 0 then backers[c][#backers[c] + 1] = hs end
+      end
+      if #backers[c] >= 2 then shapedRollers[#shapedRollers + 1] = c end
+    end
+    local r = lcg(seed)
+    local out = {}
+    for g = 1, n do
+      local classesOf = {}
+      if #shapedRollers > 0 and hi >= 3 and r.chance(0.85) then
+        local c = r.pick(shapedRollers)
+        local b = backers[c]
+        local first = r.int(#b)
+        local second = (first + r.int(#b - 1) - 1) % #b + 1
+        classesOf = { c, r.pick(b[first]), r.pick(b[second]) }
+      else
+        for i = 1, lo + r.int(hi - lo + 1) - 1 do classesOf[i] = r.pick(from) end
+      end
+      local cast = {}
+      for i, c in ipairs(classesOf) do
+        cast[i] = { class = c, level = r.chance(0.9) and 60 or 45, inspected = not r.chance(0.03) }
+      end
+      local rollerGuid = ("G%d-1"):format(g)
+      local needs = {}
+      for k = 1, nlo + r.int(nhi - nlo + 1) - 1 do
+        local item, players
+        for _ = 1, 100 do
+          item = newItem(r, g .. "." .. k)
+          -- the roller's specs the others back here, with the backed stats
+          local wanted = {}
+          for _, s in ipairs(byClass[cast[1].class]) do
+            local stats, seen = {}, {}
+            for i = 2, #cast do
+              for _, stat in ipairs(backing(s, cast[i].class)) do
+                if not seen[stat] then seen[stat] = true stats[#stats + 1] = stat end
+              end
+            end
+            if #stats > 0 then wanted[#wanted + 1] = stats end
+          end
+          if #wanted > 0 and r.chance(0.9) then
+            item.slot, item.armorType, item.weaponType = r.pick({ "NECK", "FINGER" }), nil, nil
+            item.stats = randomStats(r, r.int(2), r.pick(wanted))
+          end
+          players = {}
+          for i = 1, #cast do players[i] = newPlayer(r, g, i, item, cast[i]) end
+          if canUse(players[1], item) then break end
+          item = nil
+        end
+        assert(item, "runs: no item the roller can use")
+        needs[k] = { item = item, players = players, rollerGuid = rollerGuid }
+      end
+      out[g] = { rollerGuid = rollerGuid, needs = needs }
+    end
+    return out
+  end
+
   -- ===== Comparison over generated groups =====
 
   local function sig(players)
@@ -373,12 +585,14 @@ return function(NS, data)
 
   -- Runs judgeFn(item, players, rollerGuid, ctx) against O.judge for every
   -- user of every group as roller. Returns { cases, rule1, rule3, mixed,
-  -- mismatches = { text, ... } }: rule1 / rule3 count the oracle's offenses,
-  -- mixed the cases where some assignments give a rule and others do not.
-  -- A mismatch is a disagreement on either rule, on an offense's evidence
-  -- (O.evidence), or a judge that changed the players.
+  -- rule1MixedOthers, mismatches = { text, ... } }: rule1 / rule3 count the
+  -- oracle's offenses, mixed the cases where some assignments give a rule and
+  -- others do not, rule1MixedOthers the cases where rule 1 is mixed with the
+  -- roller held at one spec (O.mixedAcrossOthers). A mismatch is a
+  -- disagreement on either rule, on an offense's evidence (O.evidence), or a
+  -- judge that changed the players.
   function O.compare(groups, judgeFn, ctx)
-    local out = { cases = 0, rule1 = 0, rule3 = 0, mixed = 0, mismatches = {} }
+    local out = { cases = 0, rule1 = 0, rule3 = 0, mixed = 0, rule1MixedOthers = 0, mismatches = {} }
     local function bad(where, text) out.mismatches[#out.mismatches + 1] = where .. ": " .. text end
     for g, grp in ipairs(groups) do
       local item, players = grp.item, grp.players
@@ -393,6 +607,7 @@ return function(NS, data)
           if o.rule1 then out.rule1 = out.rule1 + 1 end
           if o.rule3 then out.rule3 = out.rule3 + 1 end
           if O.mixed(o, "rule1") or O.mixed(o, "rule3") then out.mixed = out.mixed + 1 end
+          if O.mixedAcrossOthers(o, "rule1") then out.rule1MixedOthers = out.rule1MixedOthers + 1 end
           if (j.rule1 ~= nil) ~= o.rule1 then bad(where, "rule 1: judge " .. tostring(j.rule1 ~= nil) .. ", oracle " .. tostring(o.rule1)) end
           if (j.rule3 ~= nil) ~= o.rule3 then bad(where, "rule 3: judge " .. tostring(j.rule3 ~= nil) .. ", oracle " .. tostring(o.rule3)) end
           local ev = O.evidence(o, item)
