@@ -296,10 +296,10 @@ function Format.MarkText(mark)
     return "Needed when it was no upgrade for anyone"
   end
   local other = best and best.name or "someone"
-  if best and best.emptySlot then
-    return "Needed over " .. other .. "'s empty slot"
-  elseif best and best.zeroCurrent then
+  if best and best.zeroCurrent then
     return "Needed over " .. other .. "'s item with no useful stats"
+  elseif best and best.emptySlot then
+    return "Needed over " .. other .. "'s empty slot"
   end
   local gained = other .. " gained at least " .. pct(best and best.gainPct)
   if mark.why == "armor" then

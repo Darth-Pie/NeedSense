@@ -256,7 +256,7 @@ function TestFormat:test_mark_text_forms()
     "Needed a poor fit for their class while Kaelith gained at least +22%")
   lu.assertEquals(M({ type = "BIGGER_UPGRADE", best = { name = "Kaelith", emptySlot = true } }),
     "Needed over Kaelith's empty slot")
-  lu.assertEquals(M({ type = "BIGGER_UPGRADE", best = { name = "Kaelith", zeroCurrent = true } }),
+  lu.assertEquals(M({ type = "BIGGER_UPGRADE", best = { name = "Kaelith", emptySlot = true, zeroCurrent = true } }),
     "Needed over Kaelith's item with no useful stats")
   lu.assertEquals(M({ type = "NEED_ON_GREED" }), "Needed when it was no upgrade for anyone")
   lu.assertEquals(M({ type = "TWO_SPECS" }), "Needed for two specs in one run")
