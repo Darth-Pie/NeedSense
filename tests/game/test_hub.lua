@@ -82,6 +82,8 @@ function TestHub:test_about_page()
   local body = about.body:GetText()
   lu.assertStrContains(body, "Bind-on-Pickup")
   lu.assertStrContains(body, "never")
+  lu.assertStrContains(body, "under your name") -- UI review C1: it says whose name the lines carry
+  lu.assertStrContains(body, "/ns announce off") -- and how to stop them
   local links = about.links:GetText()
   lu.assertStrContains(links, "https://github.com/Darth-Pie/needsense")
   lu.assertStrContains(links, "README.md")

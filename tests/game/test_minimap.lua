@@ -432,10 +432,11 @@ end
 
 function TestMinimap:test_test_an_item_prefills_chat()
   local ns = start()
+  local printed = #WOW.printed -- the login in start() prints the first-login notice
   rowNamed(ns.Minimap.OpenMenu(), "Test an item" .. ELLIPSIS):Click()
   lu.assertEquals(#WOW.chatOpened, 1)
   lu.assertEquals(WOW.chatOpened[1].text, "/ns test ")
-  lu.assertEquals(#WOW.printed, 0)
+  lu.assertEquals(#WOW.printed, printed)
 end
 
 function TestMinimap:test_test_an_item_without_openchat_prints_usage()

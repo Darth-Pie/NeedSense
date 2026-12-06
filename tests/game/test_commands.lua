@@ -56,9 +56,67 @@ function TestCommands:test_help()
   lu.assertTrue(_G.NeedSenseHub:IsShown())
 end
 
+-- /ns announce: the posting switch without the minimap button (UI review C2). The store is
+-- NeedSenseDB.settings.announce and the live ns.Defaults.announce; Settings.Set writes both.
+function TestCommands:test_announce_off_and_on_write_the_setting()
+  local ns = self.ns
+  lu.assertEquals(ns.Defaults.announce, true)
+  local n = #WOW.addonSent
+  WOW.slash("/ns announce off")
+  lu.assertEquals(NeedSenseDB.settings.announce, false)
+  lu.assertEquals(ns.Defaults.announce, false)
+  lu.assertEquals(#WOW.addonSent, n + 1) -- the election is told: BYE
+  lu.assertStrContains(WOW.addonSent[n + 1].msg, "BYE ")
+  lu.assertStrContains(WOW.printed[#WOW.printed], "Posting advice in group chat is off")
+  WOW.slash("/ns ANNOUNCE  On ")
+  lu.assertEquals(NeedSenseDB.settings.announce, true)
+  lu.assertEquals(ns.Defaults.announce, true)
+  lu.assertEquals(#WOW.addonSent, n + 2)
+  lu.assertStrContains(WOW.addonSent[n + 2].msg, "HELLO ")
+  lu.assertStrContains(WOW.printed[#WOW.printed], "Posting advice in group chat is on")
+end
+
+function TestCommands:test_announce_alone_says_the_state_and_writes_nothing()
+  local function saved() -- the stored value, nil when nothing was ever written
+    if type(NeedSenseDB) ~= "table" or type(NeedSenseDB.settings) ~= "table" then return nil end
+    return NeedSenseDB.settings.announce
+  end
+  local sent = #WOW.addonSent
+  WOW.slash("/ns announce")
+  lu.assertStrContains(WOW.printed[#WOW.printed], "Posting advice in group chat is on")
+  lu.assertStrContains(WOW.printed[#WOW.printed], "/ns announce off")
+  lu.assertNil(saved())
+  local n = #WOW.printed
+  WOW.slash("/ns announce maybe")
+  lu.assertEquals(#WOW.printed, n + 1)
+  lu.assertStrContains(WOW.printed[n + 1], "Usage: /ns announce on")
+  lu.assertNil(saved())
+  lu.assertEquals(self.ns.Defaults.announce, true)
+  lu.assertEquals(#WOW.addonSent, sent)
+end
+
+function TestCommands:test_announce_off_survives_a_reload()
+  WOW.slash("/ns announce off")
+  local saved = NeedSenseDB -- what the client writes to disk
+  local ns2 = WOW.boot(function() NeedSenseDB = saved end)
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  lu.assertEquals(ns2.Defaults.announce, false)
+  WOW.group = { raid = false, members = {
+    member("player", SELF, "Self", "WARRIOR"),
+    member("party1", GROM, "Grom", "SHAMAN", "Hellscream"),
+  } }
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  WOW.advance(10)
+  lu.assertEquals(#WOW.sent, 0) -- no intro line
+  lu.assertEquals(#WOW.addonSent, 0) -- and no HELLO: a silent copy stays out of the election
+  WOW.slash("/ns announce")
+  lu.assertStrContains(WOW.printed[#WOW.printed], "Posting advice in group chat is off")
+  lu.assertStrContains(WOW.printed[#WOW.printed], "/ns announce on")
+end
+
 function TestCommands:test_help_lines_have_icons()
   WOW.slash("/ns help")
-  local want = { "/ns - ", "/ns test ", "/ns set ", "/ns minimap ", "/ns loot ", "/ns help " }
+  local want = { "/ns - ", "/ns test ", "/ns set ", "/ns announce ", "/ns minimap ", "/ns loot ", "/ns help " }
   for _, start in ipairs(want) do
     local found
     for _, line in ipairs(WOW.printed) do

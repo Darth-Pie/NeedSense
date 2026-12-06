@@ -22,8 +22,9 @@ local L = {
   loot = "Loot",
   about = "About",
   aboutVersion = "Version %s",
-  aboutBody = "NeedSense gives advice on who a Bind-on-Pickup drop suits best, and says so in group chat when the roll "
-    .. "opens. It only advises: it never distributes loot.",
+  aboutBody = "NeedSense gives advice on who a Bind-on-Pickup drop suits best, and says so in group chat, under your "
+    .. "name, when the roll opens. It only advises: it never distributes loot. To stop the chat lines, right-click "
+    .. "the minimap button or type /ns announce off.",
   aboutLinks = "Source and documentation: https://github.com/Darth-Pie/needsense\n"
     .. "README.md: installing and using NeedSense\n"
     .. "docs/updating-weights.md: updating the stat weights",

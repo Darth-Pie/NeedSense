@@ -419,7 +419,20 @@ function Announce.SetAnnounce(on)
   end
 end
 
+-- FirstRunNotice() -> bool. Once per saved-variables file (NeedSenseDB.noticeSeen; this is its
+-- only writer): one local line, Format.FirstRun, saying that NeedSense posts in group chat under
+-- the player's name and how to stop it, or, with posting off, how to turn it on. Runs at
+-- PLAYER_LOGIN, so it comes before the first roster event and before anything this copy posts.
+function Announce.FirstRunNotice()
+  if type(NeedSenseDB) ~= "table" then NeedSenseDB = {} end
+  if NeedSenseDB.noticeSeen == true then return false end
+  ns.Print(ns.Format.FirstRun(ns.Defaults.announce), "post")
+  NeedSenseDB.noticeSeen = true
+  return true
+end
+
 registerPrefix()
+ns.Addon.On("PLAYER_LOGIN", function() Announce.FirstRunNotice() end)
 ns.Roster.OnChange(onRosterChange)
 ns.Addon.On("CHAT_MSG_ADDON", onAddonMessage)
 for _, event in ipairs(CHAT_EVENTS) do

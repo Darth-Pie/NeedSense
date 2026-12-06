@@ -81,6 +81,20 @@ Join any party; the steps below need nothing more than that.
 - [ ] If you use a minimap addon (square minimap, button bag): note where the button ends up, and that right-click
       still opens the menu. 📸
 
+## 8. First-login notice and `/ns announce`
+- [ ] Type `/run NeedSenseDB.noticeSeen = nil`, then log out to the character list and log back in. One line appears
+      in your chat, once: `NeedSense posts loot advice in group chat (party and raid) under your name. To stop it:
+      right-click the minimap button, or type /ns announce off.` Scroll up through the login lines if you don't
+      see it. 📸 If it is not there at all, say so: the client may drop a line printed this early.
+- [ ] `/reload`: the line does not come again.
+- [ ] `/ns announce off`: `NeedSense Posting advice in group chat is off. To turn it on: /ns announce on`. Right-click
+      the button: `Post advice in group chat` is unticked.
+- [ ] `/ns announce`: the same line again, and nothing changes. `/ns announce on`: `... is on. To stop it:
+      /ns announce off`, and the menu row is ticked again.
+- [ ] `/ns help` lists `/ns announce on (or off)`.
+- [ ] Open the window's About page: the text above the two source lines ends with `... or type /ns announce off.`
+      and does not run into the lines below it. 📸
+
 ## Send
-Screenshots from steps 1, 2, 5, 6 and 7, any red Lua error, and anything that looked wrong. Say whether
+Screenshots from steps 1, 2, 5, 6, 7 and 8, any red Lua error, and anything that looked wrong. Say whether
 `Test an item…` opened the chat box, and what the `Auto` row said in step 6.

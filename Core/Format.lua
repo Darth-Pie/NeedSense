@@ -238,6 +238,17 @@ function Format.Intro()
   return PREFIX .. " Loot advice on. Rolling for a different spec than you're playing? Type !ns <spec> (e.g. !ns enh)"
 end
 
+-- The first-login notice, printed to the player only (Announce.FirstRunNotice): that NeedSense posts
+-- under their name and how to stop it, or, with posting off (announcing false), how to turn it on.
+function Format.FirstRun(announcing)
+  if announcing then
+    return "NeedSense posts loot advice in group chat (party and raid) under your name."
+      .. " To stop it: right-click the minimap button, or type /ns announce off."
+  end
+  return "NeedSense is not posting in group chat."
+    .. " To turn posting on: right-click the minimap button, or type /ns announce on."
+end
+
 local SOURCES = { talents = "talents", user = "you", declared = "their own !ns" }
 
 function Format.Warning(record, now, dateFn)

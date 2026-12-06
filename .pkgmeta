@@ -1,0 +1,20 @@
+# BigWigs packager configuration. Dot paths (.github, .previews, this file) are never packaged.
+# The zip holds NeedSense.toc, the Lua files it lists, Media/, LICENSE, THIRD-PARTY-NOTICES.txt
+# and CHANGELOG.md.
+# tests/game/test_package.lua checks this list against the checkout: plain paths only, no globs,
+# no comments inside the list.
+package-as: NeedSense
+
+ignore:
+  - docs
+  - probe
+  - statdata
+  - tests
+  - tools
+  - README.md
+
+# The changelog is written by hand. Without this entry the packager writes CHANGELOG.md itself,
+# from the full text of every commit, and puts it in the zip and on the store pages.
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown

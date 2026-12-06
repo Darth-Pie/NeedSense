@@ -6,6 +6,9 @@ local _, ns = ...
 -- /ns help                 lists the commands. Unknown subcommands print it too.
 -- /ns minimap              shows or hides the minimap button (ns.Minimap.Toggle, which saves it).
 -- /ns loot                 opens the hub's Loot page (the loot recap), ns.Hub.Show("Loot"); help lists it.
+-- /ns announce [on|off]    turns posting in group chat on or off through ns.Settings.Set("announce", ...),
+--                          the same writer as the minimap menu's row, then prints the state. With no
+--                          word it only prints the state; any other word prints the usage and writes nothing.
 -- Every local print goes through ns.Print (icon + NeedSense prefix), except the !ns help lines and reply()'s.
 -- /ns test <item link>     judges the item for the group (or just the player) and prints
 --                          the lines locally, then each tooltip line it couldn't score as
@@ -42,10 +45,11 @@ ns.Commands = Commands
 local L = {
   -- { text, icon key }: printed through ns.Print
   help = {
-    { "NeedSense commands:", "info" },
+    { "NeedSense commands (/ns or /needsense):", "info" },
     { "  /ns - open the NeedSense window", "die" },
     { "  /ns test <item link> - see what NeedSense would say about an item (shown only to you)", "test" },
     { "  /ns set <name> <spec> - set the spec a group member is rolling for", "group" },
+    { "  /ns announce on (or off) - post advice in group chat under your name, or stop posting", "post" },
     { "  /ns minimap - show or hide the minimap button", "hide" },
     { "  /ns loot - open the loot recap", "loot" },
     { "  /ns help - show this list", "info" },
@@ -57,6 +61,9 @@ local L = {
   },
   usageTest = "Usage: /ns test <shift-click an item>",
   usageSet = "Usage: /ns set <name> <spec>",
+  usageAnnounce = "Usage: /ns announce on, or /ns announce off",
+  announceOn = "Posting advice in group chat is on. To stop it: /ns announce off",
+  announceOff = "Posting advice in group chat is off. To turn it on: /ns announce on",
   judgeError = "NeedSense: couldn't judge that item",
   notGear = "NeedSense: that isn't equippable gear",
   unreadable = "NeedSense: couldn't read that item",
@@ -150,6 +157,17 @@ local function cmdSet(rest)
   Commands.SetLootSpec(member.guid, specId, "user")
 end
 
+local function cmdAnnounce(rest)
+  local word = trim(rest):lower()
+  if word == "on" or word == "off" then
+    ns.Settings.Set("announce", word == "on")
+  elseif word ~= "" then
+    ns.Print(L.usageAnnounce, "post")
+    return
+  end
+  ns.Print(ns.Settings.Get("announce") and L.announceOn or L.announceOff, "post")
+end
+
 local function onSlash(msg)
   msg = trim(msg or "")
   local cmd, rest = msg:match("^(%S+)%s*(.*)$")
@@ -160,6 +178,7 @@ local function onSlash(msg)
   cmd = cmd:lower()
   if cmd == "test" then cmdTest(rest)
   elseif cmd == "set" then cmdSet(rest)
+  elseif cmd == "announce" then cmdAnnounce(rest)
   elseif cmd == "minimap" and ns.Minimap then ns.Minimap.Toggle()
   elseif cmd == "loot" and ns.Hub then ns.Hub.Show("Loot")
   else printHelp() end
