@@ -42,11 +42,13 @@ end
 function TestAddon:test_non_table_saved_data_replaced()
   NeedSenseDB = "corrupt"
   WOW.fire("ADDON_LOADED", "NeedSense")
-  -- loot: the loot log's table (Game/LootLog.lua), set up at load too
-  lu.assertEquals(NeedSenseDB, { settings = {}, loot = { runs = {}, members = {} } })
+  -- loot: the loot log's table (Game/LootLog.lua), and reputation: the reputation store (Game/RepTracker.lua),
+  -- both set up at load too
+  local empty = { version = 1, players = {} }
+  lu.assertEquals(NeedSenseDB, { settings = {}, loot = { runs = {}, members = {} }, reputation = empty })
   NeedSenseDB = { settings = 5, other = 1 }
   WOW.fire("ADDON_LOADED", "NeedSense")
-  lu.assertEquals(NeedSenseDB, { settings = {}, other = 1, loot = { runs = {}, members = {} } })
+  lu.assertEquals(NeedSenseDB, { settings = {}, other = 1, loot = { runs = {}, members = {} }, reputation = empty })
   lu.assertEquals(#WOW.errors, 0)
 end
 

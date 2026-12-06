@@ -35,6 +35,7 @@ Game\Announce.lua
 Game\Settings.lua
 Game\Rolls.lua
 Game\LootLog.lua
+Game\RepTracker.lua
 Game\LootShare.lua
 Game\LootNotice.lua
 Game\Commands.lua

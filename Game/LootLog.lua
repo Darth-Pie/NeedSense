@@ -10,9 +10,12 @@ local addonName, ns = ...
 --              { name, class, choice = "need"|"greed"|"pass"|nil, roll } },
 --              winner = guid|nil, done, gains, said, marks, shared }
 -- startedAt and openedAt are time() (wall clock, they outlive a reload).
--- gains: LootMarks.Gains' rows for the roll's snapshot. marks: [guid] =
--- LootMarks.For's result ({ kind, guess, best }) for each player who chose
--- Need; display only (design 4), never posted or shared. said: NeedSense's
+-- gains: LootMarks.Gains' rows for the roll's snapshot. marks: [guid] = { type,
+-- rollerGain, best, why } (ruling 7), copied from the offense the every-spec
+-- judge found on that player's Need, set only when the roll settles (see
+-- "Judging and settling" below); display only (design 4), never posted or
+-- shared. Marks saved without `type` (the shape before the reputation tracker)
+-- are dropped at load (ruling 10). said: NeedSense's
 -- advice for the roll as plain text (the verdict's lines joined with " / ",
 -- no "[NeedSense] " prefix, no marks), for the Loot page's "NeedSense said";
 -- nil when the verdict had nothing to say.
@@ -32,6 +35,8 @@ local addonName, ns = ...
 --     range LOOT_ROLLS_COMPLETE never comes).
 --   LootLog.Judged (the judge callback), LOOT_ROLLS_COMPLETE, ENCOUNTER_END
 --     (guarded, P47): update a record or run that exists, never create one.
+--   The settle (winner line or settle timer, below): sets marks on a record
+--     that exists, and calls RepTracker.Recorded, the reputation recorder.
 --   LootLog.Merge (Game/LootShare.lua, Task 11): adds shared records whose key
 --     isn't present (the handle anywhere, or for a boss roll encounterID + item
 --     ID + winner in the target run), stored done; settle() skips shared records.
@@ -47,7 +52,31 @@ local addonName, ns = ...
 -- handle removed by Clear, leaving or a cap; every other writer looks its
 -- record up by handle in the current runs and does nothing when it's absent.
 -- So a judge callback, chat line, LOOT_ROLLS_COMPLETE or settle timer that
--- runs after the log was emptied writes nothing.
+-- runs after the log was emptied writes nothing, to the log or to reputation.
+--
+-- Judging and settling (reputation tracker design 6.2). Memory only, never
+-- saved: pending[k][guid] (an offense waiting for the roll to settle, with the
+-- roller's name and class from the snapshot), fed[k][guid] (that Need was
+-- judged), settled[k] ("won" from a winner line, "lost" from the timer), and
+-- rule 2's state per run (EverySpec.NewRun, weak-keyed by the run table, so a
+-- new run, or the same run after a /reload, starts fresh). A /reload before a
+-- roll settles loses its pending offenses (ruling 3).
+--   Judge: once a player's Need choice and judged[k] both exist, on a record
+--     that isn't shared, the Need is judged once: EverySpec.EvaluateRoll on the
+--     run's state, the snapshot, ns.Data, { time = now, instance = run name }.
+--     An offense goes to pending. Judged judges the Need choices already there
+--     before it frees judged[k] on a done record.
+--   Settle: a winner line sets settled[k] (if not set yet). markDone starts a
+--     recapSettleSec timer: if the record is still present, not removed, and
+--     has no winner then, settled[k] = "lost". Once a pending offense and
+--     settled[k] both exist, whichever came first, it is recorded once: won =
+--     (winner == the roller), record.marks[guid] set from it, then
+--     RepTracker.Recorded (the reputation recorder, an input LootLog calls: it
+--     alone decides whether NeedSenseDB.reputation is written; the mark is set
+--     either way). A winner line after that changes nothing recorded (ruling 4).
+--   Never judged: shared records, records without judged[k] (no snapshot), and
+--     verdicts that are not tables.
+--   forget (Clear, leaving, caps) and clearRuns drop pending, fed and settled.
 --
 -- Runs (design 6.5). A new record goes to the newest run when the place is the
 -- same (GetInstanceInfo()'s name inside an instance, else GetRealZoneText()),
@@ -90,6 +119,11 @@ local judged = {}      -- [handle] = { verdict, players }: memory only, never sa
 local forgotten = {}   -- [handle] = true: removed by Clear, leaving or a cap
 local bossNames = {}   -- [encounterID] = name, from ENCOUNTER_END
 local settleStamp = setmetatable({}, { __mode = "k" }) -- [run] = latest settle timer
+-- Judging and settling (see the header): memory only, never saved.
+local pending = {}     -- [handle] = { [guid] = { offense, name, class } }
+local fed = {}         -- [handle] = { [guid] = true }: that Need was judged
+local settled = {}     -- [handle] = "won" | "lost"
+local runState = setmetatable({}, { __mode = "k" }) -- [run] = EverySpec.NewRun()
 local patterns
 
 local function report(err) geterrorhandler()(err) end
@@ -182,6 +216,7 @@ local function forget(record)
   if k then
     forgotten[k] = true
     judged[k] = nil
+    pending[k], fed[k], settled[k] = nil, nil, nil
   end
 end
 
@@ -325,23 +360,86 @@ local function actorOf(p, guid)
   return g, name, m and m.class
 end
 
--- A Need roller's mark, once both the choice and the verdict exist.
-local function mark(record, guid)
-  local k = keyOf(record.handle)
-  local j = k and judged[k]
-  if not j or record.shared then return end
-  if record.marks and record.marks[guid] then return end
-  local m = ns.LootMarks.For(guid, j.players, j.verdict, ns.Data)
-  if m then
-    record.marks = record.marks or {}
-    record.marks[guid] = m
+local function snapshotOf(players, guid)
+  for _, p in ipairs(players) do
+    if p.guid == guid then return p end
   end
+end
+
+-- Judges `guid`'s Need on the record keyed `k` once, when the snapshot exists
+-- (see "Judging and settling"); an offense waits in pending.
+local function judgeNeed(record, run, k, guid)
+  local j = judged[k]
+  if not j or record.shared then return end
+  fed[k] = fed[k] or {}
+  if fed[k][guid] then return end
+  fed[k][guid] = true
+  local state = runState[run]
+  if not state then
+    state = ns.EverySpec.NewRun()
+    runState[run] = state
+  end
+  local offense = ns.EverySpec.EvaluateRoll(state, j.verdict.item, j.players, guid, ns.Data,
+    { time = now(), instance = run.instance })
+  if offense then
+    local p = snapshotOf(j.players, guid)
+    pending[k] = pending[k] or {}
+    pending[k][guid] = { offense = offense, name = p and p.name, class = p and p.class }
+  end
+end
+
+local function copyBest(best)
+  if type(best) ~= "table" then return nil end
+  local c = {}
+  for field, v in pairs(best) do c[field] = v end
+  return c
+end
+
+-- Records each pending offense of the record keyed `k` once the roll has
+-- settled: won when the winner is the roller; the mark is set, then the
+-- recorder decides whether to store it. true when something was settled.
+local function settleNeeds(record, k)
+  local list = pending[k]
+  if not list or not settled[k] then return false end
+  pending[k] = nil
+  for guid, p in pairs(list) do
+    local o = p.offense
+    o.won = record.winner == guid
+    record.marks = record.marks or {}
+    record.marks[guid] = { type = o.type, rollerGain = o.rollerGain, best = copyBest(o.best), why = o.why }
+    local ok, err = pcall(ns.RepTracker.Recorded, guid, p.name, p.class, o)
+    if not ok then report(err) end
+  end
+  return true
+end
+
+-- A Need choice: judge it, and record it at once if the roll has settled.
+local function needChosen(record, run, k, guid)
+  judgeNeed(record, run, k, guid)
+  settleNeeds(record, k)
+end
+
+-- The roll is done: unless a winner line settles it first, the roll settles as
+-- lost recapSettleSec later, if its record is still present and has no winner.
+local function armSettle(k)
+  local sec = tonumber(ns.Defaults.recapSettleSec) or 0
+  if sec < 0 then sec = 0 end
+  C_Timer.After(sec, function()
+    if forgotten[k] or settled[k] or not ready() then return end
+    local record = find(k)
+    if not record or record.winner ~= nil then return end
+    settled[k] = "lost"
+    if settleNeeds(record, k) then changed() end
+  end)
 end
 
 local function markDone(record, run)
   record.done = true
   local k = keyOf(record.handle)
-  if k then judged[k] = nil end -- no choice can follow
+  if k then
+    judged[k] = nil -- no choice can follow
+    armSettle(k)
+  end
   bump(run)
 end
 
@@ -375,7 +473,7 @@ local function allPassed(item)
 end
 
 local function clearRuns()
-  judged = {}
+  judged, pending, fed, settled = {}, {}, {}, {}
   local loot = store()
   if not loot or #loot.runs == 0 then return false end
   local runs = loot.runs
@@ -419,9 +517,10 @@ function LootLog.Clears() return clears end
 
 -- The judge callback (design 6.2): verdict is Rank.Evaluate's table for the
 -- snapshot `players` taken when the roll opened, or a reason string ("notgear",
--- "uncached"), which writes nothing. Sets gains once and the mark of every
--- player whose choice is already Need; the verdict and snapshot stay in memory
--- by handle until the roll is done, so a later Need choice gets its mark then.
+-- "uncached"), which writes nothing. Sets gains once and judges the Need of
+-- every player whose choice is already Need (recorded at once if the roll has
+-- settled; see "Judging and settling"); the verdict and snapshot stay in memory
+-- by handle until the roll is done, so a later Need choice is judged then.
 -- Also sets `said` once (the first verdict wins, like gains): NeedSense's advice
 -- as plain text, Format.Verdict's lines joined with " / ", each without its
 -- leading "[NeedSense] ", no marks; left unset when there is nothing to say.
@@ -437,7 +536,8 @@ end
 function LootLog.Judged(handle, verdict, players)
   if not ready() then return end
   local k = keyOf(handle)
-  local record = k and find(k)
+  local record, run
+  if k then record, run = find(k) end
   if not record or record.shared then return end
   if type(verdict) ~= "table" or type(verdict.item) ~= "table" then return end
   if not judged[k] then judged[k] = { verdict = verdict, players = players or {} } end
@@ -445,7 +545,7 @@ function LootLog.Judged(handle, verdict, players)
   if record.gains == nil then record.gains = ns.LootMarks.Gains(j.verdict.item, j.players, ns.Data) end
   if record.said == nil then record.said = saidOf(j.verdict) end
   for guid, c in pairs(record.choices) do
-    if c.choice == "need" then mark(record, guid) end
+    if c.choice == "need" then needChosen(record, run, k, guid) end
   end
   if record.done then judged[k] = nil end
   changed()
@@ -567,6 +667,19 @@ end)
 
 -- Events ------------------------------------------------------------------------------
 
+-- Ruling 10: a saved mark without `type` (the shape before the reputation
+-- tracker) is dropped; marks left empty go too.
+local function dropOldMarks(r)
+  if r.marks == nil then return end
+  if type(r.marks) == "table" then
+    for guid, m in pairs(r.marks) do
+      if type(m) ~= "table" or type(m.type) ~= "string" then r.marks[guid] = nil end
+    end
+    if next(r.marks) ~= nil then return end
+  end
+  r.marks = nil
+end
+
 ns.Addon.On("ADDON_LOADED", function(name)
   if name ~= addonName then return end
   if type(NeedSenseDB) ~= "table" then NeedSenseDB = {} end
@@ -590,6 +703,7 @@ ns.Addon.On("ADDON_LOADED", function(name)
           table.remove(run.rolls, j)
         else
           if type(r.choices) ~= "table" then r.choices = {} end
+          dropOldMarks(r)
           local id = bareId(r.itemLink)
           if id then clientLink(id) end -- starts loading it: GET_ITEM_INFO_RECEIVED upgrades it
         end
@@ -716,11 +830,13 @@ ns.Addon.On("CHAT_MSG_LOOT", function(line, _, _, _, _, _, _, _, _, _, _, guid)
         -- a winner ends the roll: out of loot range LOOT_ROLLS_COMPLETE never comes (final review 2)
         if not record.done then markDone(record, run) end
       end
+      if not settled[k] then settled[k] = "won" end -- the winner is known: the roll has settled
+      settleNeeds(record, k)
     else
       local choice = CHOICE[p.kind]
       if p.kind == "need" or p.kind == "greed" or p.kind == "pass" or c.choice == nil then c.choice = choice end
       if p.roll and c.roll == nil then c.roll = p.roll end
-      if c.choice == "need" then mark(record, g) end
+      if c.choice == "need" then needChosen(record, run, k, g) end
     end
   end
   changed()

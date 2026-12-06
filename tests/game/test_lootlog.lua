@@ -383,9 +383,11 @@ function TestLootLog:test_repeated_events_keep_one_record()
   chat("100", "Kaelith has selected Need for: " .. PANTS_CHAT, KAE)
   chat("100", "Need Roll - 47 for " .. PANTS_CHAT .. " by Kaelith", KAE)
   judgeWith(self.ns, 100, robe(), players)
+  chat("100", "Kaelith won: " .. PANTS_CHAT, KAE) -- the winner settles her Need: its mark and its offense
   local before = copy(onlyRecord())
   lu.assertNotNil(before.gains)
   lu.assertNotNil(before.marks)
+  lu.assertEquals(#NeedSenseDB.reputation.players[KAE].offenses, 1)
 
   -- every input again, with different later data
   WOW.rolls[1] = { link = CLOAK_API, bop = true }
@@ -397,10 +399,14 @@ function TestLootLog:test_repeated_events_keep_one_record()
   chat("100", "Kaelith has selected Need for: " .. PANTS_CHAT, KAE)
   chat("100", "Need Roll - 3 for " .. PANTS_CHAT .. " by Kaelith", KAE)
   judgeWith(self.ns, "100", robe(), { mage(KAE, "Kaelith", 30), lock(ZED, "Zed Ironfoot", 1) })
+  chat("100", "Kaelith won: " .. PANTS_CHAT, KAE)
   complete(100)
   complete("100")
+  WOW.advance(self.ns.Defaults.recapSettleSec + 1)
 
   local rec = onlyRecord()
+  lu.assertEquals(rec.winner, KAE)
+  lu.assertEquals(#NeedSenseDB.reputation.players[KAE].offenses, 1)
   lu.assertEquals(rec.handle, 100)
   lu.assertEquals(rec.itemLink, PANTS_API)
   lu.assertIs(rec.bop, false)
@@ -415,25 +421,29 @@ end
 
 -- Input 2: the judge callback -------------------------------------------------------
 
--- Final review 4: a mark stores the roller's judged (fit-adjusted) value and the poor fit, which the stored Gains row
--- (the raw +30%) disagrees with; the page words the mark from both, so it never contradicts its own numbers.
+-- Final review 4, under the every-spec judge: a mark stores the roller's judged (fit-adjusted) value as rollerGain
+-- and the poor fit as why = "fit", which the stored Gains row (the raw +30%) disagrees with; the page words the mark
+-- from the mark, so it never contradicts its own numbers. A neck with AGI 100 and SPELL_DAMAGE 10: Zed (a Frost mage
+-- in the snapshot) gains +30% on the spell damage alone, a poor fit (10 of 110 budget), so rule 1 judges him at 0;
+-- Kaelith (a Marksmanship hunter in the snapshot, the class's one spec) gains +22%. (The page's text from these
+-- fields is Task 8's.)
 function TestLootLog:test_mark_stores_judged_value_and_poor_fit()
   self.ns.Data = F.data
-  local robeOfHealing = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { HEALING = 200, SPELL_DAMAGE = 10 },
-    name = "Healer robe", link = PANTS_API })
-  local zed = F.player({ guid = ZED, name = "Zed Ironfoot", equipped = { CHEST = F.item({ slot = "CHEST",
-    stats = { SPELL_DAMAGE = 10 / 1.3 }, name = "Old chest" }) } }) -- a Frost mage: +30% on spell damage alone
-  local kae = F.player({ guid = KAE, name = "Kaelith", class = "PRIEST", lootSpec = "PRIEST_HOLY",
-    equipped = { CHEST = F.item({ slot = "CHEST", stats = { HEALING = 102 / 1.22 / 0.5 }, name = "Old chest" }) } })
+  local charm = F.item({ slot = "NECK", stats = { AGI = 100, SPELL_DAMAGE = 10 }, name = "Fang Charm",
+    link = PANTS_API })
+  local zed = F.player({ guid = ZED, name = "Zed Ironfoot", equipped = { NECK = F.item({ slot = "NECK",
+    stats = { SPELL_DAMAGE = 10 / 1.3 }, name = "Old neck" }) } })
+  local kae = F.player({ guid = KAE, name = "Kaelith", class = "HUNTER", lootSpec = "HUNTER_MARKSMANSHIP",
+    equipped = { NECK = F.item({ slot = "NECK", stats = { AGI = 100 / 1.22 }, name = "Old neck" }) } })
   open(1, 100, PANTS_API)
   chat("100", "Zed Ironfoot has selected Need for: " .. PANTS_CHAT, ZED)
-  judgeWith(self.ns, 100, robeOfHealing, { zed, kae })
+  judgeWith(self.ns, 100, charm, { zed, kae })
+  chat("100", "Zed Ironfoot won: " .. PANTS_CHAT, ZED)
   local rec = onlyRecord()
   lu.assertAlmostEquals(rec.gains[1].gainPct, 30, 1e-6, "the stored Gains row shows the raw gain")
   local m = rec.marks[ZED]
-  lu.assertEquals({ m.kind, m.guess, m.value, m.poorFit, m.best.guid }, { "bigger", false, 0, true, KAE })
-  lu.assertEquals(self.ns.LootPage.Model().sections[1].rolls[1].marks[1].text,
-    "Needed at +30% (stats a poor fit) while Kaelith gained +22%")
+  lu.assertEquals({ m.type, m.rollerGain, m.why, m.best.name }, { "BIGGER_UPGRADE", 0, "fit", "Kaelith" })
+  lu.assertAlmostEquals(m.best.gainPct, 22, 1e-6)
 end
 
 function TestLootLog:test_judged_sets_gains_and_marks()
@@ -450,9 +460,10 @@ function TestLootLog:test_judged_sets_gains_and_marks()
   lu.assertAlmostEquals(rec.gains[1].gainPct, 2, 1e-6)
   lu.assertEquals(rec.gains[2].guid, ZED)
   lu.assertAlmostEquals(rec.gains[2].gainPct, 22, 1e-6)
-  lu.assertEquals(rec.marks[KAE].kind, "bigger")
-  lu.assertIs(rec.marks[KAE].guess, false)
-  lu.assertEquals(rec.marks[KAE].best.guid, ZED)
+  lu.assertNil(rec.marks, "a mark appears when the roll ends, not when the Need is judged")
+  chat("100", "Zed Ironfoot won: " .. PANTS_CHAT, ZED)
+  lu.assertEquals(rec.marks[KAE].type, "BIGGER_UPGRADE")
+  lu.assertEquals(rec.marks[KAE].best.name, "Zed Ironfoot")
   lu.assertNil(rec.marks[ZED])
   lu.assertNil(rec.marks[SELF])
   -- a judge callback for a roll the log doesn't hold writes nothing
@@ -476,7 +487,10 @@ function TestLootLog:test_mark_when_need_arrives_after_judging()
   lu.assertNotNil(onlyRecord().gains)
   lu.assertNil(onlyRecord().marks)
   chat("100", "Kaelith has selected Need for: " .. PANTS_CHAT, KAE)
-  lu.assertEquals(onlyRecord().marks[KAE].kind, "bigger")
+  lu.assertNil(onlyRecord().marks, "judged, not settled")
+  complete(100)
+  WOW.advance(self.ns.Defaults.recapSettleSec) -- no winner line: settled as lost
+  lu.assertEquals(onlyRecord().marks[KAE].type, "BIGGER_UPGRADE")
   for field in pairs(onlyRecord()) do
     lu.assertTrue(KNOWN_RECORD_FIELDS[field], "the record saves " .. field .. " (the verdict is never saved)")
   end
@@ -491,9 +505,11 @@ function TestLootLog:test_mark_when_need_arrives_after_judging()
   WOW.fire("ADDON_LOADED", "NeedSense")
   WOW.fire("PLAYER_ENTERING_WORLD")
   chat("100", "Grok has selected Need for: " .. PANTS_CHAT, GROK)
+  chat("100", "Grok won: " .. PANTS_CHAT, GROK)
+  WOW.advance(self.ns.Defaults.recapSettleSec + 1)
   local rec = onlyRecord()
   lu.assertEquals(rec.choices[GROK].choice, "need")
-  lu.assertEquals(rec.marks[KAE].kind, "bigger")
+  lu.assertEquals(rec.marks[KAE].type, "BIGGER_UPGRADE", "a saved mark in the new shape survives the reload")
   lu.assertNil(rec.marks[GROK])
 end
 
