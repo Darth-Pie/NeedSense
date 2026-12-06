@@ -88,9 +88,13 @@ local LISTS = { "spec", "build" }
 -- (in some assignment). Each verdict's own margin (Rank.ConsensusMargin, its
 -- top two) is never larger, so this can only err toward recording nothing.
 -- A tier-1 real entry always appears; a tier-2 one only where every other
--- user can show no tier-1 real entry. (Under today's Defaults it never
--- decides: rule 1 needs the roller under 5 and the best other at 15 or more,
--- a gap above 10.)
+-- user can show no tier-1 real entry. (Under today's Defaults it decides
+-- almost nothing: rule 1 needs the roller under 5 - tolerance and the best
+-- other at 15 - tolerance or more, so the gap is above 10, and the gap must
+-- exceed the margin + tolerance. Only a margin of 10 (an entry with low or
+-- unknown agreement can appear) can decide, for a gap in (10, 10 +
+-- tolerance]: there rule 1 records nothing although every assignment's own
+-- margin may be 5 or 7.5. That is the safe direction.)
 local function judgeMargin(users, data)
   local D = ns.Defaults
   local function avoidsTier1(u)
@@ -406,7 +410,8 @@ end
 -- True when rule 1 or rule 3 could hold under at least one assignment (an
 -- over-approximation, only toward true). False when the verdict is
 -- incomplete in every assignment or the roller is not a user: then neither
--- rule holds anywhere.
+-- rule holds anywhere. The generated-groups tests hold it exact (controller
+-- ruling): every extra true silently loses a rule-2 record.
 function EverySpec.Possible(item, players, rollerGuid, data)
   local readings = EverySpec.Readings(item, players, data)
   if not readings.complete then return false end

@@ -591,8 +591,14 @@ return function(NS, data)
   -- roller held at one spec (O.mixedAcrossOthers). A mismatch is a
   -- disagreement on either rule, on an offense's evidence (O.evidence), or a
   -- judge that changed the players.
-  function O.compare(groups, judgeFn, ctx)
-    local out = { cases = 0, rule1 = 0, rule3 = 0, mixed = 0, rule1MixedOthers = 0, mismatches = {} }
+  -- With possibleFn(item, players, rollerGuid) (EverySpec.Possible), also
+  -- possibleTrue / possibleFalse (cases where some assignment gives rule 1 or
+  -- rule 3 / none does) and possibleMismatches: Possible must equal that
+  -- exactly (controller ruling: a wider Possible silently loses rule-2
+  -- records, a narrower one charges against ruling 1).
+  function O.compare(groups, judgeFn, ctx, possibleFn)
+    local out = { cases = 0, rule1 = 0, rule3 = 0, mixed = 0, rule1MixedOthers = 0, mismatches = {},
+      possibleTrue = 0, possibleFalse = 0, possibleMismatches = {} }
     local function bad(where, text) out.mismatches[#out.mismatches + 1] = where .. ": " .. text end
     for g, grp in ipairs(groups) do
       local item, players = grp.item, grp.players
@@ -626,6 +632,19 @@ return function(NS, data)
           end
           if j.rule3 and ev.rule3 and not near(j.rule3.rollerGain, ev.rule3.rollerGain) then
             bad(where, ("rule 3 rollerGain: judge %s, oracle %s"):format(tostring(j.rule3.rollerGain), tostring(ev.rule3.rollerGain)))
+          end
+          if possibleFn then
+            local some = false
+            for _, r in ipairs(o.results) do
+              if r.rule1 or r.rule3 then some = true break end
+            end
+            if some then out.possibleTrue = out.possibleTrue + 1 else out.possibleFalse = out.possibleFalse + 1 end
+            local got = possibleFn(item, players, p.guid)
+            if sig(players) ~= before then bad(where, "Possible changed the players") end
+            if got ~= some then
+              out.possibleMismatches[#out.possibleMismatches + 1] =
+                ("%s: Possible %s, some assignment's offense %s"):format(where, tostring(got), tostring(some))
+            end
           end
         end
       end

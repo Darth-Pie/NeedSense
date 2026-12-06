@@ -655,17 +655,26 @@ end
 -- least 10 rule-1 offenses, 10 rule-3 offenses, 10 mixed cases and 10 cases
 -- where rule 1 is mixed across the OTHER players' specs (the roller held at
 -- one spec: where canLead and firstOthers decide).
+-- Ruling 1 rests on Possible, which must be exact here: true exactly where
+-- some assignment gives rule 1 or rule 3 (a wider Possible silently loses
+-- rule-2 records, a narrower one charges against ruling 1).
 function TestEverySpec:test_judge_equals_oracle_on_generated_groups()
   local O = oracle()
   local groups = O.groups(20261206, 300, F.data, { minPlayers = 2, maxPlayers = 5 })
   local res = O.compare(groups, function(item, players, guid, ctx)
     return NS.EverySpec.Judge(item, players, guid, F.data, ctx)
-  end, CTX)
+  end, CTX, function(item, players, guid)
+    return NS.EverySpec.Possible(item, players, guid, F.data)
+  end)
   lu.assertEquals(res.mismatches, {})
+  lu.assertEquals(res.possibleMismatches, {}, ("Possible against some assignment's offense, %d true and %d false cases")
+    :format(res.possibleTrue, res.possibleFalse))
   lu.assertTrue(res.rule1 >= 10, res.rule1 .. " rule-1 offenses")
   lu.assertTrue(res.rule3 >= 10, res.rule3 .. " rule-3 offenses")
   lu.assertTrue(res.mixed >= 10, res.mixed .. " mixed cases")
   lu.assertTrue(res.rule1MixedOthers >= 10, res.rule1MixedOthers .. " rule-1 cases mixed across the other players")
+  lu.assertTrue(res.possibleTrue >= 10, res.possibleTrue .. " cases with an offense under some assignment")
+  lu.assertTrue(res.possibleFalse >= 10, res.possibleFalse .. " cases with an offense under no assignment")
 end
 
 -- 40 users of a neck piece (anyone can wear it), and the bound: one
@@ -783,36 +792,6 @@ function TestEverySpec:test_exempt_any_equals_oracle()
   lu.assertTrue(yes >= 10, yes .. " exempt cases")
   lu.assertTrue(no >= 10, no .. " non-exempt cases")
   lu.assertTrue(incomplete >= 10, incomplete .. " cases in incomplete groups")
-end
-
--- Ruling 1 rests on Possible: true whenever some assignment gives rule 1 or
--- rule 3 (it may say true more often, never less). Checked on the 300 seeded
--- groups against the oracle's per-assignment results.
-function TestEverySpec:test_possible_covers_every_assignment_offense()
-  local O = oracle()
-  local groups = O.groups(20261206, 300, F.data, { minPlayers = 2, maxPlayers = 5 })
-  local some, mixed, bad = 0, 0, {}
-  for g, grp in ipairs(groups) do
-    for _, p in ipairs(grp.players) do
-      if NS.Eligibility.CanUse(p, grp.item, F.data) then
-        local o = O.judge(grp.item, grp.players, p.guid, CTX)
-        local any = false
-        for _, r in ipairs(o.results) do
-          if r.rule1 or r.rule3 then any = true end
-        end
-        if any then
-          some = some + 1
-          if not (o.rule1 or o.rule3) then mixed = mixed + 1 end
-          if not NS.EverySpec.Possible(grp.item, grp.players, p.guid, F.data) then
-            bad[#bad + 1] = ("group %d, roller %s: an assignment gives an offense, Possible false"):format(g, p.guid)
-          end
-        end
-      end
-    end
-  end
-  lu.assertEquals(bad, {})
-  lu.assertTrue(some >= 10, some .. " cases with an offense under some assignment")
-  lu.assertTrue(mixed >= 10, mixed .. " of them with no offense under every assignment")
 end
 
 -- One cast for the hand-built runs, each player's gear worn for the whole run.
