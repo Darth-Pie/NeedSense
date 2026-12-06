@@ -53,6 +53,8 @@ local function unmeasuredWeapon(item, specId, data)
   return false
 end
 
+Reputation.UnmeasuredWeapon = unmeasuredWeapon
+
 -- Rule 1's three conditions on one pair of fit-adjusted values (R33; an
 -- empty slot is math.huge): (A) the roller's value is below rollerMaxPct;
 -- (B) the best other's reaches bigUpgradePct; (C) the gap exceeds `margin`.
@@ -64,8 +66,12 @@ local function rule1Holds(rollerValue, bestValue, margin)
   return bestValue - rollerValue > margin + D.tolerance
 end
 
--- One reading (build nil: by spec; else by build). Returns
--- { gain = consensus gain result, best = entry } or nil.
+-- One reading (build nil: by spec; else by build). `best` is the entry the
+-- caller judges against (the first other of the reading's list) and `margin`
+-- the fallback path's gap margin (the verdict's consensus margin). Returns
+-- { gain = consensus gain result, best = entry, rollerValue, rollerHigh } or
+-- nil; rollerValue and rollerHigh are the values rule 1 judged (0 for a
+-- tier-2 roller against a tier-1 best other).
 -- Every value is fit-adjusted (R33, ns.Fit.Adjusted). R38: the roller's own
 -- values take CLASS fit (his gain is no gain only when the item's stats
 -- matter to no spec of his class under any guide); the best other's come from
@@ -76,12 +82,11 @@ end
 -- best other's lowest; his empty slot counts only through gainLow, R29), both
 -- with the base margin. Otherwise today's rule: consensus values, the
 -- agreement margin of the top two, and no offense on low agreement.
-local function reading(roller, item, verdict, data, build, list, tier2)
+function Reputation.Rule1Reading(roller, item, data, build, best, tier2, margin)
   local D = ns.Defaults
   local r = ns.Rank.GainRange(roller, item, roller.lootSpec, build, data, true)
   -- R15: an unmeasurable roller gain means unsure -> no offense.
   if r.value == nil then return nil end
-  local best = firstOther(list, roller.guid)
   if not best then return nil end
   -- R51 (owner decision, armor priority): wearers of the item's armor type
   -- come first, so a tier-1 roller is never flagged over a tier-2 best other.
@@ -101,10 +106,9 @@ local function reading(roller, item, verdict, data, build, list, tier2)
     if not rule1Holds(rollerHigh, best.gainLow, D.closeMarginPts) then return nil end
   else
     if not (agreementOk(data, roller.lootSpec) and agreementOk(data, best.specId)) then return nil end
-    local margin = ns.Rank.ConsensusMargin(verdict.bySpec, data)
     if not rule1Holds(rollerValue, bestValue, margin) then return nil end
   end
-  return { gain = r.consensus, best = best }
+  return { gain = r.consensus, best = best, rollerValue = rollerValue, rollerHigh = rollerHigh }
 end
 
 function Reputation.EvaluateBiggerUpgrade(roller, won, verdict, data, ctx)
@@ -119,13 +123,14 @@ function Reputation.EvaluateBiggerUpgrade(roller, won, verdict, data, ctx)
   if unmeasuredWeapon(item, roller.lootSpec, data) then return nil end -- R53
 
   local tier2 = ns.Eligibility.Tier(roller, item, data) == 2
-  local bySpec = reading(roller, item, verdict, data, nil, verdict.bySpec, tier2)
+  local margin = ns.Rank.ConsensusMargin(verdict.bySpec, data)
+  local bySpec = Reputation.Rule1Reading(roller, item, data, nil, firstOther(verdict.bySpec, roller.guid), tier2, margin)
   if not bySpec then return nil end
   local build = ns.Build.Detect(roller, roller.lootSpec, data)
-  if not reading(roller, item, verdict, data, build, verdict.byBuild, tier2) then return nil end
+  if not Reputation.Rule1Reading(roller, item, data, build, firstOther(verdict.byBuild, roller.guid), tier2, margin) then return nil end
 
   -- Evidence keeps the RAW consensus gains: what the players see. (An
-  -- incomparable roller gain never gets here: reading() returns nil, R15.)
+  -- incomparable roller gain never gets here: Rule1Reading returns nil, R15.)
   local best = bySpec.best
   local g = bySpec.gain
   local rollerGain = nil
@@ -325,9 +330,16 @@ function Run:RecordNeed(player, item, verdict, data, ctx)
   if #verdict.unchecked > 0 then return nil end
   if not player.inspected or player.roleUnclear then return nil end
   if talentSpecUnknown(player) then return nil end -- R45: ignored, nothing stored
-  if weaponUnmeasuredForClass(player, item, data) then return nil end -- R56: nothing stored
   if Reputation.IsExempt(player.guid, verdict) then return nil end
+  return self:Add(player, item, data, ctx)
+end
 
+-- The storing half of RecordNeed, without the guards about the verdict or the
+-- player: the R56 check, FitSpecs, the set stored per GUID, and TWO_SPECS
+-- fired when no spec explains every stored set. (R56 and IsExempt both only
+-- refuse, so their order changes no result.)
+function Run:Add(player, item, data, ctx)
+  if weaponUnmeasuredForClass(player, item, data) then return nil end -- R56: nothing stored
   local set = Reputation.FitSpecs(player, item, data)
   if next(set) == nil then return nil end
   local guid = player.guid

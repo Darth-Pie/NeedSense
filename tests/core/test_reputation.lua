@@ -2966,3 +2966,98 @@ function TestReputation:test_r53_non_weapon_unchanged()
   lu.assertEquals(o and o.type, "NEED_ON_GREED")
   lu.assertEquals(R().FitSpecs(alone, signet, F.data), {})
 end
+
+-- ===== Entry points the every-spec judge reuses =====
+-- The judge calls the rule pieces with copies of players and entries it picks
+-- itself, so the exports must agree with what EvaluateBiggerUpgrade uses.
+local function firstOtherEntry(list, guid)
+  for _, e in ipairs(list) do
+    if e.player.guid ~= guid and not e.player.roleUnclear then return e end
+  end
+  return nil
+end
+
+-- Rule1Reading under the spec reading and the build reading, as
+-- EvaluateBiggerUpgrade drives them: the first other of each list, and the
+-- verdict's consensus margin. Returns the spec reading, and whether both hold.
+local function bothReadings(roller, item, v, data)
+  local tier2 = NS.Eligibility.Tier(roller, item, data) == 2
+  local margin = NS.Rank.ConsensusMargin(v.bySpec, data)
+  local bySpec = R().Rule1Reading(roller, item, data, nil, firstOtherEntry(v.bySpec, roller.guid), tier2, margin)
+  local build = NS.Build.Detect(roller, roller.lootSpec, data)
+  local byBuild = R().Rule1Reading(roller, item, data, build, firstOtherEntry(v.byBuild, roller.guid), tier2, margin)
+  return bySpec, bySpec ~= nil and byBuild ~= nil
+end
+
+function TestReputation:test_rule1_reading_is_what_evaluate_uses()
+  local function agrees(roller, item, v)
+    local bySpec, both = bothReadings(roller, item, v, F.data)
+    local evaluated = R().EvaluateBiggerUpgrade(roller, true, v, F.data, CTX) ~= nil
+    lu.assertEquals(both, evaluated)
+    return bySpec
+  end
+  -- offense
+  local item, roller = chest(), mage(2)
+  local r = agrees(roller, item, eval(item, { roller, lock(22) }))
+  lu.assertNotNil(r)
+  lu.assertEquals(r.best.player.name, "Lock")
+  lu.assertAlmostEquals(r.rollerValue, 2, 1e-6)
+  -- close call
+  local close = mage(2)
+  lu.assertNil(agrees(close, item, eval(item, { close, lock(6) })))
+  -- R51: tier-1 roller over a tier-2 best other
+  local m, h = hoodMage(-6), hoodHunter(92)
+  lu.assertNil(agrees(m, clothHood(), eval(clothHood(), { m, h })))
+  -- R16: a tier-2 roller over a tier-1 best other is judged at 0
+  local h2, m2 = hoodHunter(30), hoodMage(20)
+  local r16 = agrees(h2, clothHood(), eval(clothHood(), { h2, m2 }))
+  lu.assertNotNil(r16)
+  lu.assertEquals(r16.rollerValue, 0)
+  lu.assertEquals(r16.rollerHigh, 0)
+  -- no other: nil
+  lu.assertNil(R().Rule1Reading(roller, item, F.data, nil, nil, false, 5))
+end
+
+function TestReputation:test_unmeasured_weapon_is_exported()
+  local dagger = F.item({ slot = "MAINHAND", stats = { WEAPON_DPS = 40 } })
+  lu.assertIs(type(R().UnmeasuredWeapon), "function")
+  lu.assertIs(R().UnmeasuredWeapon(chest(), "MAGE_FROST", F.data), false)
+  -- a spec that weighs no weapon damage cannot measure a weapon
+  local weigh = F.data.Specs.MAGE_FROST.weights.WEAPON_DPS or 0
+  lu.assertIs(R().UnmeasuredWeapon(dagger, "MAGE_FROST", F.data), weigh <= NS.Defaults.tolerance)
+end
+
+function TestReputation:test_run_add_stores_without_the_exemption_guard()
+  -- the test_exempt_when_nobody_else_gains fixture: nobody else gains, so
+  -- RecordNeed stores nothing; Add stores the set all the same.
+  local item = F.item({ slot = "HEAD", armorType = "LEATHER", stats = { HEALING = 100 } })
+  local sham = F.player({ guid = "s", name = "Sham", class = "SHAMAN", lootSpec = "SHAMAN_ENHANCEMENT",
+    equipped = { HEAD = old("HEAD", "AGI", 0.6, 50, 10) } })
+  local v = eval(item, { sham, mage(2) })
+  lu.assertTrue(R().IsExempt("s", v))
+  lu.assertFalse(next(R().FitSpecs(sham, item, F.data)) == nil)
+  local run = R().NewRun()
+  lu.assertNil(run:RecordNeed(sham, item, v, F.data, CTX))
+  lu.assertNil(run.sets["s"])
+  lu.assertNil(run:Add(sham, item, F.data, CTX))
+  lu.assertEquals(#run.sets["s"], 1)
+end
+
+function TestReputation:test_run_add_fires_two_specs_and_keeps_r56()
+  local sham, rogue, head, waist, healer = twoSpecWorld()
+  local run = R().NewRun()
+  local ctx = { time = 5000, instance = "SSC", won = true }
+  lu.assertNil(run:Add(sham, head, F.data, ctx))
+  local o = run:Add(sham, waist, F.data, ctx)
+  lu.assertEquals(o and o.type, "TWO_SPECS")
+  lu.assertEquals(o.itemName, "Belt")
+  -- R56: an unmeasurable weapon stores nothing
+  local blade = F.item({ slot = "MAINHAND", stats = { WEAPON_DPS = 40 } })
+  local run2 = R().NewRun()
+  local unmeasured = false
+  for id, spec in pairs(F.data.Specs) do
+    if spec.class == "SHAMAN" and R().UnmeasuredWeapon(blade, id, F.data) then unmeasured = true end
+  end
+  run2:Add(sham, blade, F.data, ctx)
+  lu.assertEquals(run2.sets["s"] ~= nil, not unmeasured)
+end

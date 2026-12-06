@@ -20,6 +20,9 @@ local function before(a, b)
   return a.player.name < b.player.name
 end
 
+-- The lists' sort order, for callers that merge or compare entries.
+Rank.Before = before
+
 local function usableSpecs(player, data)
   local ids = {}
   if player.roleUnclear then

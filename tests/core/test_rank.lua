@@ -1032,3 +1032,24 @@ function TestRank:test_playergain_undeclared_uses_candidate_specs_and_flags_gues
   lu.assertAlmostEquals(g.gainPct, 8, 1e-6)
   lu.assertIs(g.guess, true)
 end
+
+function TestRank:test_rank_before_is_the_list_order()
+  -- a gain order, an empty slot (first), and a name tie-break
+  local item = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100 } })
+  local mage = F.player({ guid = "m", name = "Kaelith", equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, 100, 22) } })
+  local lock = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, 100, 9) } })
+  local bare = F.player({ guid = "b", name = "Zed", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION" })
+  local v = NS.Rank.Evaluate(item, { lock, mage, bare }, F.data)
+  lu.assertEquals(#v.bySpec, 3)
+  lu.assertEquals(names(v.bySpec), { "Zed", "Kaelith", "Lock" })
+  for i = 1, #v.bySpec - 1 do
+    lu.assertTrue(NS.Rank.Before(v.bySpec[i], v.bySpec[i + 1]))
+    lu.assertFalse(NS.Rank.Before(v.bySpec[i + 1], v.bySpec[i]))
+  end
+  -- equal gains fall back to the name
+  local a = { player = { name = "Aa" }, emptySlot = false, gainPct = 5 }
+  local b = { player = { name = "Bb" }, emptySlot = false, gainPct = 5 }
+  lu.assertTrue(NS.Rank.Before(a, b))
+  lu.assertFalse(NS.Rank.Before(b, a))
+end
