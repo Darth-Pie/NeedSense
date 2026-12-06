@@ -184,42 +184,82 @@ end
 local DAY = 86400
 local function dateFn(t) return t == 1000 * DAY and "Nov 12" or "other" end
 
-function TestFormat:test_warning_exact()
-  local now = 1010 * DAY
-  local rec = { guid = "g", lastName = "Grok", offenses = {
-    { type = "BIGGER_UPGRADE", itemName = "Gutgore Ripper", time = 1000 * DAY, won = true,
-      best = { name = "Kaelith", class = "ROGUE", specId = "ROGUE_COMBAT", gainPct = 21.6, emptySlot = false },
-      specSource = "talents" },
-    { type = "TWO_SPECS", itemName = "X", time = 990 * DAY, specSource = "user" },
-    { type = "TWO_SPECS", itemName = "Old", time = 1 * DAY, specSource = "user" },
-  } }
-  lu.assertEquals(ns.Format.Warning(rec, now, dateFn),
-    "[NeedSense] Grok's past rolls: Needed Gutgore Ripper over a +22% upgrade (Nov 12, spec from talents) and 1 other(s).")
+local function offense(over)
+  local o = { type = "BIGGER_UPGRADE", itemName = "Gutgore Ripper", time = 1000 * DAY, won = true,
+    rollerGain = 2, best = { name = "Kaelith", class = "ROGUE", specId = "ROGUE_COMBAT", gainPct = 21.6,
+      emptySlot = false }, specSource = "every" }
+  for k, v in pairs(over or {}) do o[k] = v end
+  return o
+end
+
+local function entry(offenses, note)
+  return { name = "Grok", class = "SHAMAN", lastSeen = 1000 * DAY, note = note, points = 2, offenses = offenses }
+end
+
+function TestFormat:test_warning_bigger_upgrade_with_others()
+  local e = entry({ offense(), offense({ type = "TWO_SPECS", time = 990 * DAY }) })
+  lu.assertEquals(ns.Format.Warning("Grok", e, 1010 * DAY, dateFn),
+    "Grok's past rolls: Needed Gutgore Ripper over an upgrade of at least +22% (Nov 12) and 1 other. /ns rep")
+  e.offenses[3] = offense({ type = "TWO_SPECS", time = 980 * DAY })
+  lu.assertEquals(ns.Format.Warning("Grok", e, 1010 * DAY, dateFn),
+    "Grok's past rolls: Needed Gutgore Ripper over an upgrade of at least +22% (Nov 12) and 2 others. /ns rep")
 end
 
 function TestFormat:test_warning_variants()
   local now = 1010 * DAY
-  local rec = { guid = "g", lastName = "Grok", offenses = {
-    { type = "TWO_SPECS", itemName = "X", time = 1000 * DAY, specSource = "declared" } } }
-  lu.assertEquals(ns.Format.Warning(rec, now, dateFn),
-    "[NeedSense] Grok's past rolls: Needed for two specs in one run (Nov 12, spec from their own !ns).")
-  rec.offenses[1] = { type = "BIGGER_UPGRADE", itemName = "Z", time = 1000 * DAY, specSource = "user",
-    best = { emptySlot = true } }
-  lu.assertEquals(ns.Format.Warning(rec, now, dateFn),
-    "[NeedSense] Grok's past rolls: Needed Z over someone's empty slot (Nov 12, spec from you).")
-  rec.offenses[1].best = { emptySlot = true, zeroCurrent = true }
-  lu.assertEquals(ns.Format.Warning(rec, now, dateFn),
-    "[NeedSense] Grok's past rolls: Needed Z over someone's item with no useful stats (Nov 12, spec from you).")
-  lu.assertNil(ns.Format.Warning(rec, 2000 * DAY, dateFn))
+  lu.assertEquals(ns.Format.Warning("Grok", entry({ offense({ type = "TWO_SPECS", best = false }) }), now, dateFn),
+    "Grok's past rolls: Needed for two specs in one run (Nov 12). /ns rep")
+  lu.assertEquals(ns.Format.Warning("Grok", entry({ offense({ best = { emptySlot = true } }) }), now, dateFn),
+    "Grok's past rolls: Needed Gutgore Ripper over someone's empty slot (Nov 12). /ns rep")
+  lu.assertEquals(ns.Format.Warning("Grok",
+    entry({ offense({ best = { emptySlot = true, zeroCurrent = true } }) }), now, dateFn),
+    "Grok's past rolls: Needed Gutgore Ripper over someone's item with no useful stats (Nov 12). /ns rep")
+  lu.assertEquals(ns.Format.Warning("Grok", entry({ offense({ type = "NEED_ON_GREED", best = false }) }), now, dateFn),
+    "Grok's past rolls: Needed Gutgore Ripper when it was no upgrade for anyone (Nov 12). /ns rep")
 end
 
-function TestFormat:test_warning_need_on_greed()
-  local now = 1010 * DAY
-  local rec = { guid = "g", lastName = "Grok", offenses = {
-    { type = "NEED_ON_GREED", itemName = "Gutgore Ripper", time = 1000 * DAY, specSource = "talents",
-      rollerGain = 2 } } }
-  lu.assertEquals(ns.Format.Warning(rec, now, dateFn),
-    "[NeedSense] Grok's past rolls: Needed Gutgore Ripper when it was no upgrade for anyone (Nov 12, spec from talents).")
+function TestFormat:test_warning_note_form()
+  local e = entry({ offense() }, "ninja'd twice")
+  lu.assertEquals(ns.Format.Warning("Grok", e, 1010 * DAY, dateFn),
+    "Grok: your note: \"ninja'd twice\". /ns rep")
+  e.offenses = {}
+  lu.assertEquals(ns.Format.Warning("Grok", e, 1010 * DAY, dateFn),
+    "Grok: your note: \"ninja'd twice\". /ns rep")
+end
+
+function TestFormat:test_warning_counts_only_active_offenses()
+  -- RepStore.Entry hands over active offenses only: N counts what is in the list
+  local e = entry({ offense(), offense({ type = "TWO_SPECS" }), offense({ type = "TWO_SPECS" }) })
+  lu.assertEquals(ns.Format.Warning("Grok", e, 1010 * DAY, dateFn),
+    "Grok's past rolls: Needed Gutgore Ripper over an upgrade of at least +22% (Nov 12) and 2 others. /ns rep")
+  lu.assertNil(ns.Format.Warning("Grok", entry({}), 1010 * DAY, dateFn))
+  lu.assertNil(ns.Format.Warning("Grok", nil, 1010 * DAY, dateFn))
+end
+
+function TestFormat:test_no_public_form_left()
+  local s = ns.Format.Warning("Grok", entry({ offense() }), 1010 * DAY, dateFn)
+  lu.assertNotEquals(s:sub(1, 11), "[NeedSense]")
+  lu.assertNil(s:find("spec from", 1, true))
+  lu.assertNil(s:find("?", 1, true))
+end
+
+function TestFormat:test_mark_text_forms()
+  local best = { name = "Kaelith", gainPct = 21.6 }
+  local M = ns.Format.MarkText
+  lu.assertEquals(M({ type = "BIGGER_UPGRADE", rollerGain = 1.6, best = best }),
+    "Needed at most +2% while Kaelith gained at least +22%")
+  lu.assertEquals(M({ type = "BIGGER_UPGRADE", best = best }),
+    "Needed while Kaelith gained at least +22%")
+  lu.assertEquals(M({ type = "BIGGER_UPGRADE", rollerGain = 1.6, best = best, why = "armor" }),
+    "Needed lighter armor while Kaelith, who wears it, gained at least +22%")
+  lu.assertEquals(M({ type = "BIGGER_UPGRADE", rollerGain = 1.6, best = best, why = "fit" }),
+    "Needed a poor fit for their class while Kaelith gained at least +22%")
+  lu.assertEquals(M({ type = "BIGGER_UPGRADE", best = { name = "Kaelith", emptySlot = true } }),
+    "Needed over Kaelith's empty slot")
+  lu.assertEquals(M({ type = "BIGGER_UPGRADE", best = { name = "Kaelith", zeroCurrent = true } }),
+    "Needed over Kaelith's item with no useful stats")
+  lu.assertEquals(M({ type = "NEED_ON_GREED" }), "Needed when it was no upgrade for anyone")
+  lu.assertEquals(M({ type = "TWO_SPECS" }), "Needed for two specs in one run")
 end
 
 -- ===== Task 18: poor stat fit note (design 5.4) =====

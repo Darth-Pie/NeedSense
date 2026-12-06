@@ -249,34 +249,65 @@ function Format.FirstRun(announcing)
     .. " To turn posting on: right-click the minimap button, or type /ns announce on."
 end
 
-local SOURCES = { talents = "talents", user = "you", declared = "their own !ns" }
+local function pct(n)
+  return ("%+d%%"):format(math.floor((n or 0) + 0.5))
+end
 
-function Format.Warning(record, now, dateFn)
-  local window = ns.Defaults.fadeDays * 86400
-  local latest, k = nil, 0
-  for _, off in ipairs(record.offenses or {}) do
-    if now - off.time < window then
-      k = k + 1
-      if not latest or off.time > latest.time then latest = off end
-    end
+-- The private warning line (no prefix: ns.Print adds it) for the entry RepStore.Entry
+-- returns, or nil when there is nothing to say. A note wins; else the newest active
+-- offense (offenses[1]) is worded and the rest are counted.
+function Format.Warning(name, entry, now, dateFn)
+  if type(entry) ~= "table" then return nil end
+  if type(entry.note) == "string" and entry.note ~= "" then
+    return name .. ": your note: \"" .. entry.note .. "\". /ns rep"
   end
+  local latest = entry.offenses and entry.offenses[1]
   if not latest then return nil end
-  k = k - 1
+  local others = #entry.offenses - 1
+  local item = latest.itemName
+  local best = latest.best
   local middle
   if latest.type == "TWO_SPECS" then
     middle = "Needed for two specs in one run"
   elseif latest.type == "NEED_ON_GREED" then
-    middle = "Needed " .. latest.itemName .. " when it was no upgrade for anyone"
-  elseif latest.best and latest.best.zeroCurrent then
-    middle = "Needed " .. latest.itemName .. " over someone's item with no useful stats"
-  elseif latest.best and latest.best.emptySlot then
-    middle = "Needed " .. latest.itemName .. " over someone's empty slot"
+    middle = "Needed " .. item .. " when it was no upgrade for anyone"
+  elseif best and best.zeroCurrent then
+    middle = "Needed " .. item .. " over someone's item with no useful stats"
+  elseif best and best.emptySlot then
+    middle = "Needed " .. item .. " over someone's empty slot"
   else
-    middle = "Needed " .. latest.itemName .. " over a +" .. round(latest.best and latest.best.gainPct) .. "% upgrade"
+    middle = "Needed " .. item .. " over an upgrade of at least " .. pct(best and best.gainPct)
   end
-  local source = SOURCES[latest.specSource] or tostring(latest.specSource)
-  local s = PREFIX .. " " .. record.lastName .. "'s past rolls: " .. middle
-    .. " (" .. dateFn(latest.time) .. ", spec from " .. source .. ")"
-  if k > 0 then s = s .. " and " .. k .. " other(s)" end
-  return s .. "."
+  local s = name .. "'s past rolls: " .. middle .. " (" .. dateFn(latest.time) .. ")"
+  if others == 1 then
+    s = s .. " and 1 other"
+  elseif others > 1 then
+    s = s .. " and " .. others .. " others"
+  end
+  return s .. ". /ns rep"
+end
+
+-- The Loot page line for a mark { type, rollerGain, best, why }.
+function Format.MarkText(mark)
+  local best = mark.best
+  if mark.type == "TWO_SPECS" then
+    return "Needed for two specs in one run"
+  elseif mark.type == "NEED_ON_GREED" then
+    return "Needed when it was no upgrade for anyone"
+  end
+  local other = best and best.name or "someone"
+  if best and best.emptySlot then
+    return "Needed over " .. other .. "'s empty slot"
+  elseif best and best.zeroCurrent then
+    return "Needed over " .. other .. "'s item with no useful stats"
+  end
+  local gained = other .. " gained at least " .. pct(best and best.gainPct)
+  if mark.why == "armor" then
+    return "Needed lighter armor while " .. other .. ", who wears it, gained at least " .. pct(best and best.gainPct)
+  elseif mark.why == "fit" then
+    return "Needed a poor fit for their class while " .. gained
+  elseif mark.rollerGain ~= nil then
+    return "Needed at most " .. pct(mark.rollerGain) .. " while " .. gained
+  end
+  return "Needed while " .. gained
 end
