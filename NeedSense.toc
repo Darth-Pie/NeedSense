@@ -22,6 +22,7 @@ Core\Rank.lua
 Core\Format.lua
 Core\Reputation.lua
 Core\EverySpec.lua
+Core\RepStore.lua
 Core\LootChat.lua
 Core\LootMarks.lua
 Game\Addon.lua
