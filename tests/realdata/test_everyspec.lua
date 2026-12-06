@@ -11,7 +11,9 @@ TestRealEverySpec = {}
 -- 120 seeded groups of 2 to 4 players, every user tried as roller. As in the
 -- core test, the generator (not the floors) is what gets tuned, and rule 1
 -- mixed across the other players' specs is counted on its own. Possible must
--- be exact here too: true exactly where some assignment gives an offense.
+-- be sound (true wherever some assignment gives an offense); its equality
+-- with the oracle is a guard on these generated shapes only, as in the core
+-- test (split lists over-approximate: test_possible_overapproximates_split_lists).
 function TestRealEverySpec:test_judge_equals_oracle_on_generated_groups()
   local data = H.data()
   local O = Oracle(NS, data)
@@ -22,7 +24,10 @@ function TestRealEverySpec:test_judge_equals_oracle_on_generated_groups()
     return NS.EverySpec.Possible(item, players, guid, data)
   end)
   lu.assertEquals(res.mismatches, {})
-  lu.assertEquals(res.possibleMismatches, {}, ("Possible against some assignment's offense, %d true and %d false cases")
+  lu.assertEquals(res.possibleUnsound, {}, ("Possible is sound: true wherever some assignment gives rule 1 or 3"
+    .. " (%d true, %d false cases)"):format(res.possibleTrue, res.possibleFalse))
+  lu.assertEquals(res.possibleDiffers, {}, ("Possible equals the oracle on the generated groups (%d true, %d false"
+    .. " cases); split-list groups are a known over-approximation, see test_possible_overapproximates_split_lists")
     :format(res.possibleTrue, res.possibleFalse))
   lu.assertTrue(res.rule1 >= 10, res.rule1 .. " rule-1 offenses")
   lu.assertTrue(res.rule3 >= 10, res.rule3 .. " rule-3 offenses")

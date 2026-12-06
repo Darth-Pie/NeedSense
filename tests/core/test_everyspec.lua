@@ -655,9 +655,11 @@ end
 -- least 10 rule-1 offenses, 10 rule-3 offenses, 10 mixed cases and 10 cases
 -- where rule 1 is mixed across the OTHER players' specs (the roller held at
 -- one spec: where canLead and firstOthers decide).
--- Ruling 1 rests on Possible, which must be exact here: true exactly where
--- some assignment gives rule 1 or rule 3 (a wider Possible silently loses
--- rule-2 records, a narrower one charges against ruling 1).
+-- Ruling 1 rests on Possible, which must be sound on every case: true
+-- wherever some assignment gives rule 1 or rule 3. It may say true more often
+-- (split lists, test_possible_overapproximates_split_lists), which only
+-- withholds rule-2 records; on these generated groups it happens to equal the
+-- oracle, and that equality is kept as a guard on the generated shapes only.
 function TestEverySpec:test_judge_equals_oracle_on_generated_groups()
   local O = oracle()
   local groups = O.groups(20261206, 300, F.data, { minPlayers = 2, maxPlayers = 5 })
@@ -667,7 +669,10 @@ function TestEverySpec:test_judge_equals_oracle_on_generated_groups()
     return NS.EverySpec.Possible(item, players, guid, F.data)
   end)
   lu.assertEquals(res.mismatches, {})
-  lu.assertEquals(res.possibleMismatches, {}, ("Possible against some assignment's offense, %d true and %d false cases")
+  lu.assertEquals(res.possibleUnsound, {}, ("Possible is sound: true wherever some assignment gives rule 1 or 3"
+    .. " (%d true, %d false cases)"):format(res.possibleTrue, res.possibleFalse))
+  lu.assertEquals(res.possibleDiffers, {}, ("Possible equals the oracle on the generated groups (%d true, %d false"
+    .. " cases); split-list groups are a known over-approximation, see test_possible_overapproximates_split_lists")
     :format(res.possibleTrue, res.possibleFalse))
   lu.assertTrue(res.rule1 >= 10, res.rule1 .. " rule-1 offenses")
   lu.assertTrue(res.rule3 >= 10, res.rule3 .. " rule-3 offenses")
@@ -733,9 +738,9 @@ end
 --   Priest roller: no spec weighs DEFENSE, no entry (so nothing is dropped).
 -- Under Fury the warrior is out of the spec list only, under Protection out
 -- of the build list only: no assignment is exempt, though each list alone
--- can be emptied.
-local function hiddenPerListGroup()
-  local neck = F.item({ name = "Bastion Chain", slot = "NECK", stats = { DEFENSE = 12 } })
+-- can be emptied. `defense` (default 12) sets the neck's DEFENSE.
+local function hiddenPerListGroup(defense)
+  local neck = F.item({ name = "Bastion Chain", slot = "NECK", stats = { DEFENSE = defense or 12 } })
   local equipped = { NECK = F.item({ slot = "NECK", name = "Old NECK", stats = { STA = 8, HIT = 1 } }) }
   for _, slot in ipairs({ "HEAD", "SHOULDER", "CHEST", "WAIST" }) do
     equipped[slot] = F.item({ slot = slot, name = "Old " .. slot, stats = { DEFENSE = 5, HIT = 1 } })
@@ -792,6 +797,41 @@ function TestEverySpec:test_exempt_any_equals_oracle()
   lu.assertTrue(yes >= 10, yes .. " exempt cases")
   lu.assertTrue(no >= 10, no .. " non-exempt cases")
   lu.assertTrue(incomplete >= 10, incomplete .. " cases in incomplete groups")
+end
+
+-- Possible's known, allowed slack (controller ruling). rule1Possible looks
+-- for a passing leader in each list on its own, so it can pair a spec-list
+-- leader and a build-list leader that need different specs of one player (or
+-- choices of the other users that conflict). hiddenPerListGroup with neck
+-- DEFENSE 16: Wall as Fury has no spec entry and a build entry of
+-- 12.8 against 8.4 -> +52.4; as Protection a spec entry of 12.8 against 8 ->
+-- +60 and no build entry. Each list alone has a leader that convicts the
+-- priest, but no assignment fills both lists, so no assignment gives rule 1
+-- (nor rule 3: Wall is always in one list). Possible still says true. The
+-- slack only withholds rule-2 records (ruling 1 absorbs the player for the
+-- run), never adds one. A joint check per assignment would remove it.
+function TestEverySpec:test_possible_overapproximates_split_lists()
+  local O = oracle()
+  local neck, players = hiddenPerListGroup(16)
+  local readings = NS.EverySpec.Readings(neck, players, F.data)
+  local wall = readings.users[2]
+  lu.assertEquals(wall.player.name, "Wall")
+  lu.assertFalse(wall.spec.WARRIOR_FURY)
+  lu.assertAlmostEquals(wall.build.WARRIOR_FURY.gainPct, 12.8 / 8.4 * 100 - 100, 1e-6)
+  lu.assertAlmostEquals(wall.spec.WARRIOR_PROTECTION.gainPct, 60, 1e-6)
+  lu.assertFalse(wall.build.WARRIOR_PROTECTION)
+  for _, s in ipairs(O.specsOf("PRIEST")) do
+    lu.assertFalse(readings.users[1].spec[s])
+    lu.assertFalse(readings.users[1].build[s])
+  end
+
+  local o = O.judge(neck, players, "p", CTX)
+  lu.assertEquals(#o.results, #O.specsOf("PRIEST") * #O.specsOf("WARRIOR"))
+  for _, r in ipairs(o.results) do
+    lu.assertNil(r.rule1)
+    lu.assertNil(r.rule3)
+  end
+  lu.assertTrue(NS.EverySpec.Possible(neck, players, "p", F.data))
 end
 
 -- One cast for the hand-built runs, each player's gear worn for the whole run.

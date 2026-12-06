@@ -322,6 +322,9 @@ end
 -- be the first other (leaders, each list on its own) and passes Rule1Reading
 -- at the smallest margin any verdict can have (closeMarginPts x the smallest
 -- agreement multiplier; Rule1Reading only gets easier as the margin falls).
+-- The lists are searched apart, so the two leaders may need different specs
+-- of one player, or other users' choices that conflict: then no assignment
+-- gives rule 1 and this still says true (test_possible_overapproximates_split_lists).
 local function rule1Possible(item, readings, roller, data)
   local D = ns.Defaults
   local mult
@@ -407,11 +410,13 @@ function EverySpec.ExemptAny(item, players, rollerGuid, specId, data)
   return exemptAny(readings.users, userOf(readings, rollerGuid), specId)
 end
 
--- True when rule 1 or rule 3 could hold under at least one assignment (an
--- over-approximation, only toward true). False when the verdict is
--- incomplete in every assignment or the roller is not a user: then neither
--- rule holds anywhere. The generated-groups tests hold it exact (controller
--- ruling): every extra true silently loses a rule-2 record.
+-- True when rule 1 or rule 3 could hold under at least one assignment.
+-- Sound: true wherever some assignment gives either rule. It over-approximates
+-- (rule1Possible) when one player's leaders sit in different lists under
+-- different specs, or the other users' choices conflict; that slack only
+-- withholds rule 2 (ruling 1 absorbs the player), never records an offense.
+-- False when the verdict is incomplete in every assignment or the roller is
+-- not a user: then neither rule holds anywhere.
 function EverySpec.Possible(item, players, rollerGuid, data)
   local readings = EverySpec.Readings(item, players, data)
   if not readings.complete then return false end

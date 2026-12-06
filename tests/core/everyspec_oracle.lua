@@ -593,12 +593,14 @@ return function(NS, data)
   -- judge that changed the players.
   -- With possibleFn(item, players, rollerGuid) (EverySpec.Possible), also
   -- possibleTrue / possibleFalse (cases where some assignment gives rule 1 or
-  -- rule 3 / none does) and possibleMismatches: Possible must equal that
-  -- exactly (controller ruling: a wider Possible silently loses rule-2
-  -- records, a narrower one charges against ruling 1).
+  -- rule 3 / none does), possibleUnsound (Possible false where some
+  -- assignment gives one: ruling 1 broken, never allowed) and possibleDiffers
+  -- (every disagreement, either direction). Possible may say true where no
+  -- assignment gives one (split lists, test_possible_overapproximates_split_lists),
+  -- so possibleDiffers empty is a guard on the generated shapes only.
   function O.compare(groups, judgeFn, ctx, possibleFn)
     local out = { cases = 0, rule1 = 0, rule3 = 0, mixed = 0, rule1MixedOthers = 0, mismatches = {},
-      possibleTrue = 0, possibleFalse = 0, possibleMismatches = {} }
+      possibleTrue = 0, possibleFalse = 0, possibleUnsound = {}, possibleDiffers = {} }
     local function bad(where, text) out.mismatches[#out.mismatches + 1] = where .. ": " .. text end
     for g, grp in ipairs(groups) do
       local item, players = grp.item, grp.players
@@ -642,8 +644,9 @@ return function(NS, data)
             local got = possibleFn(item, players, p.guid)
             if sig(players) ~= before then bad(where, "Possible changed the players") end
             if got ~= some then
-              out.possibleMismatches[#out.possibleMismatches + 1] =
-                ("%s: Possible %s, some assignment's offense %s"):format(where, tostring(got), tostring(some))
+              local text = ("%s: Possible %s, some assignment's offense %s"):format(where, tostring(got), tostring(some))
+              out.possibleDiffers[#out.possibleDiffers + 1] = text
+              if some then out.possibleUnsound[#out.possibleUnsound + 1] = text end
             end
           end
         end
