@@ -164,6 +164,14 @@ four modes. `NeedSense.toc` is the single source of load order; the runner reads
     lua5.1 tests/run.lua probe      # the probe addon on a WoW API stub (tests/probe)
     lua5.1 tests/run.lua realdata   # the Core engine on the generated Data/ (tests/realdata)
 
+To run part of a suite, put LuaUnit arguments after the mode (in core mode, with no mode, they come
+first). A class or `Class.test_name` runs only that. `-p` keeps tests whose `Class.test_name`
+matches a Lua pattern (case-sensitive), and `-x` drops them. A name that does not exist fails the run.
+
+    lua5.1 tests/run.lua TestRank                 # core, one class
+    lua5.1 tests/run.lua game TestInspect         # game, one class
+    lua5.1 tests/run.lua game -p Loot             # game, tests whose name contains "Loot"
+
 Python tests (Python 3.11+, stdlib only plus pytest):
 
     pip install -r tools/requirements-dev.txt

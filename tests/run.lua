@@ -1,4 +1,10 @@
--- Test runner. Usage: lua5.1 tests/run.lua [mode]   (run from the repo root)
+-- Test runner. Usage: lua5.1 tests/run.lua [mode] [LuaUnit arguments]
+-- (run from the repo root). Anything after the mode goes to LuaUnit, in every
+-- mode: test names (TestInspect, TestInspect.test_x) run only those, and
+-- -p/-x take name patterns. Examples:
+--   lua5.1 tests/run.lua TestRank          core, one class
+--   lua5.1 tests/run.lua game TestInspect  game, one class
+--   lua5.1 tests/run.lua game -p Loot      game, Class.test_name matching "Loot"
 -- Modes:
 --   (none)    loads the Data/ and Core/ entries of NeedSense.toc and runs
 --             tests/core/test_*.lua (the engine on hand-written fixtures).
@@ -13,6 +19,8 @@
 --   RUNNER.tocFiles()             the TOC's file lines in load order, `\` -> `/`
 --   RUNNER.listDir(dir, pattern)  sorted names in dir matching a Lua pattern
 --                                 (Windows `dir /b` or Unix `ls`; {} if missing)
+--   RUNNER.splitArgs(argv)        mode word (or nil for core) and the list
+--                                 of arguments left for LuaUnit
 -- LuaUnit is loaded with its own environment whose `print` is the real one,
 -- so it still reports when game mode's fake replaces the global `print`.
 
@@ -70,9 +78,23 @@ local function listDir(dir, pattern)
   return files
 end
 
-RUNNER = { tocFiles = tocFiles, listDir = listDir }
+local MODES = { game = true, realdata = true, probe = true }
 
-local MODE = arg and arg[1]
+-- Splits the runner's arguments: a mode word in first place is the runner's,
+-- the rest (test names, -p patterns, -v ...) are LuaUnit's. With no mode word
+-- every argument is LuaUnit's (core mode). `argv` itself is not changed.
+local function splitArgs(argv)
+  local first = 1
+  local mode = MODES[argv[1]] and argv[1] or nil
+  if mode then first = 2 end
+  local rest = {}
+  for i = first, #argv do rest[#rest + 1] = argv[i] end
+  return mode, rest
+end
+
+RUNNER = { tocFiles = tocFiles, listDir = listDir, splitArgs = splitArgs }
+
+local MODE, LUAUNIT_ARGS = splitArgs(arg or {})
 local PROBE_MODE = MODE == "probe"
 local REALDATA_MODE = MODE == "realdata"
 local GAME_MODE = MODE == "game"
@@ -110,7 +132,13 @@ for _, name in ipairs(testFiles) do
   end
 end
 
--- LuaUnit would treat the mode as a test name
-if PROBE_MODE or REALDATA_MODE or GAME_MODE then arg[1] = nil end
+-- LuaUnit reads the `arg` table it saw when it loaded, with ipairs, and would
+-- take the mode for a test name. Write its own arguments back into that same
+-- table, shifted down, so a filter after the mode reaches it. (Clearing only
+-- arg[1] hid everything after it: ipairs stops at the first nil.)
+if arg then
+  for i = #arg, 1, -1 do arg[i] = nil end
+  for i, a in ipairs(LUAUNIT_ARGS) do arg[i] = a end
+end
 
 os.exit(lu.LuaUnit.run())
