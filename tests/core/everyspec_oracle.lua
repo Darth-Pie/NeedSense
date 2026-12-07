@@ -111,6 +111,51 @@ return function(NS, data)
     return res
   end
 
+  -- Master-loot design 4.2, an award to a recipient who cannot use the item:
+  -- { bad = bool, results = { { spec = entry|nil, build = entry|nil, pass =
+  -- bool }, ... } }, one result per assignment. spec / build: the first
+  -- entries of the verdict's lists (the recipient, a non-user, is never in
+  -- them); pass: the verdict is complete, both exist and both pass
+  -- Reputation.AwardReading with the verdict's consensus margin. bad: some
+  -- assignment exists and every one passes; false when the recipient can use
+  -- the item or is not in `players` (rule 1 judges a user: O.judge).
+  function O.award(item, players, recipientGuid)
+    local res = { bad = false, results = {} }
+    local recipient
+    for _, p in ipairs(players) do
+      if p.guid == recipientGuid then recipient = p break end
+    end
+    if not recipient or canUse(recipient, item) then return res end
+    O.allAssignments(players, item, {}, function(list)
+      local verdict = NS.Rank.Evaluate(item, list, data)
+      local r = { pass = false }
+      if not verdict.unscored and #verdict.unchecked == 0 then
+        r.spec, r.build = verdict.bySpec[1], verdict.byBuild[1]
+        local margin = NS.Rank.ConsensusMargin(verdict.bySpec, data)
+        r.pass = r.spec ~= nil and r.build ~= nil and NS.Reputation.AwardReading(r.spec, data, margin)
+          and NS.Reputation.AwardReading(r.build, data, margin)
+      end
+      res.results[#res.results + 1] = r
+      return false
+    end)
+    res.bad = #res.results > 0
+    for _, r in ipairs(res.results) do
+      if not r.pass then res.bad = false end
+    end
+    return res
+  end
+
+  -- The evidence of a bad award (O.award): the spec-list first entry that
+  -- comes last in Rank.Before order over all assignments. nil when not bad.
+  function O.awardEvidence(o)
+    if not o.bad then return nil end
+    local best = nil
+    for _, r in ipairs(o.results) do
+      if best == nil or NS.Rank.Before(best, r.spec) then best = r.spec end
+    end
+    return best
+  end
+
   -- True when some assignments give `key` and some do not.
   function O.mixed(o, key)
     local yes, no = false, false
@@ -457,7 +502,10 @@ return function(NS, data)
   end
 
   -- n seeded groups { item, players } of opts.minPlayers to opts.maxPlayers
-  -- players (default 2 to 5) from the data's classes.
+  -- players (default 2 to 5) from the data's classes. opts.nonUser (master
+  -- loot): one more player, inspected and level 60, of a class that cannot use
+  -- the item at level 60, appended to each group (none when every class can).
+  -- Without it the draws are exactly as before, so seeded groups do not change.
   function O.groups(seed, n, groupData, opts)
     assert(groupData == data, "groups: build the oracle with the same data")
     opts = opts or {}
@@ -468,6 +516,20 @@ return function(NS, data)
       local item = newItem(r, g)
       local players = {}
       for i = 1, lo + r.int(hi - lo + 1) - 1 do players[i] = newPlayer(r, g, i, item) end
+      if opts.nonUser then
+        local cannot = {}
+        for _, c in ipairs(classes) do
+          local probe = { guid = "probe", class = c, level = 60, inspected = true, equipped = {} }
+          if not canUse(probe, item) then cannot[#cannot + 1] = c end
+        end
+        if #cannot > 0 then
+          local i = #players + 1
+          local c = r.pick(cannot)
+          players[i] = { guid = ("G%d-%d"):format(g, i), name = ("N%03d%d"):format(g, i), class = c, level = 60,
+            inspected = true, lootSpec = O.specsOf(c)[1], lootSpecSource = "talents", roleUnclear = false,
+            candidateSpecs = {}, equipped = {} }
+        end
+      end
       out[g] = { item = item, players = players }
     end
     return out

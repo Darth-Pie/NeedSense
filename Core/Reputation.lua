@@ -111,6 +111,21 @@ function Reputation.Rule1Reading(roller, item, data, build, best, tier2, margin)
   return { gain = r.consensus, best = best, rollerValue = rollerValue, rollerHigh = rollerHigh }
 end
 
+-- Master-loot design 4.2 and 6.6: rule 1's conditions on one entry `best`
+-- that can be first in a list when an award's recipient cannot use the item.
+-- The recipient counts as gaining 0 and is below every armor tier, so R51
+-- never applies. With sources (design 5.5) the consensus value and the range's
+-- low end, with the base margin; otherwise agreement and `margin`. nil -> false.
+function Reputation.AwardReading(best, data, margin)
+  if not best then return false end
+  local D = ns.Defaults
+  local value = ns.Fit.Adjusted(best, best.statFit)
+  if ns.Rank.UsesSources(best.specId, data) then
+    return rule1Holds(0, value, D.closeMarginPts) and rule1Holds(0, best.gainLow, D.closeMarginPts)
+  end
+  return agreementOk(data, best.specId) and rule1Holds(0, value, margin)
+end
+
 function Reputation.EvaluateBiggerUpgrade(roller, won, verdict, data, ctx)
   local item = verdict.item
   if verdict.unscored then return nil end -- R18

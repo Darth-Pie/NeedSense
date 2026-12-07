@@ -8,6 +8,10 @@ local _, ns = ...
 -- from one-player Rank.Evaluate readings (at most one per spec per user, no
 -- group evaluation), exactly as the rule code would decide each assignment.
 -- tests/core/everyspec_oracle.lua enumerates them and is the reference.
+-- JudgeAward (master-loot design 4.2): an award to a recipient who can use the
+-- item is bad when rule 1 holds for him as roller under every assignment; to
+-- one in the group who cannot, when under every assignment each list (by spec,
+-- by build) has a first entry and every one passes Reputation.AwardReading.
 local EverySpec = {}
 ns.EverySpec = EverySpec
 
@@ -507,4 +511,55 @@ function EverySpec.EvaluateRoll(run, item, players, rollerGuid, data, ctx, cache
     end
   end
   return j.rule1 or j.rule3 or twoSpecs
+end
+
+-- Master-loot design 4.2 for a recipient who cannot use the item: under every
+-- assignment each list has a first entry and every one passes the award
+-- reading. firstOthers with no roller gives, per list, nil when some
+-- assignment leaves the list empty, else the entries first under some
+-- assignment. Evidence: the spec list's candidate least favourable to the
+-- record (last in Rank's order), as rule1 picks it.
+local function awardRule(item, readings, data, ctx)
+  local users = readings.users
+  local margin = judgeMargin(users, data)
+  local best = nil
+  for _, list in ipairs(LISTS) do
+    local candidates = firstOthers(list, nil, nil, users)
+    if not candidates or #candidates == 0 then return nil end
+    for _, e in ipairs(candidates) do
+      if not ns.Reputation.AwardReading(e, data, margin) then return nil end
+      if list == "spec" and (best == nil or ns.Rank.Before(best, e)) then best = e end
+    end
+  end
+  return {
+    type = "BIGGER_UPGRADE",
+    itemName = item.name, itemLink = item.link,
+    time = ctx.time, instance = ctx.instance, won = false,
+    rollerGain = 0,
+    best = {
+      name = best.player.name, class = best.player.class, specId = best.specId,
+      gainPct = best.gainPct, emptySlot = best.emptySlot, zeroCurrent = best.zeroCurrent,
+    },
+    why = "unusable",
+    specSource = "every",
+  }
+end
+
+-- Master-loot design 4.2 and 6.6: the offense of a master-loot award of
+-- `item` to `recipientGuid`, or nil. A recipient who can use the item is
+-- judged as rule 1's roller (rule1, unchanged); one in `players` who cannot,
+-- by awardRule; one not in `players` never. nil too when the readings are
+-- incomplete. cache: as EvaluateRoll's (readingsFor). Touches no run state.
+function EverySpec.JudgeAward(item, players, recipientGuid, data, ctx, cache)
+  ctx = ctx or {}
+  local present = false
+  for _, p in ipairs(players or {}) do
+    if recipientGuid ~= nil and p.guid == recipientGuid then present = true break end
+  end
+  if not present then return nil end
+  local readings = readingsFor(cache, item, players, data)
+  if not readings.complete then return nil end
+  local roller = userOf(readings, recipientGuid)
+  if roller then return rule1(item, readings, roller, data, ctx) end
+  return awardRule(item, readings, data, ctx)
 end
