@@ -25,6 +25,7 @@ Core\EverySpec.lua
 Core\RepStore.lua
 Core\LootChat.lua
 Core\LootMarks.lua
+Core\Report.lua
 Game\Addon.lua
 Game\TooltipParse.lua
 Game\ItemReader.lua

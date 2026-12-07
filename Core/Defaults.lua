@@ -19,4 +19,6 @@ ns.Defaults = {
   helpReplySec = 10, -- Game/Commands.lua: at most one !ns whisper per member in this window
   recapBossNotice = true, recapLeaveNotice = true, -- the loot recap's chat notices (design 6.4)
   recapSettleSec = 3, recapPostCooldownSec = 60, recapMaxRuns = 10, recapMaxRolls = 200,
+  reportPastRuns = 5, reportPastDays = 7, reportDailyCap = 20, -- the Report link (Core/Report.lua)
+  reportUrlMax = 7500, reportReasonMax = 200, reportTopPlayers = 10,
 }
