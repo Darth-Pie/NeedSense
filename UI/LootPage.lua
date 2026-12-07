@@ -12,7 +12,8 @@ local _, ns = ...
 --   there is no title and sections is empty; older and past are still filled.
 --   past (report-link design 3): LootLog.Past()'s nameless copies, read fresh on each call, newest first; title as
 --   above, count its rolls, rolls in the copy's order. A past roll is drawn like a current one with "Player N" for
---   every name and no marks (a copy has none, and no boss either, so its rolls are not split into sections).
+--   every name and no marks (a copy has none, and no boss either, so its rolls are not split into sections); the
+--   copy's bop gives it the same BoE text.
 --   roll = { item = link, itemName, said, winner = { name, choice, roll, gainText } | nil, result, done, marks = { { name,
 --   text } }, others, report }. report = { record } for a current-run roll (the Report link finds the record in
 --   LootLog.Runs() when clicked and reports Report.NamelessRun(its run)'s roll at its index then: NamelessRun keeps a
@@ -310,7 +311,8 @@ local function pastRecord(roll)
       if p.won then winner = p.n end
     end
   end
-  return { itemLink = roll.item, said = roll.said, done = roll.done, choices = choices, gains = gains, winner = winner }
+  return { itemLink = roll.item, bop = roll.bop, said = roll.said, done = roll.done, choices = choices, gains = gains,
+    winner = winner }
 end
 
 local function pastModel(copy)

@@ -681,6 +681,29 @@ function TestLootPage:test_past_runs_show_player_numbers_and_no_marks()
   lu.assertEquals(WOW.errors, {})
 end
 
+-- Final review F6: the copy keeps whether the item binds on pickup (a boolean, not a name), so a BoE roll says so
+-- under Past runs as it does under the current run; a BoP roll there shows its advice, as the reader sees it.
+function TestLootPage:test_a_boe_roll_says_so_under_past_runs()
+  local R = self.ns.Report
+  local runs = fixtureRuns()
+  runs[2].rolls[1].saidNameless = RIPPER .. " " .. string.char(226, 134, 146) .. " " .. R.TOKEN_OPEN .. KAE
+    .. R.TOKEN_CLOSE .. " (Mage-Frost) +22%"
+  NeedSenseDB.loot.past = { pastCopy(self.ns, runs[2]) }
+  self.ns.Hub.Show("Loot")
+  unfoldAll()
+  local function saids(item)
+    local out = {}
+    for _, r in ipairs(shown(page().rows)) do
+      if r.item:GetText() == item then out[#out + 1] = r.said:IsShown() and r.said:GetText() or false end
+    end
+    return out
+  end
+  lu.assertEquals(saids(PANTS), { "BoE " .. DOT .. " not announced", "BoE " .. DOT .. " not announced" })
+  lu.assertEquals(saids(RIPPER), { "NeedSense: Kaelith is the best fit (+22%)",
+    "NeedSense: [Gutgore Ripper] " .. string.char(226, 134, 146) .. " Player 2 (Mage-Frost) +22%" })
+  lu.assertEquals(WOW.errors, {})
+end
+
 function TestLootPage:test_copy_and_post_ignore_past_runs()
   local post, copyText = self.ns.LootPage.PostLines(), self.ns.LootPage.CopyText()
   local runs = fixtureRuns()

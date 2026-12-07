@@ -365,7 +365,8 @@ function TestReport:test_nameless_run_keeps_no_name_or_guid()
   lu.assertStrContains(past.rolls[1].said, "1. Player 1 (Mage-Frost) +22%")
   lu.assertStrContains(past.rolls[1].said, "(couldn't check: Player 4)")
   -- nothing else of the record is carried: no choices, gains, marks, handles
-  local allowed = { item = true, read = true, said = true, shared = true, done = true, rolling = true, players = true }
+  local allowed = { item = true, bop = true, read = true, said = true, shared = true, done = true, rolling = true,
+    players = true }
   for _, roll in ipairs(past.rolls) do
     for k in pairs(roll) do lu.assertTrue(allowed[k], k) end
   end

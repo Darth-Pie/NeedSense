@@ -256,9 +256,9 @@ end
 -- said, marks, members) cannot reach it:
 --   past = { instance, startedAt, token, gear = { entry, ... }, rolls = { roll,
 --   ... } }, the run's rolls index for index (open, shared and all-passed ones
---   included), each roll = { item (the record's itemLink), read = { slot,
---   stats, unread, unscored } or nil, said, shared, done, rolling (= not done),
---   players }. Players are numbered per run by first appearance across its
+--   included), each roll = { item (the record's itemLink), bop (the record's
+--   bop, a boolean, or nil), read = { slot, stats, unread, unscored } or nil,
+--   said, shared, done, rolling (= not done), players }. Players are numbered per run by first appearance across its
 --   rolls; in a roll: the gains rows in order, then players found only in
 --   choices (by GUID), then the winner if not listed yet. Each player is { n,
 --   class, specId, source, gain, buildGain, canUse, emptySlot (from the gains
@@ -466,7 +466,7 @@ function Report.NamelessRun(run)
     local players = namelessPlayers(run, record, numberOf, gearIndex) -- numbers first, then the said tokens
     local said = namelessSaid(record.saidNameless, numberOf)
     rolls[i] = {
-      item = text(record.itemLink), read = namelessRead(record.read), said = said,
+      item = text(record.itemLink), bop = flag(record.bop), read = namelessRead(record.read), said = said,
       shared = record.shared == true, done = record.done == true, rolling = record.done ~= true,
       players = players,
     }
