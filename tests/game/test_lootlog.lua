@@ -10,12 +10,16 @@ TestLootLog = {}
 
 local SELF, ZED, KAE, GROK = "Player-1-00000001", "Player-1-00000002", "Player-1-00000003",
   "Player-1-00000004"
+local SOLVI = "Player-1-00000005"
+local SOLVI_NAME = "S\195\184lvi" -- a non-ASCII name: o with a stroke, as UTF-8 bytes
 
+-- No first or last name here occurs in an item name or a fixed string (the nameless copy's tests search for them).
 local PEOPLE = {
   [SELF] = { first = "Leaf", class = "DRUID" },
   [ZED] = { first = "Zed", last = "Ironfoot", class = "WARRIOR" },
   [KAE] = { first = "Kaelith", class = "MAGE" },
   [GROK] = { first = "Grok", class = "WARLOCK" },
+  [SOLVI] = { first = SOLVI_NAME, class = "MAGE" },
 }
 
 -- guids[1] is the player; the rest are party1, party2, ...
@@ -727,11 +731,13 @@ end
 
 -- A fresh boot with `db` as the saved NeedSenseDB and `guids` as the group
 -- (nil: solo), then ADDON_LOADED. The first roster event is the test's to fire.
-local function reboot(self, db, guids)
+-- `at`: the clock (WOW.now) the new session starts at; nil: 0, as after a boot.
+local function reboot(self, db, guids, at)
   self.ns = WOW.boot(function()
     NeedSenseDB = db
     WOW.zone.instance, WOW.zone.name = "Maraudon", "Maraudon"
     WOW.group = guids and groupOf(guids) or nil
+    if at then WOW.now = at end
   end)
   WOW.fire("ADDON_LOADED", "NeedSense")
 end
@@ -822,9 +828,9 @@ end
 
 function TestLootLog:test_load_repairs_missing_or_malformed_table()
   reboot(self, { loot = { runs = "junk" } }, { SELF, ZED })
-  lu.assertEquals(NeedSenseDB.loot, { runs = {}, members = {} })
+  lu.assertEquals(NeedSenseDB.loot, { runs = {}, members = {}, past = {} })
   reboot(self, {}, { SELF, ZED })
-  lu.assertEquals(NeedSenseDB.loot, { runs = {}, members = {} })
+  lu.assertEquals(NeedSenseDB.loot, { runs = {}, members = {}, past = {} })
 end
 
 function TestLootLog:test_members_follow_roster()
@@ -999,6 +1005,328 @@ function TestLootLog:test_settle_finishes_shared_only_encounters_without_a_notic
   drop(425, 102)
   lu.assertEquals(#runs(), 2)
   lu.assertEquals(handles(runs()[2]), { 102 })
+end
+
+-- The nameless copy of removed runs (report-link design 2; plan Review Focus 1 and 4) -----------
+-- The store is NeedSenseDB.loot.past. What reaches it: every remover but Clear (GROUP_LEFT, a rebuild out of a
+-- group, the load check clearing from a roster rebuild or from the grace timer, the recapMaxRuns trim), the
+-- prune at load and on each add, Clear (empties it), a save from before it existed, and every field a copied
+-- record carries. Each test drives the real events and removers and asserts on the saved table.
+
+local DAY = 86400
+
+local function past() return NeedSenseDB.loot.past end
+
+-- Each string that would name a player: every PEOPLE name part and GUID, and the GUID prefix.
+local function forbidden()
+  local list = { "Player-" }
+  for guid, p in pairs(PEOPLE) do
+    list[#list + 1] = guid
+    list[#list + 1] = p.first
+    if p.last then list[#list + 1] = p.last end
+  end
+  return list
+end
+
+-- "path: text" for each key or string value in `t` (walked recursively) that holds a name or a GUID.
+local function namesIn(t)
+  local found, bad = {}, forbidden()
+  local function check(s, path)
+    for _, b in ipairs(bad) do
+      if s:find(b, 1, true) then found[#found + 1] = path .. ": " .. s end
+    end
+  end
+  local function walk(v, path)
+    if type(v) == "string" then
+      check(v, path)
+    elseif type(v) == "table" then
+      for k, x in pairs(v) do
+        if type(k) == "string" then check(k, path .. " (key)") end
+        walk(x, path .. "." .. tostring(k))
+      end
+    end
+  end
+  walk(t, "")
+  return found
+end
+
+local function assertNoNames(t) lu.assertEquals(namesIn(t), {}) end
+
+-- Plays one run, through the real events, with a name or a GUID in every field a copied record carries:
+-- Kaelith, Zed Ironfoot and Solvi choose on a judged roll Zed wins (choice names from the roster, gains rows
+-- and said from the snapshot, saidNameless tokens holding GUIDs, Kaelith's mark naming Zed, the winner's GUID,
+-- gear by GUID); a shared record merged with short names; a roll still open. Asserts the run holds them.
+local function playNamedRun(ns)
+  ns.Data = F.data
+  join({ SELF, ZED, KAE, SOLVI })
+  open(1, 100, PANTS_API)
+  drop(425, 100)
+  chat("100", "Kaelith has selected Need for: " .. PANTS_CHAT, KAE)
+  chat("100", "Zed Ironfoot has selected Need for: " .. PANTS_CHAT, ZED)
+  chat("100", SOLVI_NAME .. " has selected Greed for: " .. PANTS_CHAT, SOLVI)
+  chat("100", "Need Roll - 47 for " .. PANTS_CHAT .. " by Zed Ironfoot", ZED)
+  judgeWith(ns, 100, robe(), { mage(KAE, "Kaelith", 2), lock(ZED, "Zed Ironfoot", 22), mage(SOLVI, SOLVI_NAME, 5) })
+  chat("100", "Zed Ironfoot won: " .. PANTS_CHAT, ZED)
+  ns.LootLog.Merge("Maraudon", { { handle = 201, itemLink = CLOAK_CHAT, encounterID = 425, winner = GROK,
+    choices = { [GROK] = { name = "Grok", class = "WARLOCK", choice = "need", roll = 40 },
+      [SOLVI] = { name = SOLVI_NAME, class = "MAGE", choice = "pass" } } } })
+  open(3, 102, RING_API)
+  chat("102", SOLVI_NAME .. " has selected Need for: " .. chatLink(70012, "Band of Dim Embers"), SOLVI)
+  -- control: the run names people in each of those fields
+  local run = runs()[1]
+  lu.assertEquals(handles(run), { 100, 201, 102 })
+  local own, shared, open3 = run.rolls[1], run.rolls[2], run.rolls[3]
+  lu.assertEquals(own.choices[ZED].name, "Zed Ironfoot")
+  lu.assertEquals(own.choices[SOLVI].name, SOLVI_NAME)
+  lu.assertTrue(#namesIn(own.gains) >= 3, "gains rows carry the snapshot's names")
+  lu.assertStrContains(own.said, "Zed Ironfoot")
+  lu.assertStrContains(own.saidNameless, ZED)
+  lu.assertEquals(own.marks[KAE].best.name, "Zed Ironfoot")
+  lu.assertEquals(own.winner, ZED)
+  lu.assertNotNil(run.gear[SOLVI])
+  lu.assertNotNil(own.gearAt[KAE])
+  lu.assertIs(shared.shared, true)
+  lu.assertEquals(shared.choices[GROK].name, "Grok")
+  lu.assertEquals(shared.winner, GROK)
+  lu.assertIs(open3.done, false)
+  lu.assertEquals(open3.choices[SOLVI].name, SOLVI_NAME)
+  lu.assertTrue(contains(NeedSenseDB.loot.members, SOLVI))
+end
+
+-- The copy `run` must become: Report.NamelessRun of the run as it stood, plus copiedAt, and nothing else.
+local function copyOf(ns, run, at)
+  local c = ns.Report.NamelessRun(run)
+  c.copiedAt = at
+  return c
+end
+
+-- What every remover's copy of the named run must look like, besides copyOf: rolls index for index, players
+-- numbered, the winner and the advice as "Player N".
+local function assertNamelessShape(c, run)
+  lu.assertEquals(c.token, run.token)
+  lu.assertEquals(c.instance, "Maraudon")
+  lu.assertEquals(#c.rolls, 3)
+  local won = {}
+  for _, p in ipairs(c.rolls[1].players) do
+    if p.won then won[#won + 1] = p.n end
+  end
+  lu.assertEquals(#won, 1)
+  lu.assertStrContains(c.rolls[1].said, "Player " .. won[1])
+  lu.assertIs(c.rolls[2].shared, true)
+  lu.assertIs(c.rolls[3].rolling, true)
+end
+
+function TestLootLog:test_leaving_by_group_left_copies_without_names()
+  playNamedRun(self.ns)
+  WOW.advance(60)
+  local before = copy(runs()[1])
+  WOW.fire("GROUP_LEFT")
+  lu.assertEquals(runs(), {})
+  lu.assertEquals(past(), { copyOf(self.ns, before, time()) })
+  lu.assertEquals(past()[1].copiedAt, WOW.epoch + 60)
+  assertNamelessShape(past()[1], before)
+  assertNoNames(past())
+  lu.assertIs(self.ns.LootLog.Past(), past())
+end
+
+function TestLootLog:test_leaving_by_roster_rebuild_copies_without_names()
+  playNamedRun(self.ns)
+  local before = copy(runs()[1])
+  leaveByRoster() -- no GROUP_LEFT (it may not exist on Forever)
+  lu.assertEquals(runs(), {})
+  lu.assertEquals(NeedSenseDB.loot.members, {})
+  lu.assertEquals(past(), { copyOf(self.ns, before, time()) })
+  assertNamelessShape(past()[1], before)
+  assertNoNames(past())
+end
+
+-- The saved runs, a /reload solo, and the grace timer deciding to clear them.
+function TestLootLog:test_load_check_clear_copies_without_names()
+  playNamedRun(self.ns)
+  local before, at = copy(runs()[1]), WOW.now + 30
+  reboot(self, NeedSenseDB, nil, at)
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertEquals(past(), {}, "the check waits out the grace")
+  WOW.advance(LOAD_GRACE_SEC + 1)
+  lu.assertEquals(runs(), {})
+  lu.assertEquals(past(), { copyOf(self.ns, before, WOW.epoch + at + LOAD_GRACE_SEC) }) -- copied when the grace ran out
+  assertNamelessShape(past()[1], before)
+  assertNoNames(past())
+end
+
+-- The saved runs, a /reload into a group with none of their members (Grok was only in a shared record): the
+-- roster rebuild decides to clear them.
+function TestLootLog:test_load_check_into_other_group_copies_without_names()
+  playNamedRun(self.ns)
+  local before = copy(runs()[1])
+  reboot(self, NeedSenseDB, { SELF, GROK }, WOW.now + 30)
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertEquals(runs(), {})
+  lu.assertEquals(past(), { copyOf(self.ns, before, time()) })
+  assertNamelessShape(past()[1], before)
+  assertNoNames(past())
+end
+
+function TestLootLog:test_trim_copies_the_oldest_run()
+  lu.assertIs(self.ns.Settings.Set("recapMaxRuns", 2), true)
+  playNamedRun(self.ns)
+  WOW.zone.instance = "Scholomance"
+  open(5, 300, CLOAK_API)
+  lu.assertEquals(past(), {}, "control: within the cap nothing is copied")
+  WOW.advance(60)
+  local oldest = copy(runs()[1])
+  WOW.zone.instance = "Stratholme"
+  open(6, 400, RING_API)
+  lu.assertEquals(#runs(), 2)
+  lu.assertEquals(runs()[1].instance, "Scholomance")
+  lu.assertEquals(past(), { copyOf(self.ns, oldest, time()) })
+  assertNamelessShape(past()[1], oldest)
+  assertNoNames(past())
+end
+
+function TestLootLog:test_group_left_then_rebuild_copies_once()
+  playNamedRun(self.ns)
+  WOW.fire("GROUP_LEFT")
+  local first = copy(past())
+  lu.assertEquals(#first, 1)
+  leaveByRoster() -- the same leave, seen by the rebuild
+  WOW.fire("GROUP_LEFT") -- and a second GROUP_LEFT
+  lu.assertEquals(past(), first)
+  -- a /reload after it: the load check has nothing to clear, and the copy stays as it was
+  reboot(self, NeedSenseDB, nil, WOW.now + 30)
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  WOW.advance(LOAD_GRACE_SEC + 1)
+  lu.assertEquals(past(), first)
+end
+
+function TestLootLog:test_reload_in_group_keeps_runs_and_copies_nothing()
+  open(9, 900, RING_API)
+  leaveByRoster() -- a run copied earlier in the session
+  playNamedRun(self.ns)
+  local before = copy(past())
+  lu.assertEquals(#before, 1, "control: the earlier run was copied")
+  reboot(self, NeedSenseDB, { SELF, ZED, KAE, SOLVI }, WOW.now + 30)
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  WOW.advance(LOAD_GRACE_SEC + 1)
+  lu.assertEquals(handles(runs()[1]), { 100, 201, 102 }, "control: the load check kept the runs")
+  lu.assertEquals(past(), before)
+end
+
+function TestLootLog:test_clear_empties_past_and_copies_nothing()
+  open(9, 900, RING_API)
+  leaveByRoster()
+  lu.assertEquals(#past(), 1, "control: leaving copied the run")
+  local calls = 0
+  self.ns.LootLog.OnChange(function() calls = calls + 1 end)
+  self.ns.LootLog.Clear() -- no current runs: the past runs still go
+  lu.assertEquals(past(), {})
+  lu.assertEquals(calls, 1)
+  join({ SELF, ZED, KAE })
+  open(1, 100, PANTS_API)
+  self.ns.LootLog.Clear()
+  lu.assertEquals(runs(), {})
+  lu.assertEquals(past(), {}, "Clear copies nothing")
+end
+
+function TestLootLog:test_past_keeps_five_newest()
+  local tokens = {}
+  for i = 1, 7 do
+    join({ SELF, ZED, KAE })
+    open(i, 1000 + i, RING_API)
+    tokens[i] = runs()[1].token
+    WOW.advance(60)
+    leaveByRoster()
+  end
+  local kept = {}
+  for i, c in ipairs(past()) do kept[i] = c.token end
+  lu.assertEquals(kept, { tokens[3], tokens[4], tokens[5], tokens[6], tokens[7] })
+end
+
+-- A /reload 7 days and a second after the first copy: it goes; the second, 7 days less a second old, stays.
+function TestLootLog:test_past_drops_runs_older_than_seven_days()
+  open(1, 101, RING_API)
+  leaveByRoster()
+  WOW.advance(2)
+  join({ SELF, ZED, KAE })
+  open(2, 102, RING_API)
+  leaveByRoster()
+  lu.assertEquals(#past(), 2)
+  local second = copy(past()[2])
+  reboot(self, NeedSenseDB, nil, WOW.now + 7 * DAY - 1)
+  lu.assertEquals(past(), { second })
+end
+
+function TestLootLog:test_adding_a_copy_drops_runs_older_than_seven_days()
+  open(1, 101, RING_API)
+  leaveByRoster()
+  WOW.advance(7 * DAY + 1)
+  join({ SELF, ZED, KAE })
+  open(2, 102, RING_API)
+  local token = runs()[1].token
+  leaveByRoster()
+  lu.assertEquals(#past(), 1)
+  lu.assertEquals(past()[1].token, token)
+end
+
+-- A later version keeping fewer past runs: the next load keeps only the newest.
+function TestLootLog:test_load_prunes_past_to_the_newest_runs()
+  for i = 1, 3 do
+    join({ SELF, ZED, KAE })
+    open(i, 100 + i, RING_API)
+    leaveByRoster()
+  end
+  local newest, saved, at = copy(past()[3]), NeedSenseDB, WOW.now
+  self.ns = WOW.boot(function()
+    NeedSenseDB = saved
+    WOW.now = at
+  end)
+  self.ns.Defaults.reportPastRuns = 1
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  lu.assertEquals(past(), { newest })
+end
+
+-- A saved run whose one roll keys nothing is left with no rolls at load: the load check's clear copies only the
+-- other run (saved before tokens existed: it gets one).
+function TestLootLog:test_empty_run_is_not_copied()
+  local db = { loot = savedLoot({ SELF, ZED, KAE }) }
+  table.insert(db.loot.runs, 1, { instance = "Scholomance", startedAt = 1796000000, bosses = {}, finished = {},
+    rolls = { { handle = 0, itemLink = RING_API, choices = {} } } })
+  reboot(self, db, nil)
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  WOW.advance(LOAD_GRACE_SEC + 1)
+  lu.assertEquals(runs(), {})
+  lu.assertEquals(#past(), 1)
+  lu.assertEquals(past()[1].instance, "Maraudon")
+  lu.assertEquals(#past()[1].token, 8)
+  assertNoNames(past())
+end
+
+function TestLootLog:test_save_without_past_loads()
+  self.ns = WOW.boot()
+  lu.assertEquals(self.ns.LootLog.Past(), {}, "before ADDON_LOADED")
+  local db = { loot = savedLoot({ SELF, ZED, KAE }) } -- saved before this change: no past
+  reboot(self, db, { SELF, ZED, KAE })
+  lu.assertEquals(past(), {})
+  lu.assertEquals(self.ns.LootLog.Past(), {})
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertEquals(#runs(), 1, "control: the check kept the runs")
+  leaveByRoster()
+  lu.assertEquals(#past(), 1)
+  assertNoNames(past())
+  reboot(self, { loot = { runs = {}, members = {}, past = "junk" } }, nil)
+  lu.assertEquals(past(), {})
+  reboot(self, { loot = { runs = {}, members = {}, past = { "junk", { instance = "Maraudon", rolls = {} } } } }, nil)
+  lu.assertEquals(past(), {}, "an entry that isn't a copy (no copiedAt) is dropped")
+end
+
+-- The copy is extra: when it fails, the runs are still removed and the error is reported.
+function TestLootLog:test_a_failed_copy_still_removes_the_runs()
+  open(1, 100, PANTS_API)
+  self.ns.Report.NamelessRun = function() error("copy failed") end
+  WOW.fire("GROUP_LEFT")
+  lu.assertEquals(runs(), {})
+  lu.assertEquals(past(), {})
+  lu.assertEquals(#WOW.errors, 1)
 end
 
 -- OnChange ------------------------------------------------------------------------------------

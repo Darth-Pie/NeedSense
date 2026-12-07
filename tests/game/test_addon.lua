@@ -45,10 +45,11 @@ function TestAddon:test_non_table_saved_data_replaced()
   -- loot: the loot log's table (Game/LootLog.lua), and reputation: the reputation store (Game/RepTracker.lua),
   -- both set up at load too
   local empty = { version = 1, players = {} }
-  lu.assertEquals(NeedSenseDB, { settings = {}, loot = { runs = {}, members = {} }, reputation = empty })
+  local loot = { runs = {}, members = {}, past = {} }
+  lu.assertEquals(NeedSenseDB, { settings = {}, loot = loot, reputation = empty })
   NeedSenseDB = { settings = 5, other = 1 }
   WOW.fire("ADDON_LOADED", "NeedSense")
-  lu.assertEquals(NeedSenseDB, { settings = {}, other = 1, loot = { runs = {}, members = {} }, reputation = empty })
+  lu.assertEquals(NeedSenseDB, { settings = {}, other = 1, loot = loot, reputation = empty })
   lu.assertEquals(#WOW.errors, 0)
 end
 

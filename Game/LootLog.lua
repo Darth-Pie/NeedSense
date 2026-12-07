@@ -2,7 +2,7 @@ local addonName, ns = ...
 
 -- The loot log (design 6.3, 6.5, 6.6): every group roll NeedSense sees, per
 -- instance run, saved as
---   NeedSenseDB.loot = { runs = { run, ... }, members = { guid, ... } }
+--   NeedSenseDB.loot = { runs = { run, ... }, members = { guid, ... }, past = { copy, ... } }
 --   run    = { instance, startedAt, bosses = { [encounterID] = name },
 --              finished = { [encounterID] = true }, rolls = { record, ... } }
 --            (runs oldest first, rolls in opening order)
@@ -48,6 +48,20 @@ local addonName, ns = ...
 --     LOAD_GRACE_SEC after the first PLAYER_ENTERING_WORLD. Until it decides,
 --     nothing is cleared, members is not rewritten and the writers do nothing.
 --   recapMaxRuns / recapMaxRolls: trim the oldest.
+--
+-- The nameless copy (report-link design 2): `past` holds a copy of each run that
+-- left the log for any reason but Clear (GROUP_LEFT, a rebuild out of a group,
+-- the load check clearing, the recapMaxRuns trim), so a roll can be reported
+-- after the group breaks up. A copy is Report.NamelessRun(run) (allow-listed
+-- fields, players as numbers; the run gets a token first if it has none) plus
+-- copiedAt = time(), and nothing else; newest last. A run with no rolls is not
+-- copied, and a copy that fails is reported while the runs still go. Exactly
+-- once: GROUP_LEFT and the rebuild for one leave both clear, and the second
+-- finds no runs. Pruned at load and on each add: the newest reportPastRuns,
+-- and of those the ones copied less than reportPastDays days ago; an entry
+-- that isn't a copy is dropped. Clear empties it and copies nothing; the load
+-- check keeping the runs never touches it.
+--
 -- Review Focus 1: a record is created only while in a group and never for a
 -- handle removed by Clear, leaving or a cap; every other writer looks its
 -- record up by handle in the current runs and does nothing when it's absent.
@@ -90,8 +104,9 @@ local addonName, ns = ...
 -- Runs() -> the saved runs (read-only for callers; {} before ADDON_LOADED).
 -- Place() -> the name a roll opening now would file its run under.
 -- Ready() -> true once the load check has decided (the writers and Merge act).
--- Clear(): removes every run. Clears() -> how many times Clear() ran since load
---   (LootShare drops a request that a Clear has overtaken).
+-- Clear(): removes every run and every past copy. Clears() -> how many times
+--   Clear() ran since load (LootShare drops a request that a Clear has overtaken).
+-- Past() -> the nameless copies, newest last (read-only for callers; {} when none).
 -- OnChange(fn): fn() after every write to the runs, each under pcall.
 -- Judged(handle, verdict, players): see below. Merge(runName, records) -> n added.
 local LootLog = {}
@@ -221,11 +236,57 @@ local function forget(record)
   end
 end
 
-local function trimRuns()
-  local runs = store().runs
-  while #runs > cap("recapMaxRuns") do
-    for _, r in ipairs(table.remove(runs, 1).rolls) do forget(r) end
+-- The nameless copy (see the header) ------------------------------------------------
+
+local DAY_SEC = 86400
+
+-- Keeps the newest reportPastRuns copies, and of those the ones copied less than
+-- reportPastDays days ago; drops entries that aren't copies.
+local function prunePast(loot)
+  local copies = {}
+  for _, c in ipairs(loot.past) do
+    if type(c) == "table" and type(c.copiedAt) == "number" then copies[#copies + 1] = c end
   end
+  local keep = math.floor(tonumber(ns.Defaults.reportPastRuns) or 0)
+  local maxAge = (tonumber(ns.Defaults.reportPastDays) or 0) * DAY_SEC
+  local t = now()
+  local kept = {}
+  for i = math.max(1, #copies - keep + 1), #copies do
+    if not t or t - copies[i].copiedAt < maxAge then kept[#kept + 1] = copies[i] end
+  end
+  loot.past = kept
+end
+
+-- Appends a nameless copy of each run of `list` (oldest first) that has rolls,
+-- then prunes. A copy that fails is reported and skipped.
+local function copyRuns(loot, list)
+  if type(loot.past) ~= "table" then loot.past = {} end
+  local added = false
+  for _, run in ipairs(list) do
+    if #run.rolls > 0 then
+      LootLog.Token(run) -- a run saved before tokens existed gets one now
+      local ok, c = pcall(ns.Report.NamelessRun, run)
+      if ok then
+        c.copiedAt = now()
+        loot.past[#loot.past + 1] = c
+        added = true
+      else
+        report(c)
+      end
+    end
+  end
+  if added then prunePast(loot) end
+end
+
+local function trimRuns()
+  local loot = store()
+  local runs, removed = loot.runs, {}
+  while #runs > cap("recapMaxRuns") do
+    local run = table.remove(runs, 1)
+    for _, r in ipairs(run.rolls) do forget(r) end
+    removed[#removed + 1] = run
+  end
+  copyRuns(loot, removed)
 end
 
 local function trimRolls(run)
@@ -492,11 +553,14 @@ local function allPassed(item)
   changed()
 end
 
-local function clearRuns()
+-- Removes every run; with `copy`, each goes to the nameless copy first. true
+-- when there were runs to remove.
+local function clearRuns(copy)
   judged, pending, fed, settled = {}, {}, {}, {}
   local loot = store()
   if not loot or #loot.runs == 0 then return false end
   local runs = loot.runs
+  if copy then copyRuns(loot, runs) end
   for i = #runs, 1, -1 do
     for _, r in ipairs(runs[i].rolls) do forget(r) end
     runs[i] = nil
@@ -530,7 +594,18 @@ local clears = 0 -- Clear() calls since load
 
 function LootLog.Clear()
   clears = clears + 1
-  if clearRuns() then changed() end
+  local any = clearRuns(false)
+  local loot = store()
+  if loot and type(loot.past) == "table" and #loot.past > 0 then
+    loot.past = {}
+    any = true
+  end
+  if any then changed() end
+end
+
+function LootLog.Past()
+  local loot = store()
+  return loot and type(loot.past) == "table" and loot.past or {}
 end
 
 function LootLog.Clears() return clears end
@@ -768,6 +843,8 @@ ns.Addon.On("ADDON_LOADED", function(name)
       end
     end
   end
+  if type(loot.past) ~= "table" then loot.past = {} end
+  prunePast(loot)
   loaded, checked, graceArmed = true, false, false
 end)
 
@@ -798,7 +875,7 @@ local function finishCheck(keep)
   if keep then
     local newest = loot.runs[#loot.runs]
     if newest then bump(newest) end -- a finish pending at the reload
-  elseif clearRuns() then
+  elseif clearRuns(true) then
     changed()
   end
 end
@@ -814,7 +891,7 @@ ns.Roster.OnChange(function()
     local keep = loadDecision(loot)
     if keep == nil then return end
     finishCheck(keep)
-  elseif not inGroup and clearRuns() then
+  elseif not inGroup and clearRuns(true) then
     changed()
   end
   loot.members = inGroup and memberList() or {}
@@ -833,7 +910,7 @@ end)
 
 -- GROUP_LEFT may not exist on Forever (P47); a rebuild out of a group covers it.
 ns.Addon.On("GROUP_LEFT", function()
-  if ready() and clearRuns() then changed() end
+  if ready() and clearRuns(true) then changed() end
 end)
 
 ns.Addon.On("START_LOOT_ROLL", function(rollID, _, lootHandle)
