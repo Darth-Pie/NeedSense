@@ -235,3 +235,43 @@ function TestLootChat:test_clean_drops_escape_bars_and_control_characters()
   lu.assertNil(Clean(nil, 48))
   lu.assertNil(Clean(12, 48))
 end
+
+-- Master loot (master-loot design 6.4): the client's LOOT_ITEM and LOOT_ITEM_SELF lines ("receives loot") are read
+-- as kind "receive" once Patterns is given those globals. The classic English text; the Forever client's own text is
+-- an in-game checklist item.
+local RECEIVE = { LOOT_ITEM = "%s receives loot: %s.", LOOT_ITEM_SELF = "You receive loot: %s." }
+
+function TestLootChat:test_receive_lines()
+  local p = pats(RECEIVE)
+  lu.assertEquals(parse("Zed receives loot: " .. ITEM .. ".", p),
+    { kind = "receive", self = false, name = "Zed", item = ITEM })
+  lu.assertEquals(parse("You receive loot: " .. ITEM .. ".", p), { kind = "receive", self = true, item = ITEM })
+end
+
+function TestLootChat:test_receive_line_with_history_link()
+  local r = parse("|HlootHistory:12|h[Loot]|h: Zed receives loot: " .. ITEM .. ".", pats(RECEIVE))
+  lu.assertEquals(r, { kind = "receive", self = false, name = "Zed", item = ITEM, handle = "12" })
+end
+
+function TestLootChat:test_receive_globals_with_history_prefix()
+  local p = pats({ LOOT_ITEM = "|HlootHistory:%d|h[Loot]|h: %s receives loot: %s.",
+    LOOT_ITEM_SELF = "|HlootHistory:%d|h[Loot]|h: You receive loot: %s." })
+  lu.assertEquals(parse("Zed receives loot: " .. ITEM .. ".", p),
+    { kind = "receive", self = false, name = "Zed", item = ITEM })
+  lu.assertEquals(parse(PREFIX .. "Zed receives loot: " .. ITEM .. ".", p),
+    { kind = "receive", self = false, name = "Zed", item = ITEM, handle = "100" })
+  lu.assertEquals(parse("You receive loot: " .. ITEM .. ".", p), { kind = "receive", self = true, item = ITEM })
+  lu.assertEquals(parse(PREFIX .. "You receive loot: " .. ITEM .. ".", p),
+    { kind = "receive", self = true, item = ITEM, handle = "100" })
+end
+
+function TestLootChat:test_receive_kind_comes_after_roll_kinds()
+  local p = pats(RECEIVE)
+  lu.assertEquals(parse(PREFIX .. "Zed Ironfoot won: " .. ITEM, p).kind, "won")
+  lu.assertEquals(parse(PREFIX .. "You won: " .. ITEM, p).kind, "won")
+  lu.assertEquals(parse(PREFIX .. "Zed Ironfoot has selected Need for: " .. ITEM, p).kind, "need")
+  lu.assertEquals(parse(PREFIX .. "Need Roll - 46 for " .. ITEM .. " by Zed Ironfoot", p).kind, "rollNeed")
+  lu.assertEquals(parse("|HlootHistory:0|h[Loot]|h: Everyone passed on: " .. ITEM, p).kind, "allPassed")
+  lu.assertEquals(parse(PREFIX .. "Kaelith passed on: " .. ITEM, p).kind, "pass")
+  lu.assertNil(parse(PREFIX .. ITEM, p)) -- the drop announcement is still no line of ours
+end
