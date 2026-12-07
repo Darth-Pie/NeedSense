@@ -125,6 +125,7 @@ end
 local KNOWN_RECORD_FIELDS = {
   handle = true, itemLink = true, bop = true, encounterID = true, openedAt = true, choices = true,
   winner = true, done = true, gains = true, said = true, marks = true, shared = true,
+  gearAt = true, read = true, saidNameless = true,
 }
 
 function TestLootLog:setUp()
@@ -143,8 +144,9 @@ function TestLootLog:test_start_loot_roll_creates_record()
   open(4, 34500002, CLOAK_API, false)
   open(5, nil, RING_API) -- no handle: keys nothing
   open(6, 0, RING_API)   -- handle 0 keys nothing either
+  lu.assertNotNil(runs()[1].token) -- random: checked in test_new_run_has_a_token
   lu.assertEquals(runs(), { {
-    instance = "Maraudon", startedAt = WOW.epoch + 5, bosses = {}, finished = {},
+    instance = "Maraudon", startedAt = WOW.epoch + 5, bosses = {}, finished = {}, token = runs()[1].token,
     rolls = {
       { handle = 34500001, itemLink = PANTS_API, bop = true, openedAt = WOW.epoch + 5, choices = {},
         done = false, shared = false },
@@ -520,6 +522,117 @@ function TestLootLog:test_mark_when_need_arrives_after_judging()
   lu.assertEquals(rec.choices[GROK].choice, "need")
   lu.assertEquals(rec.marks[KAE].type, "BIGGER_UPGRADE", "a saved mark in the new shape survives the reload")
   lu.assertNil(rec.marks[GROK])
+end
+
+-- The report link's inputs: gear, the item as read, nameless advice, a run token -------
+
+local function sayingsOf(ns, verdict, nameOf)
+  local parts = {}
+  for _, line in ipairs(ns.Format.Verdict(verdict, ns.Data, nameOf)) do
+    parts[#parts + 1] = (tostring(line):gsub("^%[NeedSense%] ", ""))
+  end
+  return table.concat(parts, " / ")
+end
+
+function TestLootLog:test_judged_keeps_gear_once_per_change()
+  self.ns.Data = F.data
+  local players = { mage(KAE, "Kaelith", 2), lock(ZED, "Zed Ironfoot", 22) }
+  open(1, 100, PANTS_API)
+  open(2, 101, PANTS_API)
+  open(3, 102, PANTS_API)
+  judgeWith(self.ns, 100, robe(), players)
+  judgeWith(self.ns, 101, robe(), players)
+  local run = runs()[1]
+  lu.assertEquals(#run.gear[KAE], 1)
+  lu.assertEquals(#run.gear[ZED], 1)
+  lu.assertEquals(run.rolls[1].gearAt[KAE], 1)
+  lu.assertEquals(run.rolls[2].gearAt[KAE], 1)
+  lu.assertEquals(run.gear[KAE][1].code, self.ns.Report.GearCode(players[1].equipped))
+  lu.assertEquals(run.gear[KAE][1].totals, self.ns.Report.Totals(players[1].equipped))
+  lu.assertTrue(run.gear[KAE][1].inspected)
+  lu.assertEquals(run.gear[KAE][1].stale, false)
+  -- Kaelith's gear changes before the third roll; Zed's does not
+  local later = { mage(KAE, "Kaelith", 9), players[2] }
+  later[1].gearStale = true
+  judgeWith(self.ns, 102, robe(), later)
+  lu.assertEquals(#run.gear[KAE], 2)
+  lu.assertEquals(#run.gear[ZED], 1)
+  lu.assertEquals(run.rolls[3].gearAt[KAE], 2)
+  lu.assertEquals(run.rolls[3].gearAt[ZED], 1)
+  lu.assertEquals(run.rolls[1].gearAt[KAE], 1, "an earlier roll keeps its entry")
+  lu.assertEquals(run.gear[KAE][2].totals, self.ns.Report.Totals(later[1].equipped))
+  lu.assertEquals(run.gear[KAE][2].stale, true)
+  -- the same verdict judged again changes nothing
+  judgeWith(self.ns, 102, robe(), players)
+  lu.assertEquals(#run.gear[KAE], 2)
+  lu.assertEquals(run.rolls[3].gearAt[KAE], 2)
+end
+
+function TestLootLog:test_judged_keeps_the_item_as_read()
+  self.ns.Data = F.data
+  local item = robe()
+  item.unreadLines = { "Equip: Something odd 5%.", "Use: Boom." }
+  item.unscoredEffect = true
+  open(1, 100, PANTS_API)
+  judgeWith(self.ns, 100, item, { mage(KAE, "Kaelith", 2) })
+  local read = onlyRecord().read
+  lu.assertEquals(read.slot, "CHEST")
+  lu.assertEquals(read.stats, { SPELL_DAMAGE = 100 })
+  lu.assertEquals(read.unread, 2)
+  lu.assertEquals(read.unscored, true)
+  lu.assertNotIs(read.stats, item.stats)
+  item.stats.SPELL_DAMAGE = 1
+  lu.assertEquals(onlyRecord().read.stats.SPELL_DAMAGE, 100)
+end
+
+function TestLootLog:test_said_nameless_has_tokens_not_names()
+  self.ns.Data = F.data
+  local players = { mage(KAE, "Kaelith", 2), lock(ZED, "Zed Ironfoot", 22) }
+  open(1, 100, PANTS_API)
+  chat("100", "Kaelith has selected Need for: " .. PANTS_CHAT, KAE)
+  chat("100", "Zed Ironfoot has selected Need for: " .. PANTS_CHAT, ZED)
+  local verdict = self.ns.Rank.Evaluate(robe(), players, F.data)
+  self.ns.LootLog.Judged(100, verdict, players)
+  local rec = onlyRecord()
+  lu.assertEquals(rec.said, sayingsOf(self.ns, verdict), "said is what it was")
+  lu.assertStrContains(rec.said, "Zed Ironfoot")
+  lu.assertStrContains(rec.saidNameless, self.ns.Report.TOKEN_OPEN .. ZED .. self.ns.Report.TOKEN_CLOSE)
+  lu.assertEquals(rec.saidNameless, sayingsOf(self.ns, verdict, self.ns.Report.Tokenize(players)))
+  for _, person in pairs(PEOPLE) do
+    lu.assertNil(rec.saidNameless:find(person.first, 1, true), person.first .. " is in saidNameless")
+  end
+end
+
+function TestLootLog:test_new_run_has_a_token()
+  open(1, 100, PANTS_API)
+  local token = runs()[1].token
+  lu.assertEquals(type(token), "string")
+  lu.assertEquals(#token, 8)
+  lu.assertNotNil(token:match("^[0-9a-z]+$"))
+  lu.assertEquals(self.ns.LootLog.Token(runs()[1]), token)
+end
+
+function TestLootLog:test_old_run_gets_a_token_once()
+  open(1, 100, PANTS_API)
+  local run = runs()[1]
+  run.token = nil
+  local first = self.ns.LootLog.Token(run)
+  lu.assertEquals(#first, 8)
+  lu.assertNotNil(first:match("^[0-9a-z]+$"))
+  lu.assertEquals(self.ns.LootLog.Token(run), first)
+  lu.assertEquals(runs()[1].token, first, "saved")
+end
+
+function TestLootLog:test_shared_records_keep_no_report_inputs()
+  self.ns.Data = F.data
+  open(1, 100, PANTS_API)
+  local rec = onlyRecord()
+  rec.shared = true
+  judgeWith(self.ns, 100, robe(), { mage(KAE, "Kaelith", 2) })
+  lu.assertNil(rec.gearAt)
+  lu.assertNil(rec.read)
+  lu.assertNil(rec.saidNameless)
+  lu.assertNil(runs()[1].gear)
 end
 
 -- Review Focus 1: a writer that runs after its guard is gone -------------------------

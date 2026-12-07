@@ -232,8 +232,27 @@ local function trimRolls(run)
   while #run.rolls > cap("recapMaxRolls") do forget(table.remove(run.rolls, 1)) end
 end
 
+-- A run's token: 8 characters [0-9a-z] that name the run in a report.
+local TOKEN_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+local function newToken()
+  local out = {}
+  for i = 1, 8 do
+    local at = math.random(#TOKEN_CHARS)
+    out[i] = TOKEN_CHARS:sub(at, at)
+  end
+  return table.concat(out)
+end
+
+-- The run's token; a run saved before tokens existed gets one the first time
+-- it is asked for, and keeps it.
+function LootLog.Token(run)
+  if type(run.token) ~= "string" or not run.token:match("^[0-9a-z]+$") then run.token = newToken() end
+  return run.token
+end
+
 local function newRun(name)
-  local run = { instance = name, startedAt = now(), bosses = {}, finished = {}, rolls = {} }
+  local run = { instance = name, startedAt = now(), bosses = {}, finished = {}, rolls = {}, token = newToken() }
   local runs = store().runs
   runs[#runs + 1] = run
   trimRuns()
@@ -525,13 +544,48 @@ function LootLog.Clears() return clears end
 -- Also sets `said` once (the first verdict wins, like gains): NeedSense's advice
 -- as plain text, Format.Verdict's lines joined with " / ", each without its
 -- leading "[NeedSense] ", no marks; left unset when there is nothing to say.
-local function saidOf(verdict)
+-- `saidNameless` is the same lines with each player's name replaced by a token
+-- (Report.Tokenize); `said` is never searched for names.
+local function saidOf(verdict, nameOf)
   local parts = {}
-  for _, line in ipairs(ns.Format.Verdict(verdict, ns.Data)) do
+  for _, line in ipairs(ns.Format.Verdict(verdict, ns.Data, nameOf)) do
     parts[#parts + 1] = (tostring(line):gsub("^%[NeedSense%] ", ""))
   end
   if #parts == 0 then return nil end
   return table.concat(parts, " / ")
+end
+
+-- The item as the reader saw it: what a report needs to say how much of it was understood.
+local function readOf(item)
+  local stats = {}
+  for k, v in pairs(item.stats or {}) do stats[k] = v end
+  return { slot = item.slot, stats = stats, unread = #(item.unreadLines or {}),
+    unscored = item.unscoredEffect == true }
+end
+
+-- Appends each snapshot player's gear to run.gear[guid] when it differs from that
+-- player's last entry, and returns { [guid] = index of the entry this roll saw }.
+local function keepGear(run, players)
+  run.gear = run.gear or {}
+  local at = {}
+  for _, p in ipairs(players) do
+    if type(p) == "table" and type(p.guid) == "string" then
+      local entry = { code = ns.Report.GearCode(p.equipped), totals = ns.Report.Totals(p.equipped),
+        inspected = p.inspected == true, stale = p.gearStale == true }
+      local list = run.gear[p.guid]
+      if not list then
+        list = {}
+        run.gear[p.guid] = list
+      end
+      local last = list[#list]
+      if not last or last.code ~= entry.code or last.totals ~= entry.totals
+        or last.inspected ~= entry.inspected or last.stale ~= entry.stale then
+        list[#list + 1] = entry
+      end
+      at[p.guid] = #list
+    end
+  end
+  return at
 end
 
 function LootLog.Judged(handle, verdict, players)
@@ -545,6 +599,9 @@ function LootLog.Judged(handle, verdict, players)
   local j = judged[k]
   if record.gains == nil then record.gains = ns.LootMarks.Gains(j.verdict.item, j.players, ns.Data) end
   if record.said == nil then record.said = saidOf(j.verdict) end
+  if record.saidNameless == nil then record.saidNameless = saidOf(j.verdict, ns.Report.Tokenize(j.players)) end
+  if record.read == nil then record.read = readOf(j.verdict.item) end
+  if record.gearAt == nil then record.gearAt = keepGear(run, j.players) end
   for guid, c in pairs(record.choices) do
     if c.choice == "need" then needChosen(record, run, k, guid) end
   end
