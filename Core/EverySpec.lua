@@ -210,13 +210,14 @@ local function firstOthers(list, s, roller, users)
   return leaders(list, s, roller, users)
 end
 
--- Controller ruling P1, exact: true when some assignment of the other users'
--- specs, with the roller as `s`, makes the roll exempt (Reputation.IsExempt:
--- no other in either list). Both lists must be empty under the SAME
--- assignment, so each other user needs one spec that keeps him out of both:
--- in each list no entry, or a tier-2 one the roller's own tier-1 entry drops
--- (in an exempt assignment no other tier-1 entry is listed, so only the
--- roller's can drop it). `roller` nil: not a user.
+-- Exact, never an over-approximation (unlike Possible below): true exactly
+-- when some assignment of the other users' specs, with the roller as `s`,
+-- makes the roll exempt (Reputation.IsExempt: no other in either list).
+-- Both lists must be empty under the SAME assignment, so each other user
+-- needs one spec that keeps him out of both: in each list no entry, or a
+-- tier-2 one the roller's own tier-1 entry drops (in an exempt assignment no
+-- other tier-1 entry is listed, so only the roller's can drop it). `roller`
+-- nil: not a user.
 local function exemptAny(users, roller, s)
   local dropS, dropB = drops("spec", s, roller), drops("build", s, roller)
   for _, u in ipairs(users) do

@@ -1,6 +1,6 @@
 local _, ns = ...
 
--- The minimap button (design: docs/superpowers/specs/2026-12-02-icon-and-minimap-button-design.md), built like
+-- The minimap button (from the icon and minimap button design of 2026-12-02), built like
 -- ForeverSettings' (UI.lua): a 31 pixel round button on the minimap's edge, the addon's icon at 20 pixels inside the
 -- game's tracking ring.
 --   Left-click opens or closes the hub (ns.Hub.Toggle, the same as /ns).
