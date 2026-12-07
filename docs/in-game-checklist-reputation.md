@@ -79,15 +79,18 @@ run" in your notes: that is a result too, and step 6 can still be done with a no
 - [ ] When the roll ends, the Loot page row shows an orange line for that player, for example `Needed at most +2% while
       Kaelith gained at least +22%`, or `Needed when it was no upgrade for anyone`. The numbers say "at most" and "at
       least" and there is no `?` on them. 📸
-- [ ] `/ns rep` lists that player with the same text, then the date, the instance and `won` or `lost`. A roll the roller
-      **won** counts `1.0 points`; one they **lost** counts `0.5`. Check it against who won on the Loot page. 📸
+- [ ] `/ns rep` lists that player with the item's name and the same text (`<item>: Needed at most +2% while ...`), then
+      the date, the instance and `won` or `lost`. A roll the roller **won** counts `1.0 points`; one they **lost** counts
+      `0.5`. Check it against who won on the Loot page. 📸
 - [ ] The roller is not you: your own unfair Need rolls are marked on the Loot page but are never recorded, so you are not on
       the Reputation page.
 - [ ] Where `LOOT_ROLLS_COMPLETE` falls (client notes 46). In loot range: the record appears when the winner line reaches
       chat, or within 3 seconds after the roll window closes if no winner line comes (then it counts `lost`, 0.5). Note
       which came first: the record, or the `won:` line. Stand **outside** loot range for another roll and see that the record
       still appears when the winner line arrives. A winner line that arrives 3 seconds or more after the roll closes
-      leaves the record as lost, unchanged: that is meant.
+      leaves the record as lost, unchanged: that is meant. Each time, note whether the record is under the player who
+      rolled Need on that row of the Loot page, not the winner or anyone else: a wrong name here would be a record against
+      the wrong player.
 - [ ] A roll for a second Need by the same player on a different item in the same run, under two specs, may add a
       `Needed for two specs in one run` line, at most one per player per run. Note it if you see it.
 - [ ] Nothing from the record is in any chat line, **Post**, **Copy**, a whisper or a hidden message. 📸 the chat window.
@@ -113,9 +116,9 @@ run" in your notes: that is a result too, and step 6 can still be done with a no
 Open it with `/ns rep`, or **Reputation** in the window's page list. Have at least two or three players on it (recorded
 rolls, or add some with notes below).
 - [ ] The look matches the Loot page: one row per player with the class icon, name, class, points (`1.5 points`) and
-      `seen <date>`, highest points first; under it the evidence lines in dim text, each ending `· <date> · <instance> ·
-      won` or `lost`. The class icon is the class's, not a blank square. Nothing overlaps and nothing is cut off at the right
-      edge. 📸
+      `seen <date>`, highest points first; under it the evidence lines in dim text, each starting with the item's name and
+      ending `· <date> · <instance> · won` or `lost`. The class icon is the class's, not a blank square. Nothing overlaps and
+      nothing is cut off at the right edge. 📸
 - [ ] **Scrolling with many rows.** Get the list long enough to scroll (add players by hand, step below, or use a long
       list from real rolls): the mouse wheel and the scroll bar both work, rows do not flicker or overlap, the last row is
       reachable, and a row with several offenses grows downward and pushes the next row with it. 📸 scrolled to the end.

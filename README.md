@@ -87,8 +87,9 @@ you, and only you, when one of those players is in your group again.
   benefit of the doubt and judges as if they might be any spec of their class. Declared specs
   (`!ns <spec>`) play no part. Your own Need rolls are marked on the Loot page but never recorded.
   For each recorded roll it keeps the player's name, class and character ID, the item, the date, the
-  instance, whether they won it, and the numbers that made it unfair. A roll that was won counts
-  more than one that was lost.
+  instance, whether they won it, and the numbers that made it unfair. When the item was a bigger
+  upgrade for someone else, it also keeps that other player's name and class. A roll that was won
+  counts more than one that was lost.
 - **For how long.** 90 days. Older rolls are deleted. At most 500 players and 20 rolls per player are
   kept; the oldest go first. A note you write yourself does not expire.
 - **Who sees it.** Only you. It is kept in your account's saved variables on your PC. It is never
