@@ -22,5 +22,5 @@ First packaged build.
   rolls" switch in the minimap menu and `/ns rep on` / `/ns rep off` turn it on and off, and
   `/ns rep clear` deletes it. A Reputation page lists the players, pardons one roll or a whole
   player, adds a note of your own and clears everything, and the Group page has a Rep column.
-  The Loot page's orange marks now show exactly what was recorded. The first login with this
+  The Loot page's orange marks now show the Need rolls NeedSense judged unfair, your own included; the record keeps only other players' rolls, and only while tracking is on. The first login with this
   version prints a one-time notice about it.

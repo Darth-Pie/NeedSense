@@ -99,7 +99,7 @@ you, and only you, when one of those players is in your group again.
   The Group page's Rep column and the Reputation page show the same record.
 - **How to stop it.** `/ns rep off`, or untick "Track Need rolls" in the minimap button's menu. It
   then records nothing, refreshes nothing and warns about no one. Loot page marks still show: they
-  are what would have been recorded. What is already recorded stays until you delete it.
+  are what would have been recorded. What is already recorded is kept until it is 90 days old (a note you wrote never expires) or you delete it.
   `/ns rep on` turns it back on. NeedSense tells you about all this once, in your own chat, the
   first time you log in with this version.
 - **How to delete it.** Open the Reputation page (`/ns rep`). **Pardon** beside a roll deletes that

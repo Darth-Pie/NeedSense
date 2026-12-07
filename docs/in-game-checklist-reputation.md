@@ -125,7 +125,7 @@ rolls, or add some with notes below).
 - [ ] **Add note** with the same text does the same thing. With the box empty, `Type a note first.` prints in your own
       chat and nothing is added.
 - [ ] Target a player who is in your group (or any player) and add a note: the note is stored for the target, and it is
-      never added for yourself (target yourself: nothing added, or the member menu opens).
+      never added for yourself. With yourself targeted, **Add note** adds nothing and instead opens the list of group members (as with no target, next item), and that list does not include you.
 - [ ] With **no target**, in a group: **Add note** opens a small list of the group's members to pick from; picking one stores the
       note for them. Outside a group with no target: `Target a player, or join a group, to add a note.` prints.
 - [ ] A note longer than 120 bytes is cut at 120 bytes (the box stops taking more), and the stored note is the plain text
@@ -175,9 +175,11 @@ that, with a note, and not on the record.
       no mark on a roll that is not unfair under every spec of the roller's class. Compare a few Need rows with the
       Reputation page. Note any mark with no record and any record with no mark (except yours, and except with the tracker
       off, when marks still show but nothing is stored).
-- [ ] The mark wordings read: `Needed lighter armor while <name>, who wears it, gained at least +N%`, `Needed a poor fit for
-      their class while <name> gained at least +N%`, `Needed over <name>'s empty slot`, `Needed over <name>'s item with no
-      useful stats`, or `Needed for two specs in one run`. Write down any other wording you see.
+- [ ] The mark wordings are one of: `Needed at most +N% while <name> gained at least +N%`, `Needed lighter armor while <name>,
+      who wears it, gained at least +N%`, `Needed a poor fit for their class while <name> gained at least +N%`, `Needed over
+      <name>'s empty slot`, `Needed over <name>'s item with no useful stats`, `Needed when it was no upgrade for anyone`,
+      `Needed for two specs in one run`, or the plain `Needed while <name> gained at least +N%`. Write down any other
+      wording you see.
 - [ ] The leaving-instance notice's `<m> Need rolls marked` counts these marks.
 
 ## 11. Warnings at load, and a long session
