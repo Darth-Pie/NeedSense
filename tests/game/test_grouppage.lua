@@ -265,7 +265,7 @@ function TestGroupPage:test_class_icon_from_class_spec_info()
   lu.assertEquals(st.width, 16)
   lu.assertEquals(st.height, 16)
   -- the class text moves right of the icon
-  lu.assertTrue(WOW.state(row.class).point[4] > 140)
+  lu.assertTrue(WOW.state(row.class).point[4] > 125)
 end
 
 function TestGroupPage:test_class_icon_falls_back_to_tcoords()
@@ -295,7 +295,7 @@ function TestGroupPage:test_no_icon_keeps_name_in_place()
   local shown = rowsShown()
   for _, guid in ipairs({ SELF, GROM, KAEL, ABE }) do
     lu.assertFalse(shown[guid].icon:IsShown(), guid)
-    lu.assertEquals(WOW.state(shown[guid].class).point, { "LEFT", shown[guid], "LEFT", 140, 0 }, guid)
+    lu.assertEquals(WOW.state(shown[guid].class).point, { "LEFT", shown[guid], "LEFT", 125, 0 }, guid)
   end
   -- a pooled row that had an icon loses it again
   GetSpecializationInfoByID = function() return 1491, "", "", 135770 end
@@ -307,7 +307,7 @@ function TestGroupPage:test_no_icon_keeps_name_in_place()
   ns.Hub.Refresh()
   shown = rowsShown()
   lu.assertFalse(shown[KAEL].icon:IsShown())
-  lu.assertEquals(WOW.state(shown[KAEL].class).point, { "LEFT", shown[KAEL], "LEFT", 140, 0 })
+  lu.assertEquals(WOW.state(shown[KAEL].class).point, { "LEFT", shown[KAEL], "LEFT", 125, 0 })
   -- a member whose class isn't known never has one
   lu.assertFalse(shown[ABE].icon:IsShown())
 end
@@ -318,6 +318,219 @@ function TestGroupPage:test_class_icon_survives_a_raising_spec_info()
   local rows = rowsByGuid(ns.GroupPage.Model())
   lu.assertEquals(rows[KAEL].classIcon[1], CLASS_SHEET) -- the sheet still answers
   lu.assertNil(rows[ABE].classIcon)                      -- no class, no icon
+end
+
+-- The Rep column (reputation tracker, Task 12) -------------------------------
+
+local DAY = 86400
+local WARN = "\226\154\160" -- the warning sign
+
+local function loadStore(self)
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  self.t = WOW.epoch
+end
+
+-- Through the real writer. won = 1.0 point, lost = 0.5.
+local function record(self, guid, ago, won, itemName)
+  local at = self.t - ago
+  local offense = { type = "BIGGER_UPGRADE", rollerGain = 2, best = { name = "Zed", gainPct = 22 }, won = won,
+    time = at, instance = "Maraudon", itemName = itemName or "Robe of Embers" }
+  lu.assertTrue(self.ns.RepStore.Record(NeedSenseDB.reputation, guid, "Name " .. guid, "SHAMAN", offense, self.t))
+end
+
+function TestGroupPage:test_rep_at_the_limit_shows_warning_and_count()
+  loadStore(self)
+  record(self, GROM, 3 * DAY, true)
+  record(self, GROM, 2 * DAY, true)
+  record(self, GROM, 1 * DAY, false)
+  local row = rowsByGuid(self.ns.GroupPage.Model())[GROM]
+  lu.assertEquals(row.rep, WARN .. " 3")
+  lu.assertTrue(row.repWarn)
+  lu.assertEquals(#row.repLines, 3)
+end
+
+function TestGroupPage:test_rep_lines_are_the_reputation_pages_own_texts()
+  loadStore(self)
+  record(self, GROM, 3 * DAY, true, "Old Robe")
+  record(self, GROM, 1 * DAY, true, "New Robe")
+  lu.assertTrue(self.ns.RepStore.AddNote(NeedSenseDB.reputation, GROM, "Grom", "SHAMAN", "keeps rolling Need", self.t))
+  local row = rowsByGuid(self.ns.GroupPage.Model())[GROM]
+  local page = self.ns.ReputationPage.Model(self.t)
+  local rep
+  for _, r in ipairs(page.rows) do if r.guid == GROM then rep = r end end
+  lu.assertEquals(#row.repLines, 3)
+  lu.assertEquals(row.repLines[1], "Your note: \"keeps rolling Need\"") -- the note first
+  lu.assertEquals(row.repLines[2], rep.offenses[1].text)               -- then newest first
+  lu.assertEquals(row.repLines[3], rep.offenses[2].text)
+  lu.assertStrContains(row.repLines[2], "Maraudon")
+  lu.assertStrContains(row.repLines[2], "won")
+end
+
+function TestGroupPage:test_rep_note_only_shows_warning_note()
+  loadStore(self)
+  lu.assertTrue(self.ns.RepStore.AddNote(NeedSenseDB.reputation, KAEL, "Kaelith", "MAGE", "a note", self.t))
+  local row = rowsByGuid(self.ns.GroupPage.Model())[KAEL]
+  lu.assertEquals(row.rep, WARN .. " note")
+  lu.assertTrue(row.repWarn)
+  lu.assertEquals(row.repLines, { "Your note: \"a note\"" })
+end
+
+function TestGroupPage:test_rep_note_with_offenses_shows_count()
+  loadStore(self)
+  record(self, KAEL, DAY, false)
+  lu.assertTrue(self.ns.RepStore.AddNote(NeedSenseDB.reputation, KAEL, "Kaelith", "MAGE", "a note", self.t))
+  local row = rowsByGuid(self.ns.GroupPage.Model())[KAEL]
+  lu.assertEquals(row.rep, WARN .. " 1")
+  lu.assertTrue(row.repWarn)
+  lu.assertEquals(#row.repLines, 2)
+end
+
+function TestGroupPage:test_rep_below_the_limit_shows_count_in_dim()
+  loadStore(self)
+  record(self, GROM, DAY, true)
+  record(self, GROM, 2 * DAY, false) -- 1.5 points
+  local row = rowsByGuid(self.ns.GroupPage.Model())[GROM]
+  lu.assertEquals(row.rep, "2")
+  lu.assertFalse(row.repWarn)
+  lu.assertEquals(#row.repLines, 2)
+end
+
+function TestGroupPage:test_rep_nothing_active_is_ok()
+  loadStore(self)
+  local rows = rowsByGuid(self.ns.GroupPage.Model())
+  lu.assertEquals(rows[ABE].rep, "ok") -- no entry
+  lu.assertFalse(rows[ABE].repWarn)
+  lu.assertEquals(rows[ABE].repLines, {})
+  -- offenses all past the window: the column does not run Fade, Entry filters
+  record(self, GROM, 89 * DAY, true)
+  WOW.advance(2 * DAY)
+  self.t = self.t + 2 * DAY
+  rows = rowsByGuid(self.ns.GroupPage.Model())
+  lu.assertEquals(rows[GROM].rep, "ok")
+  lu.assertFalse(rows[GROM].repWarn)
+  lu.assertEquals(rows[GROM].repLines, {})
+  lu.assertNotNil(NeedSenseDB.reputation.players[GROM]) -- nothing was faded by the read
+end
+
+function TestGroupPage:test_rep_own_row_is_empty()
+  loadStore(self)
+  record(self, SELF, DAY, true)
+  record(self, SELF, 2 * DAY, true)
+  local row = rowsByGuid(self.ns.GroupPage.Model())[SELF]
+  lu.assertEquals(row.rep, "")
+  lu.assertFalse(row.repWarn)
+  lu.assertEquals(row.repLines, {})
+end
+
+function TestGroupPage:test_rep_reads_the_store_with_the_tracker_off()
+  loadStore(self)
+  record(self, GROM, 2 * DAY, true)
+  record(self, GROM, DAY, true)
+  lu.assertIs(self.ns.Settings.Set("reputation", false), true)
+  local row = rowsByGuid(self.ns.GroupPage.Model())[GROM]
+  lu.assertEquals(row.rep, WARN .. " 2")
+  lu.assertTrue(row.repWarn)
+end
+
+function TestGroupPage:test_rep_before_the_store_exists_shows_ok_without_error()
+  -- no ADDON_LOADED yet: RepTracker.Store() is nil
+  lu.assertNil(self.ns.RepTracker.Store())
+  local rows = rowsByGuid(self.ns.GroupPage.Model())
+  lu.assertEquals(rows[GROM].rep, "ok")
+  lu.assertFalse(rows[GROM].repWarn)
+  lu.assertEquals(rows[GROM].repLines, {})
+  lu.assertEquals(rows[SELF].rep, "")
+  self.ns.Hub.Show("Group") -- renders too
+end
+
+local function repHit(guid)
+  for _, row in ipairs(shownRows()) do
+    if row.guid == guid then return row.repHit, row end
+  end
+end
+
+function TestGroupPage:test_rep_cell_text_and_colour()
+  local skin = self.ns.skin
+  loadStore(self)
+  record(self, GROM, 2 * DAY, true)
+  record(self, GROM, DAY, true)
+  record(self, KAEL, DAY, false)
+  self.ns.Hub.Show("Group")
+  local rows = rowsShown()
+  lu.assertEquals(rows[GROM].rep:GetText(), WARN .. " 2")
+  lu.assertEquals(WOW.state(rows[GROM].rep).textColor, { skin.color("warning") })
+  lu.assertEquals(rows[KAEL].rep:GetText(), "1")
+  lu.assertEquals(WOW.state(rows[KAEL].rep).textColor, { skin.color("dim") })
+  lu.assertEquals(rows[SELF].rep:GetText(), "")
+  lu.assertEquals(rows[ABE].rep:GetText(), "ok")
+  -- a pooled row that warned goes back to dim when the record goes
+  NeedSenseDB.reputation.players[GROM] = nil
+  self.ns.Hub.Refresh()
+  rows = rowsShown()
+  lu.assertEquals(rows[GROM].rep:GetText(), "ok")
+  lu.assertEquals(WOW.state(rows[GROM].rep).textColor, { skin.color("dim") })
+end
+
+function TestGroupPage:test_rep_hover_lists_the_evidence_lines()
+  loadStore(self)
+  record(self, GROM, 2 * DAY, true, "Old Robe")
+  record(self, GROM, DAY, false, "New Robe")
+  self.ns.Hub.Show("Group")
+  local hit, row = repHit(GROM)
+  lu.assertNotNil(hit)
+  local lines = rowsByGuid(self.ns.GroupPage.Model())[GROM].repLines
+  hit:GetScript("OnEnter")(hit)
+  lu.assertTrue(WOW.tooltip.shown)
+  lu.assertIs(WOW.tooltip.owner, hit)
+  lu.assertEquals(WOW.tooltip.lines, lines)
+  lu.assertEquals(#lines, 2)
+  hit:GetScript("OnLeave")(hit)
+  lu.assertFalse(WOW.tooltip.shown)
+end
+
+function TestGroupPage:test_rep_hover_shows_nothing_without_lines()
+  loadStore(self)
+  self.ns.Hub.Show("Group")
+  for _, guid in ipairs({ SELF, ABE }) do
+    local hit = repHit(guid)
+    hit:GetScript("OnEnter")(hit)
+    lu.assertFalse(WOW.tooltip.shown, guid)
+    lu.assertEquals(WOW.tooltip.lines, {}, guid)
+  end
+end
+
+function TestGroupPage:test_rep_hover_survives_a_client_without_a_tooltip()
+  loadStore(self)
+  record(self, GROM, DAY, true)
+  self.ns.Hub.Show("Group")
+  local hit = repHit(GROM)
+  GameTooltip = nil
+  hit:GetScript("OnEnter")(hit)
+  hit:GetScript("OnLeave")(hit)
+end
+
+function TestGroupPage:test_columns_fit_the_page_area()
+  self.ns.Hub.Show("Group")
+  local rows = shownRows()
+  lu.assertTrue(#rows > 0)
+  local row = rows[1]
+  local right = 0
+  for _, cell in ipairs({ row.name, row.class, row.talents, row.inspect, row.rep, row.button }) do
+    local st = WOW.state(cell)
+    local x = st.point and st.point[4] or 0
+    lu.assertTrue(x + (st.width or 0) <= 535, "a column reaches past 535")
+    right = math.max(right, x + (st.width or 0))
+  end
+  -- the Rep column is the last one, and the scroll child is exactly as wide as the columns
+  lu.assertEquals(WOW.state(row.rep).point[4] + WOW.state(row.rep).width, right)
+  lu.assertEquals(WOW.state(row:GetParent()).width, right)
+  -- columns do not overlap
+  local spans = {}
+  for _, cell in ipairs({ row.name, row.class, row.talents, row.button, row.inspect, row.rep }) do
+    local st = WOW.state(cell)
+    spans[#spans + 1] = { st.point[4], st.point[4] + st.width }
+  end
+  for i = 2, #spans do lu.assertTrue(spans[i][1] >= spans[i - 1][2], "column " .. i .. " overlaps") end
 end
 
 function TestGroupPage:test_row_count_follows_model_and_rows_are_pooled()

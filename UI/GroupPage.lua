@@ -7,6 +7,10 @@ local _, ns = ...
 --   talents=SpecShort|"?",
 --   lootSpec=SpecShort|"Auto", lootSource="talents"|"declared"|"user", inspect="ok"|"…"|"?" }, ... } }
 --   Pure data from Roster, Players, Inspect and ns.Data (no frames). Rows: the player first, then by name, then GUID.
+--   Rep column (reputation tracker design 6.7): every row also has rep (text), repWarn (bool, the warning colour) and
+--   repLines (the evidence texts of ReputationPage.Lines, for the hover tooltip), from RepStore.Entry whether or not the
+--   tracker is on. Warns (RepStore.ShouldWarn): "⚠ n" (n active offenses) or "⚠ note"; else "n" in dim text; else "ok"
+--   (also with no store yet). The user's own row is "" with no lines.
 --   Cells show each spec's `short` name (P38). lootSpec is "Auto" only when no loot spec is known (from talents or a
 --   declaration). A member whose class isn't known yet gets class "?", talents "?", lootSpec "Auto", lootSource "talents"
 --   and no classToken or classIcon (so no dropdown). classIcon: the icon the client gives the class's spec ID (full
@@ -24,7 +28,10 @@ local GroupPage = {}
 ns.GroupPage = GroupPage
 
 local L = {
-  columns = { "Player", "Class", "Talents now", "Loot spec", "Inspect" },
+  columns = { "Player", "Class", "Talents now", "Loot spec", "Inspect", "Rep" },
+  warn = "\226\154\160",                 -- "⚠"
+  repNote = "note",
+  repOk = "ok",
   unknown = "?",
   auto = "Auto",
   autoItem = "Auto (talents)",
@@ -75,11 +82,35 @@ end
 -- The Reputation page draws the same icon beside a class.
 GroupPage.ClassIcon = classIconFor
 
-local function rowFor(member)
+local function now()
+  if type(time) == "function" then return time() end
+end
+
+-- The Rep column's three fields for a member other than the user (design 6.7). It reads the store whether or not the
+-- tracker is on, and does not fade: Entry leaves out what is past the window. The lines are the Reputation page's own
+-- (looked up when called: the TOC loads this file first).
+local function repFor(guid)
+  local db, at = ns.RepTracker.Store(), now()
+  local entry = db and at and ns.RepStore.Entry(db, guid, at)
+  if not entry then return L.repOk, false, {} end
+  local n = #entry.offenses
+  if ns.RepStore.ShouldWarn(entry) then
+    return n > 0 and (L.warn .. " " .. n) or (L.warn .. " " .. L.repNote), true, ns.ReputationPage.Lines(entry)
+  end
+  if n > 0 then return tostring(n), false, ns.ReputationPage.Lines(entry) end
+  return L.repOk, false, {}
+end
+
+local function rowFor(member, me)
   local row = {
     guid = member.guid, name = member.name, class = L.unknown, talents = L.unknown,
     lootSpec = L.auto, lootSource = "talents", inspect = inspectState(member.guid),
   }
+  if member.guid == me then
+    row.rep, row.repWarn, row.repLines = "", false, {}
+  else
+    row.rep, row.repWarn, row.repLines = repFor(member.guid)
+  end
   local player = ns.Players.Build(member.guid)
   if player then
     local class = ns.Data.Classes[player.class]
@@ -96,7 +127,7 @@ end
 function GroupPage.Model()
   local me = UnitGUID("player")
   local rows = {}
-  for _, member in pairs(ns.Roster.Members()) do rows[#rows + 1] = rowFor(member) end
+  for _, member in pairs(ns.Roster.Members()) do rows[#rows + 1] = rowFor(member, me) end
   table.sort(rows, function(a, b)
     if (a.guid == me) ~= (b.guid == me) then return a.guid == me end
     if a.name ~= b.name then return tostring(a.name) < tostring(b.name) end
@@ -132,13 +163,14 @@ GroupPage.AUTO = AUTO
 
 -- Rendering -----------------------------------------------------------------------------------------------------------
 
--- Column x offsets and widths inside the page (the page area is 535 wide). Room is left at the right for Plan 3's Rep.
+-- Column x offsets and widths inside the page (the page area is 535 wide; the last column ends at 530).
 local COLUMNS = {
-  { x = 0, width = 135 },   -- Player
-  { x = 140, width = 75 },  -- Class
-  { x = 220, width = 90 },  -- Talents now
-  { x = 315, width = 110 }, -- Loot spec (the dropdown button)
-  { x = 445, width = 50 },  -- Inspect
+  { x = 0, width = 120 },   -- Player
+  { x = 125, width = 75 },  -- Class
+  { x = 205, width = 80 },  -- Talents now
+  { x = 290, width = 110 }, -- Loot spec (the dropdown button)
+  { x = 405, width = 45 },  -- Inspect
+  { x = 460, width = 70 },  -- Rep
 }
 local HEADER_H = 24   -- the column labels and the line under them
 local ROW_H, BUTTON_H = 24, 20
@@ -178,6 +210,22 @@ local function newRow(parent, index)
   row.talents = cell(row, 3)
   row.lootText = cell(row, 4)
   row.inspect = cell(row, 5)
+  row.rep = cell(row, 6)
+  -- hovering the cell lists the evidence lines (the text can't take the mouse itself)
+  row.repHit = CreateFrame("Frame", nil, row)
+  row.repHit:SetPoint("LEFT", row, "LEFT", COLUMNS[6].x, 0)
+  row.repHit:SetSize(COLUMNS[6].width, ROW_H)
+  row.repHit:EnableMouse(true)
+  row.repHit:SetScript("OnEnter", function(self)
+    local lines = row.repLines
+    if not lines or #lines == 0 or not GameTooltip then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    for _, line in ipairs(lines) do GameTooltip:AddLine(line) end
+    GameTooltip:Show()
+  end)
+  row.repHit:SetScript("OnLeave", function()
+    if GameTooltip then GameTooltip:Hide() end
+  end)
   local button = skin.button(row, "", COLUMNS[4].width, BUTTON_H)
   button:SetPoint("LEFT", row, "LEFT", COLUMNS[4].x, 0)
   button.lootButton = true
@@ -216,6 +264,9 @@ local function fill(row, data)
   setColor(row.talents, data.talents == L.unknown and "dim" or "text")
   row.inspect:SetText(data.inspect)
   setColor(row.inspect, data.inspect == L.inspectDone and "text" or "dim")
+  row.rep:SetText(data.rep)
+  setColor(row.rep, data.repWarn and "warning" or "dim")
+  row.repLines = data.repLines
   local button = row.button
   if data.classToken then
     button.guid, button.classToken = data.guid, data.classToken
@@ -254,7 +305,7 @@ function GroupPage.Build(parent)
   box:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", SCROLL_RIGHT_OUT, -SCROLL_INSET_BOTTOM)
   local scroll = skin.scroll(box)
   local child = CreateFrame("Frame", nil, scroll)
-  child:SetSize(COLUMNS[5].x + COLUMNS[5].width, ROW_H)
+  child:SetSize(COLUMNS[6].x + COLUMNS[6].width, ROW_H)
   scroll:SetScrollChild(child)
   page.scroll, page.child, page.rows = scroll, child, {}
   return page

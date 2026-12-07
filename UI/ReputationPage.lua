@@ -12,6 +12,8 @@ local _, ns = ...
 --   name. points is nil for a player with a note and no active offense. offenses: newest first, each with `index`, its
 --   position in the store (what RepStore.Pardon takes; never the display position), and
 --   text = Format.MarkText(offense) .. " . <Mon d> . <instance> . won|lost".
+-- Lines(entry) -> { text, ... }: the note's text (when there is a note), then each active offense's evidence text, newest
+--   first. The Model's offense texts and the Group page's hover list come from the same formatting.
 -- Pardon(guid, index) -> bool: deletes that one offense, no confirmation. A player left with no offense and no note goes
 --   too (RepStore.Pardon).
 -- PardonPlayer(guid): a popup (a NeedSense frame, ruling 9) asks first; "Pardon player" deletes the player whole,
@@ -70,6 +72,17 @@ local function offenseText(o)
   local instance = type(o.instance) == "string" and o.instance ~= "" and o.instance or L.unknown
   return ns.Format.MarkText(o) .. L.dot .. dateText(o.time) .. L.dot .. instance .. L.dot
     .. (o.won and L.won or L.lost)
+end
+
+local function noteText(note) return L.note:format(note) end
+
+-- The evidence texts for one RepStore.Entry: the note first when there is one, then the active offenses newest first
+-- (Entry's own order). The Group page's Rep column lists these on hover.
+function ReputationPage.Lines(entry)
+  local lines = {}
+  if type(entry.note) == "string" and entry.note ~= "" then lines[1] = noteText(entry.note) end
+  for _, o in ipairs(entry.offenses) do lines[#lines + 1] = offenseText(o) end
+  return lines
 end
 
 function ReputationPage.Model(at)
@@ -296,7 +309,7 @@ local function drawRow(page, i, r, y)
   local down = NAME_H
   if r.noteText then
     row.note:SetPoint("TOPLEFT", row, "TOPLEFT", 6, -down)
-    row.note:SetText(L.note:format(r.noteText))
+    row.note:SetText(noteText(r.noteText))
     row.note:Show()
     down = down + LINE_H
   else
