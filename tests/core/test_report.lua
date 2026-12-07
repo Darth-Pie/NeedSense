@@ -26,10 +26,10 @@ local function sampleReport()
     stats = { STA = 7, SPELL_DAMAGE = 12.5, MP5 = -2.5 },
     unread = 1, token = "k7x2q",
     players = {
-      { n = 1, class = "MAGE", specId = "MAGE_FROST", source = "talents", gain = 12.5, buildGain = 14.1,
+      { n = 1, class = "MAGE", level = 60, specId = "MAGE_FROST", source = "talents", gain = 12.5, buildGain = 14.1,
         canUse = true, emptySlot = false, choice = "need", roll = 87, won = true,
         inspected = true, stale = false, gear = a, totals = ta },
-      { n = 2, class = "WARLOCK", specId = "WARLOCK_AFFLICTION", source = "user", gain = -3.2,
+      { n = 2, class = "WARLOCK", level = 58, specId = "WARLOCK_AFFLICTION", source = "user", gain = -3.2,
         canUse = true, emptySlot = false, choice = "greed", roll = 12, won = false,
         inspected = true, stale = true, gear = R().GearCode({ HEAD = gear(PANTS) }) },
       { n = 3, class = "PRIEST", canUse = true, emptySlot = true, inspected = false, stale = false,
@@ -256,7 +256,7 @@ local function judgedRoll(run, players, item, choices, winner)
   run.gear = run.gear or {}
   for _, p in ipairs(players) do
     run.gear[p.guid] = run.gear[p.guid] or { { code = R().GearCode(p.equipped), totals = R().Totals(p.equipped),
-      inspected = p.inspected, stale = false } }
+      inspected = p.inspected, stale = false, level = p.level } }
     record.gearAt[p.guid] = 1
   end
   run.rolls[#run.rolls + 1] = record
@@ -380,6 +380,32 @@ function TestReport:test_nameless_run_keeps_no_name_or_guid()
     { R().GearCode(worn(22, 1)), R().Totals(worn(22, 1)), true, false })
   lu.assertEquals({ p[2].n, p[2].won, p[3].source, p[4].inspected }, { 2, true, "guess", false })
   lu.assertEquals({ p[5].n, p[5].class, p[5].choice, p[5].gear }, { 5, "PRIEST", "pass", nil })
+end
+
+function TestReport:test_nameless_run_carries_each_players_level_from_its_gear_entry()
+  local run = { instance = "Scholomance", startedAt = 1000, token = "k7x2q9ab", rolls = {} }
+  local players = snapshot()
+  players[1].level = 57
+  judgedRoll(run, players, robe(), {}, ASH)
+  judgedRoll(run, players, robe(), {}, ASH)
+  -- a later roll sees the first player at a new level (a second gear entry)
+  run.gear[ASH][2] = F.clone(run.gear[ASH][1])
+  run.gear[ASH][2].level = 58
+  run.rolls[2].gearAt[ASH] = 2
+  -- a snapshot player with no level, and an old save's entry with no level key
+  run.gear[ASHLEY][1].level = nil
+  run.gear[BRAM][1].level = nil
+  local past = R().NamelessRun(run)
+  local function levelOf(roll, n)
+    for _, p in ipairs(past.rolls[roll].players) do
+      if p.n == n then return p.level end
+    end
+  end
+  lu.assertEquals(levelOf(1, 1), 57)
+  lu.assertEquals(levelOf(2, 1), 58)
+  lu.assertNil(levelOf(1, 2), "the snapshot player had no level")
+  lu.assertNil(levelOf(1, 3), "an old save's gear entry has no level")
+  lu.assertEquals(levelOf(1, 4), 60) -- the fixture's default level
 end
 
 function TestReport:test_player_numbers_hold_across_a_run()

@@ -45,7 +45,8 @@ local _, ns = ...
 --   stats: the Totals text of r.stats (keys of letters, digits, underscores).
 --   unread: number.
 --   players: the players joined by ";"; each player's fields joined by ",":
---     n (number), class, specId, source (strings), gain, buildGain (numbers),
+--     n (number), class (string), level (number, the player's level), specId, source
+--     (strings), gain, buildGain (numbers),
 --     canUse, emptySlot (booleans), choice (string), roll (number), won,
 --     inspected, stale (booleans), gear, totals (strings: GearCode and Totals text).
 -- Every string value is Encode()d, so "!", ";" and "," never occur inside a
@@ -186,7 +187,8 @@ local function unnum(f) return tonumber(f) end
 local function unbool(f) if f == "1" then return true elseif f == "0" then return false end return nil end
 
 local PLAYER = {
-  { "n", num, unnum }, { "class", str, unstr }, { "specId", str, unstr }, { "source", str, unstr },
+  { "n", num, unnum }, { "class", str, unstr }, { "level", num, unnum },
+  { "specId", str, unstr }, { "source", str, unstr },
   { "gain", num, unnum }, { "buildGain", num, unnum }, { "canUse", bool, unbool },
   { "emptySlot", bool, unbool }, { "choice", str, unstr }, { "roll", num, unnum },
   { "won", bool, unbool }, { "inspected", bool, unbool }, { "stale", bool, unbool },
@@ -260,8 +262,9 @@ end
 --   roll: the gains rows in order, then players found only in choices (by
 --   GUID), then the winner if not listed yet. Each player is { n, class,
 --   specId, source, gain, buildGain, canUse, emptySlot (from the gains row),
---   choice, roll (from choices), won, inspected, stale, gear, totals (from
---   run.gear[guid][record.gearAt[guid]]) }; a player only in choices has
+--   choice, roll (from choices), won, inspected, stale, level, gear, totals
+--   (from run.gear[guid][record.gearAt[guid]]; level is nil for a gear entry
+--   saved before levels were kept) }; a player only in choices has
 --   class, choice and roll; one only the winner has won. source is the row's,
 --   or "guess" for a row saved before it existed whose spec was guessed.
 --   said is saidNameless with each token made "Player N" (a GUID with no
@@ -390,7 +393,7 @@ local function namelessPlayers(run, record, numberOf)
       p.class = text(c.class)
     end
     if type(g) == "table" then
-      p.inspected, p.stale = flag(g.inspected), flag(g.stale)
+      p.inspected, p.stale, p.level = flag(g.inspected), flag(g.stale), finite(g.level)
       p.gear, p.totals = text(g.code), text(g.totals)
     end
     players[#players + 1] = p

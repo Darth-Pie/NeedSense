@@ -572,6 +572,27 @@ function TestLootLog:test_judged_keeps_gear_once_per_change()
   lu.assertEquals(run.rolls[3].gearAt[KAE], 2)
 end
 
+function TestLootLog:test_judged_keeps_each_players_level_and_appends_when_it_changes()
+  self.ns.Data = F.data
+  local players = { mage(KAE, "Kaelith", 2), lock(ZED, "Zed Ironfoot", 22) }
+  players[1].level = 57
+  open(1, 100, PANTS_API)
+  open(2, 101, PANTS_API)
+  judgeWith(self.ns, 100, robe(), players)
+  local run = runs()[1]
+  lu.assertEquals(run.gear[KAE][1].level, 57)
+  lu.assertEquals(run.gear[ZED][1].level, 60, "the fixture's default level")
+  -- same gear, new level: a second entry, and the later roll points at it
+  local later = { mage(KAE, "Kaelith", 2), players[2] }
+  later[1].level = 58
+  judgeWith(self.ns, 101, robe(), later)
+  lu.assertEquals(#run.gear[KAE], 2)
+  lu.assertEquals(run.gear[KAE][2].level, 58)
+  lu.assertEquals(run.rolls[2].gearAt[KAE], 2)
+  lu.assertEquals(run.rolls[1].gearAt[KAE], 1)
+  lu.assertEquals(#run.gear[ZED], 1, "the same level is no change")
+end
+
 function TestLootLog:test_judged_keeps_the_item_as_read()
   self.ns.Data = F.data
   local item = robe()

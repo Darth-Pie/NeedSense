@@ -646,7 +646,7 @@ local function keepGear(run, players)
   for _, p in ipairs(players) do
     if type(p) == "table" and type(p.guid) == "string" then
       local entry = { code = ns.Report.GearCode(p.equipped), totals = ns.Report.Totals(p.equipped),
-        inspected = p.inspected == true, stale = p.gearStale == true }
+        inspected = p.inspected == true, stale = p.gearStale == true, level = p.level }
       local list = run.gear[p.guid]
       if not list then
         list = {}
@@ -654,7 +654,7 @@ local function keepGear(run, players)
       end
       local last = list[#list]
       if not last or last.code ~= entry.code or last.totals ~= entry.totals
-        or last.inspected ~= entry.inspected or last.stale ~= entry.stale then
+        or last.inspected ~= entry.inspected or last.stale ~= entry.stale or last.level ~= entry.level then
         list[#list + 1] = entry
       end
       at[p.guid] = #list
