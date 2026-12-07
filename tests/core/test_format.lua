@@ -298,7 +298,8 @@ local function looterWarnings()
   local W = function(o) return ns.Format.Warning("Grok", entry(o), now, dateFn) end
   return {
     { W({ offense({ asLooter = true, why = "unusable", rollerGain = 0 }) }),
-      "Grok's past loot: as master looter, gave Gutgore Ripper away over an upgrade of at least +22% (Nov 12). /ns rep" },
+      "Grok's past loot: as master looter, gave Gutgore Ripper away over an upgrade of at least +22% (Nov 12)"
+        .. ". /ns rep" },
     { W({ offense({ asLooter = true, best = { emptySlot = true, zeroCurrent = true } }) }),
       "Grok's past loot: as master looter, gave Gutgore Ripper away over someone's item with no useful stats"
         .. " (Nov 12). /ns rep" },
