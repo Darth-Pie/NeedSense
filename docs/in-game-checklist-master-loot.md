@@ -124,6 +124,9 @@ With the probe on (`/nsprobe autopost off`) through one master-loot boss kill:
 - [ ] Under master loot, a member who is not the looter opens a container from their bags (a lockbox) holding gear at or
       above the threshold. Note whether the other clients see a "receives loot:" line for it. On that member's own
       client no award is listed for it.
+- [ ] On another member's client: whether the Loot page lists that item as an award, and whether the master looter
+      gets a mark or a `/ns rep` line for it. If either, send a screenshot: NeedSense cannot yet tell such a pickup
+      from an award, and the master looter would be recorded for an item they never handed out.
 
 ## 13. The item an award reads
 Awards read the item from the chat line, rolls from the roll window.
