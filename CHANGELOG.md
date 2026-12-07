@@ -16,3 +16,11 @@ First packaged build.
 - `/ns test <item>` judges an item for you alone. `/ns set <name> <spec>`, or `!ns <spec>` typed in
   group chat by any member, sets the spec a player is rolling for.
 - Stat weights from Pawn Forever (MIT) are built in; see THIRD-PARTY-NOTICES.txt.
+- A private 90-day record of Need rolls that were unfair under every spec of the roller's class,
+  on by default. NeedSense warns only you, in your own chat, when such a player is in your group;
+  nothing from the record is ever posted in group chat or sent to other players. A "Track Need
+  rolls" switch in the minimap menu and `/ns rep on` / `/ns rep off` turn it on and off, and
+  `/ns rep clear` deletes it. A Reputation page lists the players, pardons one roll or a whole
+  player, adds a note of your own and clears everything, and the Group page has a Rep column.
+  The Loot page's orange marks now show exactly what was recorded. The first login with this
+  version prints a one-time notice about it.

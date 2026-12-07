@@ -44,6 +44,9 @@ NeedSense users in the group; it still judges rolls and keeps your own recap.
 - `/ns announce on` and `/ns announce off` turn posting in group chat on and off; `/ns announce`
   says which it is.
 - `/ns loot` opens the loot recap, and `/ns help` lists the commands.
+- `/ns rep` opens the Reputation page (the players NeedSense remembers); `/ns rep on` and
+  `/ns rep off` turn the tracking on and off, and `/ns rep clear` deletes everything it remembers.
+  See "What it remembers about players" below.
 - Group members, with or without the addon, can type `!ns <spec>` in group chat to say which spec
   they are rolling for, `!ns` to be whispered what NeedSense has them down as, or `!ns auto` to
   clear it.
@@ -70,15 +73,50 @@ out of range gets the rolls they missed (without gains or marks).
   effects). When a verdict would rest on such an effect, NeedSense posts nothing about that item
   instead of calling it no upgrade.
 - It is written for the English game client; other languages are untested.
-- This version keeps no record of players across groups.
+- The only record of players that lasts beyond a group is the private Need-roll record described
+  next.
+
+## What it remembers about players
+
+**On by default.** NeedSense keeps a private record of Need rolls that it judges unfair, and warns
+you, and only you, when one of those players is in your group again.
+
+- **What is recorded.** A Need roll is recorded only when it was unfair under every spec of that
+  player's class: for example the item was a much bigger upgrade for someone else, or no upgrade for
+  anyone. NeedSense cannot see other players' talents on this client, so it gives each player the
+  benefit of the doubt and judges as if they might be any spec of their class. Declared specs
+  (`!ns <spec>`) play no part. Your own Need rolls are marked on the Loot page but never recorded.
+  For each recorded roll it keeps the player's name, class and character ID, the item, the date, the
+  instance, whether they won it, and the numbers that made it unfair. A roll that was won counts
+  more than one that was lost.
+- **For how long.** 90 days. Older rolls are deleted. At most 500 players and 20 rolls per player are
+  kept; the oldest go first. A note you write yourself does not expire.
+- **Who sees it.** Only you. It is kept in your account's saved variables on your PC. It is never
+  posted to group chat, never whispered, and never shared with other NeedSense users or sent
+  anywhere else. Warnings are one line in your own chat when a player with enough recorded rolls
+  (or a note from you) joins your group, once per group, for example
+  `Thorn's past rolls: Needed Gutgore Ripper over an upgrade of at least +22% (Nov 12) and 1 other. /ns rep`.
+  The Group page's Rep column and the Reputation page show the same record.
+- **How to stop it.** `/ns rep off`, or untick "Track Need rolls" in the minimap button's menu. It
+  then records nothing, refreshes nothing and warns about no one. Loot page marks still show: they
+  are what would have been recorded. What is already recorded stays until you delete it.
+  `/ns rep on` turns it back on. NeedSense tells you about all this once, in your own chat, the
+  first time you log in with this version.
+- **How to delete it.** Open the Reputation page (`/ns rep`). **Pardon** beside a roll deletes that
+  one roll; **Pardon all** beside a player deletes the player (after a confirmation); **Clear**, or
+  `/ns rep clear`, deletes every player (after a confirmation). The page also lets you add a short
+  note of your own to a group member or your target; a noted player always warns. Pardoning leaves
+  the Loot page's marks for the current group alone.
 
 ## What it saves
 
 NeedSense saves one table, `NeedSenseDB`, in your account's saved variables: your settings, the
-minimap button's place, whether the first-login notice was shown, and the loot recap of the group
-you are in. The recap, and the other players' names in it, is deleted when you leave the group or
-press **Clear**. Nothing is sent outside the game: the chat lines above and the hidden messages
-between NeedSense users in your group are all that leaves your PC.
+minimap button's place, whether the first-login notices were shown, the loot recap of the group you
+are in, and the Need-roll record above. The recap, and the other players' names in it, is deleted
+when you leave the group or press **Clear**. The Need-roll record outlives the group, for 90 days or
+until you delete it. Nothing is sent outside the game: the chat lines above and the hidden messages
+between NeedSense users in your group are all that leaves your PC, and neither carries anything from
+the Need-roll record.
 
 ## Credits
 
@@ -109,8 +147,9 @@ Then, in game, type `/reload` and then `/ns` to open the window.
 
 - Updating the stat weights (Pawn Forever): [docs/updating-weights.md](docs/updating-weights.md)
 - What the Forever client really does (probe findings): [docs/forever-client-notes.md](docs/forever-client-notes.md)
-- In-game checklists: [docs/in-game-checklist-minimap.md](docs/in-game-checklist-minimap.md) and
-  [docs/in-game-checklist-loot-recap.md](docs/in-game-checklist-loot-recap.md). Neither has been
+- In-game checklists: [docs/in-game-checklist-minimap.md](docs/in-game-checklist-minimap.md),
+  [docs/in-game-checklist-loot-recap.md](docs/in-game-checklist-loot-recap.md) and
+  [docs/in-game-checklist-reputation.md](docs/in-game-checklist-reputation.md). None has been
   run in full yet.
 
 A Python generator builds the stat weights into `Data/`. The decision engine is `Core/`, the game

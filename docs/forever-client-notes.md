@@ -119,6 +119,7 @@ Findings from the live Forever client, one section per design section 8 row. Fil
 - **Finding:** every choice and result arrives as a `CHAT_MSG_LOOT` line carrying `|HlootHistory:<lootHandle>|h[Loot]|h`, where `lootHandle` is `START_LOOT_ROLL`'s third argument. `LOOT_HISTORY_UPDATE_DROP(encounterID, lootHandle)` fires on each choice and `LOOT_ROLLS_COMPLETE(lootHandle)` at the end. The retail-era `LOOT_HISTORY_ROLL_CHANGED`, `LOOT_HISTORY_ROLL_COMPLETE` and `LOOT_HISTORY_FULL_UPDATE` are unknown events in this client. `C_LootHistory` was not called, so whether it exposes the same data is untested.
 - **Evidence:** lines in order for one BoP drop: "<name> has selected Need for: <item>", "<name> has selected Greed for: <item>", "You have selected Greed for: <item>", then "Need Roll - 46 for <item> by <name>", "<name> won: <item>", "<name> receives loot: <item>.". Greed-only drops list each "Greed Roll - N" before the winner. `encounterID` is 0 on trash and a number (424, 425) on bosses.
 - **Decision for Plan 2:** chat parsing with global strings works now and is keyed by `lootHandle`. Probe pass 2: call `C_LootHistory.GetSortedInfoForDrop(encounterID, lootHandle)` on `LOOT_HISTORY_UPDATE_DROP` as a possibly cleaner source.
+- **Reputation tracker (2026-12-06): where `LOOT_ROLLS_COMPLETE` falls is not known.** The evidence lists the chat lines in order but not this event, so it is not known whether it comes before or after the "won" line, and (assumption in `Game/LootLog.lua`) it never comes for a player who was out of loot range. The tracker does not depend on either: it records an offense when the winner line arrives (won, 1.0 points), or `recapSettleSec` (3 s) after the roll is marked done if no winner line has come (lost, 0.5 points). The game tests (`tests/game/test_reptracker.lua`) model three cases: the event before the winner line (`test_complete_before_winner_still_won`), a winner line with no event at all (`test_need_then_judged_then_winner_records_won`), and the event with no winner line (`test_no_winner_records_lost_after_settle`). The event arriving after the winner line is not modelled by a test of its own. Whether the real order is one of those is checked by check 46 below.
 
 ## #9
 
@@ -129,6 +130,7 @@ Findings from the live Forever client, one section per design section 8 row. Fil
 - **Finding:** characters have two-part names ("First Last"). `UnitName` and `UnitFullName` return them as two values, first and last, with the surname in the slot retail uses for the realm. Chat events give the whole name with a space. GUIDs look like `Player-<server id>-<8 hex>`; server ids from 6794 to 6933 appeared among nearby players. Each player kept one GUID through the session (one party member: same GUID on 32 inspects and 32 loot lines). Stability across logouts was not tested.
 - **Evidence:** `/nsprobe guid` on two players: `UnitGUID` returned `Player-6794-…`, and `UnitName` / `UnitFullName` both returned the name split in two. `CHAT_MSG_LOOT` arg 2 is the full spaced name and arg 12 the GUID.
 - **Decision for Plan 2:** key players by GUID. Display name is `first .. " " .. last`; never join the two values with `-` as for realms. Probe pass 2: the same `/nsprobe guid` targets after a relog.
+- **Reputation tracker (2026-12-06): the code relies on this, and it is still an assumption.** `NeedSenseDB.reputation` keys up to 90 days of records by GUID, so a player's GUID must be the same after they log out and in again (and on another day). Only stability within one session was seen (above). If a GUID changed at logout, one player's records would split into several entries and a warning would never fire for them. Check 45 below tests it.
 
 ## #10
 
@@ -390,3 +392,15 @@ The Dungeon Set 1 and 2 pieces (Feralheart, Shadowcraft, Magister's and the rest
 - **Finding:** the client's `LOOT_ROLL_*` globals begin with the history link, so the handle is their first argument: `LOOT_ROLL_WON = "|HlootHistory:%d|h[Loot]|h: %s won: %s"`, `LOOT_ROLL_GREED = "|HlootHistory:%d|h[Loot]|h: %s has selected Greed for: %s"`. LootChat built its patterns as if they were the classic `"%s won: %s"`, so no roll line matched: no choice and no winner was recorded. Fixed: LootChat removes the link from the format as it does from the line. The other nine globals are assumed to follow the same form; LootChat reads either form.
 - **Evidence:** `/dump LOOT_ROLL_WON` and `/dump LOOT_ROLL_GREED` in game (screenshot, 2026-12-03).
 - **Run 6 (2026-12-04):** the other globals have the same form: `LOOT_ROLL_ALL_PASSED = "|HlootHistory:%d|h[Loot]|h: Everyone passed on: %s"`, `LOOT_ROLL_NEED = "|HlootHistory:%d|h[Loot]|h: %s has selected Need for: %s"`, `LOOT_ROLL_ROLLED_NEED = "|HlootHistory:%d|h[Loot]|h: Need Roll - %d for %s by %s"` (probe/41.png). The posted recap names winners again (probe/42.png).
+
+### Reputation tracker checks
+
+For the private Need-roll record, the Reputation page, the warnings and the Group page's Rep column. The step-by-step version, with what to click and look for, is [in-game-checklist-reputation.md](in-game-checklist-reputation.md). These two are the client facts the tracker relies on; neither has been seen yet, so each is an assumption until a Finding is written.
+
+**45.** **Action:** `/nsprobe guid` on a group member (or target them and `/run print(UnitGUID("target"))`), have them log out and back in, then read it again; do it once more on another day. **Expected:** the same GUID every time. Send back: the GUID before and after (the characters after `Player-`; they are the player's, so do not post them publicly).
+- **Finding:**
+- **Evidence:**
+
+**46.** **Action:** let a Need roll end with a winner, once while you are in loot range and once while you stand outside it. Use `/run` to print the time of each event, or read the order from a probe log: `LOOT_ROLLS_COMPLETE`, the `won:` line and the `receives loot:` line. **Expected:** the tracker records the offense at the `won:` line whichever comes first. Out of range, `LOOT_ROLLS_COMPLETE` may never arrive; the `won:` line must still settle the roll. Send back: the order seen in each case.
+- **Finding:**
+- **Evidence:**
