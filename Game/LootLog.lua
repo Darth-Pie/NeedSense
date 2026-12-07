@@ -620,7 +620,10 @@ function LootLog.Clears() return clears end
 -- as plain text, Format.Verdict's lines joined with " / ", each without its
 -- leading "[NeedSense] ", no marks; left unset when there is nothing to say.
 -- `saidNameless` is the same lines with each player's name replaced by a token
--- (Report.Tokenize); `said` is never searched for names.
+-- (Report.Tokenize); `said` is never searched for names. The report link's
+-- captures (saidNameless, read, gearAt, each set once) come after the Needs are
+-- judged and are each guarded on their own: one that throws is reported and
+-- left unset, and the marks, the other captures and changed() still happen.
 local function saidOf(verdict, nameOf)
   local parts = {}
   for _, line in ipairs(ns.Format.Verdict(verdict, ns.Data, nameOf)) do
@@ -663,6 +666,18 @@ local function keepGear(run, players)
   return at
 end
 
+-- record[key] = fn(...) unless it is set already. A throw is reported and leaves it unset: the report captures are
+-- extra, so one that fails never keeps the roll's marks, another capture or changed() from happening.
+local function capture(record, key, fn, ...)
+  if record[key] ~= nil then return end
+  local ok, value = pcall(fn, ...)
+  if ok then record[key] = value else report(value) end
+end
+
+local function saidNamelessOf(verdict, players)
+  return saidOf(verdict, ns.Report.Tokenize(players))
+end
+
 function LootLog.Judged(handle, verdict, players)
   if not ready() then return end
   local k = keyOf(handle)
@@ -674,12 +689,13 @@ function LootLog.Judged(handle, verdict, players)
   local j = judged[k]
   if record.gains == nil then record.gains = ns.LootMarks.Gains(j.verdict.item, j.players, ns.Data) end
   if record.said == nil then record.said = saidOf(j.verdict) end
-  if record.saidNameless == nil then record.saidNameless = saidOf(j.verdict, ns.Report.Tokenize(j.players)) end
-  if record.read == nil then record.read = readOf(j.verdict.item) end
-  if record.gearAt == nil then record.gearAt = keepGear(run, j.players) end
   for guid, c in pairs(record.choices) do
     if c.choice == "need" then needChosen(record, run, k, guid) end
   end
+  -- the report link's captures (final review F5: after the marks, each guarded on its own)
+  capture(record, "saidNameless", saidNamelessOf, j.verdict, j.players)
+  capture(record, "read", readOf, j.verdict.item)
+  capture(record, "gearAt", keepGear, run, j.players)
   if record.done then judged[k] = nil end
   changed()
 end

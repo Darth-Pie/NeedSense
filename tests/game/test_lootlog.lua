@@ -492,6 +492,30 @@ function TestLootLog:test_judged_sets_gains_and_marks()
   lu.assertNil(runs()[1].rolls[2].marks)
 end
 
+-- Final review F5: the report captures (nameless advice, the item as read, gear) come after the roll's marks and are
+-- guarded on their own: one that throws is reported, and the marks, the other captures and changed() still happen.
+function TestLootLog:test_a_failing_report_capture_keeps_the_marks()
+  self.ns.Data = F.data
+  local players = { mage(KAE, "Kaelith", 2), lock(ZED, "Zed Ironfoot", 22) }
+  open(1, 100, PANTS_API)
+  chat("100", "Kaelith has selected Need for: " .. PANTS_CHAT, KAE)
+  chat("100", "Zed Ironfoot has selected Need for: " .. PANTS_CHAT, ZED)
+  chat("100", "Zed Ironfoot won: " .. PANTS_CHAT, ZED) -- settled before the verdict: a mark is recorded at once
+  local changes = 0
+  self.ns.LootLog.OnChange(function() changes = changes + 1 end)
+  self.ns.Report.Tokenize = function() error("tokenize failed") end
+  judgeWith(self.ns, 100, robe(), players) -- no error escapes the callback
+  local rec = onlyRecord()
+  lu.assertEquals(rec.marks[KAE].type, "BIGGER_UPGRADE")
+  lu.assertEquals(changes, 1)
+  lu.assertEquals(#WOW.errors, 1)
+  lu.assertStrContains(tostring(WOW.errors[1]), "tokenize failed")
+  lu.assertNil(rec.saidNameless)
+  lu.assertNotNil(rec.said)
+  lu.assertNotNil(rec.read, "the other captures still happen")
+  lu.assertNotNil(rec.gearAt)
+end
+
 function TestLootLog:test_mark_when_need_arrives_after_judging()
   self.ns.Data = F.data
   join({ SELF, ZED, KAE, GROK })
