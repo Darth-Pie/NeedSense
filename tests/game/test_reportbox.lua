@@ -404,7 +404,7 @@ function TestReportBox:test_box_keeps_its_roll_when_the_group_breaks_up()
   lu.assertEquals(NeedSenseDB.loot.runs, {})
   lu.assertEquals(#NeedSenseDB.loot.past, 2, "control: both runs were copied")
   lu.assertTrue(box():IsShown())
-  lu.assertEquals(makeLink(), before)
+  lu.assertEquals(makeLink(), before) -- the same link, so not counted again
   -- the page now draws only Past runs; the same roll there makes the same link
   openAll(self.ns)
   local rows = rowsOf(RIPPER)
@@ -413,7 +413,7 @@ function TestReportBox:test_box_keeps_its_roll_when_the_group_breaks_up()
   rows[1].report:Click()
   typeReason("same text")
   lu.assertEquals(makeLink(), before)
-  lu.assertEquals(NeedSenseDB.reportDay[SELF], { day = TODAY, count = 3 })
+  lu.assertEquals(NeedSenseDB.reportDay[SELF], { day = TODAY, count = 2 })
   lu.assertEquals(WOW.errors, {})
 end
 
@@ -427,7 +427,64 @@ function TestReportBox:test_box_keeps_its_roll_through_a_hidden_interface()
   f:GetScript("OnHide")(f) -- the fake hides no children with a parent, so run what the client runs
   lu.assertTrue(f:IsShown(), "control: only the script ran")
   lu.assertEquals(makeLink(), before)
-  lu.assertEquals(NeedSenseDB.reportDay[SELF], { day = TODAY, count = 2 })
+  lu.assertEquals(NeedSenseDB.reportDay[SELF], { day = TODAY, count = 1 }) -- the same link counts once
+  lu.assertEquals(WOW.errors, {})
+end
+
+-- Make link pressed again with nothing changed (a double click, say) keeps the link shown and counts nothing, also
+-- past midnight. A new reason is a new link and counts; so is a link that says something new because a setting
+-- changed with the box open.
+function TestReportBox:test_make_link_again_with_nothing_changed_counts_nothing()
+  NeedSenseDB.reportDay = { [ALT] = { day = TODAY, count = 19 }, [SELF] = { day = TODAY, count = 4 } }
+  reportRow(self.ns, RIPPER)
+  typeReason("looks wrong")
+  local url = makeLink()
+  lu.assertNotEquals(url, "")
+  lu.assertEquals(NeedSenseDB.reportDay[SELF], { day = TODAY, count = 5 })
+  WOW.state(box().url).highlighted = false
+  lu.assertEquals(makeLink(), url)
+  lu.assertEquals(makeLink(), url)
+  lu.assertTrue(WOW.state(box().url).highlighted, "shown selected again")
+  lu.assertEquals(NeedSenseDB.reportDay[SELF], { day = TODAY, count = 5 })
+  typeReason("looks wrong to me")
+  local other = makeLink()
+  lu.assertNotEquals(other, url)
+  lu.assertEquals(NeedSenseDB.reportDay[SELF], { day = TODAY, count = 6 })
+  -- the problem box
+  self.ns.ReportBox.OpenProblem()
+  typeReason("a problem")
+  local problem = makeLink()
+  lu.assertEquals(makeLink(), problem)
+  lu.assertEquals(NeedSenseDB.reportDay[SELF], { day = TODAY, count = 7 })
+  WOW.slash("/ns announce off")
+  local changed = makeLink()
+  lu.assertNotEquals(changed, problem)
+  lu.assertStrContains(field(changed, "details"), "posting off")
+  lu.assertEquals(NeedSenseDB.reportDay, { [ALT] = { day = TODAY, count = 19 }, [SELF] = { day = TODAY, count = 8 } })
+  -- past midnight, the link already shown is still the same link
+  WOW.advance(DAY)
+  lu.assertEquals(makeLink(), changed)
+  lu.assertEquals(NeedSenseDB.reportDay, { [ALT] = { day = TODAY, count = 19 }, [SELF] = { day = TODAY, count = 8 } })
+  lu.assertEquals(WOW.errors, {})
+end
+
+-- A refused press right after the 20th link (a double click on it, say) leaves that link in place: it was counted.
+function TestReportBox:test_a_refused_press_keeps_the_twentieth_link()
+  NeedSenseDB.reportDay = { [ALT] = { day = TODAY, count = 3 }, [SELF] = { day = TODAY, count = 19 } }
+  reportRow(self.ns, RIPPER)
+  typeReason("the twentieth")
+  local url = makeLink()
+  lu.assertNotEquals(url, "")
+  lu.assertFalse(box().message:IsShown())
+  lu.assertEquals(makeLink(), url)
+  lu.assertEquals(makeLink(), url)
+  lu.assertTrue(box().message:IsShown(), "the cap is said")
+  lu.assertEquals(NeedSenseDB.reportDay, { [ALT] = { day = TODAY, count = 3 }, [SELF] = { day = TODAY, count = 20 } })
+  -- a new reason: the old link goes (it no longer says what the box says), and the new one is refused
+  typeReason("a twenty-first")
+  lu.assertEquals(box().url:GetText(), "")
+  lu.assertEquals(makeLink(), "")
+  lu.assertEquals(NeedSenseDB.reportDay, { [ALT] = { day = TODAY, count = 3 }, [SELF] = { day = TODAY, count = 20 } })
   lu.assertEquals(WOW.errors, {})
 end
 
@@ -437,9 +494,15 @@ function TestReportBox:test_daily_cap_stops_at_twenty()
   local cap = self.ns.Defaults.reportDailyCap
   lu.assertEquals(cap, 20)
   reportRow(self.ns, RIPPER)
-  for i = 1, cap - 5 do lu.assertNotEquals(makeLink(), "", "roll link " .. i) end
+  for i = 1, cap - 5 do -- each with its own reason: the same link again is not counted again
+    typeReason("reason " .. i)
+    lu.assertNotEquals(makeLink(), "", "roll link " .. i)
+  end
   self.ns.ReportBox.OpenProblem() -- the problem box counts toward the same 20
-  for i = cap - 4, cap do lu.assertNotEquals(makeLink(), "", "problem link " .. i) end
+  for i = cap - 4, cap do
+    typeReason("reason " .. i)
+    lu.assertNotEquals(makeLink(), "", "problem link " .. i)
+  end
   lu.assertEquals(NeedSenseDB.reportDay, { [SELF] = { day = TODAY, count = 20 } })
   -- the 21st, from either box: the cap text, no link, nothing counted
   for _, open in ipairs({ function() reportRow(self.ns, HELM) end, function() self.ns.ReportBox.OpenProblem() end }) do
@@ -461,7 +524,11 @@ function TestReportBox:test_daily_cap_stops_at_twenty()
   self.ns = reboot(ALT, DAY)
   self.ns.ReportBox.OpenProblem()
   lu.assertFalse(box().message:IsShown())
-  for i = 1, cap do lu.assertNotEquals(makeLink(), "", "second character, link " .. i) end
+  for i = 1, cap do
+    typeReason("reason " .. i)
+    lu.assertNotEquals(makeLink(), "", "second character, link " .. i)
+  end
+  typeReason("one more")
   lu.assertEquals(makeLink(), "")
   lu.assertEquals(NeedSenseDB.reportDay, { [SELF] = { day = TOMORROW, count = 1 }, [ALT] = { day = TOMORROW, count = 20 } })
 end
@@ -498,6 +565,7 @@ function TestReportBox:test_a_save_without_or_with_a_broken_report_day()
   self.ns.ReportBox.OpenProblem()
   for i, case in ipairs(cases) do
     NeedSenseDB.reportDay = copy(case[1])
+    typeReason("case " .. i) -- a new link each time
     lu.assertNotEquals(makeLink(), "", "case " .. i)
     lu.assertEquals(NeedSenseDB.reportDay, case[2], "case " .. i)
   end

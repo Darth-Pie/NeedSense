@@ -22,8 +22,11 @@ local _, ns = ...
 -- date("%Y-%m-%d"), count }. The saved variables are account-wide, so the key keeps each character's count apart.
 -- Report never reads it: it stays on the PC. Its one writer is a link made, from either box: count + 1, counted from
 -- 0 on another day or over an entry that isn't a readable count. With Defaults.reportDailyCap links made today the box
--- shows the cap text (when it opens, and on Make link) and makes none. A refused Make link, typing, opening, closing,
--- and a Make link that builds no URL (no such roll, or an error, which goes to the error handler) write nothing.
+-- shows the cap text (when it opens, and on Make link) and makes none; a link already shown stays (it was counted). A
+-- Make link that gives the link already shown (pressed again with nothing changed: the same roll, reason and context)
+-- shows it selected again and counts nothing; a new reason, or a setting that changes what the link says, makes a new
+-- link that counts. A refused Make link, typing, opening, closing, and a Make link that builds no URL (no such roll,
+-- or an error, which goes to the error handler) write nothing.
 local ReportBox = {}
 ns.ReportBox = ReportBox
 
@@ -140,8 +143,7 @@ end
 local function makeLink(f)
   local day = today()
   if atCap(day) then
-    setLink(f, nil)
-    showCap(f, true)
+    showCap(f, true) -- a link already shown was counted when it was made: it stays
     return
   end
   showCap(f, false)
@@ -152,7 +154,7 @@ local function makeLink(f)
     setLink(f, nil)
     return
   end
-  countLink(day)
+  if url ~= f.link then countLink(day) end -- the link already shown, made again: counted once
   setLink(f, url)
 end
 

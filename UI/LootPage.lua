@@ -14,9 +14,10 @@ local _, ns = ...
 --   above, count its rolls, rolls in the copy's order. A past roll is drawn like a current one with "Player N" for
 --   every name and no marks (a copy has none, and no boss either, so its rolls are not split into sections).
 --   roll = { item = link, itemName, said, winner = { name, choice, roll, gainText } | nil, result, done, marks = { { name,
---   text } }, others, report }. report = { run = the run table, index } for a current-run roll (the Report link reports
---   Report.NamelessRun(run)'s roll at that index: NamelessRun keeps the run's rolls index for index), or { past = the
---   copy, index } for a past one.
+--   text } }, others, report }. report = { record } for a current-run roll (the Report link finds the record in
+--   LootLog.Runs() when clicked and reports Report.NamelessRun(its run)'s roll at its index then: NamelessRun keeps a
+--   run's rolls index for index), or { past = the copy, index } for a past one (reported while the copy is still in
+--   LootLog.Past()). A roll or copy that has left the log by the click opens nothing.
 --   said: "NeedSense: <the advice's first line, shortened>", never worded as if it was said in chat (the log keeps the
 --   advice even when it was not posted); "BoE . not announced" for a BoE item; nil without advice.
 --   gainText: "+22%", "empty slot", "can't use" or "?" (went unchecked, or no snapshot: a merged record).
@@ -273,7 +274,7 @@ local function runModel(run)
     end
     g.last = i
     local roll = rollOf(record)
-    roll.report = { run = run, index = i }
+    roll.report = { record = record }
     g.rolls[#g.rolls + 1] = roll
     if me and record.winner == me then mine = mine + 1 end
   end
@@ -548,12 +549,35 @@ local function hideTooltip()
   if GameTooltip then GameTooltip:Hide() end
 end
 
--- The Report link: the roll the row draws, nameless (a current run's roll through Report.NamelessRun, made now).
+-- The Report link: the roll the row draws, nameless, found in the log as it is now. The page redraws at most once per
+-- REDRAW_SEC, so the log can change under a drawn row (a trim, a record moved or put in mid-run, a Clear, a prune):
+-- a current roll is found by identity among LootLog.Runs()' rolls and reported through Report.NamelessRun of the run
+-- holding it now; a past roll's copy must still be in LootLog.Past() (a copy's rolls never change). A roll or copy
+-- that has left the log opens nothing; the redraw is at most REDRAW_SEC away.
+local function currentRoll(record)
+  for _, run in ipairs(ns.LootLog.Runs()) do
+    for i, r in ipairs(run.rolls) do
+      if r == record then return run, i end
+    end
+  end
+end
+
+local function pastKept(copy)
+  for _, c in ipairs(ns.LootLog.Past()) do
+    if c == copy then return true end
+  end
+  return false
+end
+
 local function openReport(self)
   local target = self.target
   if not target or not ns.ReportBox then return end
-  local past = target.past or ns.Report.NamelessRun(target.run)
-  ns.ReportBox.OpenRoll(past, target.index)
+  if target.past then
+    if pastKept(target.past) then ns.ReportBox.OpenRoll(target.past, target.index) end
+    return
+  end
+  local run, i = currentRoll(target.record)
+  if run then ns.ReportBox.OpenRoll(ns.Report.NamelessRun(run), i) end
 end
 
 local function newReportLink(row)
@@ -778,7 +802,7 @@ function LootPage.Render(page)
 
   for i = nRow + 1, #page.rows do
     page.rows[i]:Hide()
-    page.rows[i].report.target = nil -- a hidden row keeps no run alive
+    page.rows[i].report.target = nil -- a hidden row keeps no roll alive
   end
   for i = nHead + 1, #page.heads do page.heads[i]:Hide() end
   page.child:SetHeight(math.max(1, y))

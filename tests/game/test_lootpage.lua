@@ -698,3 +698,165 @@ function TestLootPage:test_copy_and_post_ignore_past_runs()
   page().copy:Click()
   lu.assertStrContains(WOW.printed[#WOW.printed], "Nothing to copy yet.")
 end
+
+-- Stale rows (Task 5 review): the page redraws at most once a second, so a row can be clicked after the log changed
+-- under it. A Report link finds its roll in the log by identity when clicked, so a trim (recapMaxRolls), a shared
+-- record put in mid-run (Merge), a Clear or a prune inside that second never make it report another roll; a roll or
+-- past run that has left the log opens nothing.
+
+local A, B, C, D, E = link(71001, "Alpha Blade"), link(71002, "Beta Boots"), link(71003, "Gamma Gloves"),
+  link(71004, "Delta Drape"), link(71005, "Epsilon Edge")
+
+-- A fresh log in a Maraudon group, filled through the client's roll events.
+local function liveGroup()
+  local ns = WOW.boot()
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  WOW.zone.instance, WOW.zone.name = "Maraudon", "Maraudon"
+  WOW.group = { raid = false, members = {
+    member("player", SELF, "Leaf", "DRUID"),
+    member("party1", ZED, "Zed", "WARRIOR"),
+    member("party2", KAE, "Kaelith", "MAGE"),
+  } }
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  return ns
+end
+
+local function openRoll(rollID, item)
+  WOW.rolls[rollID] = { link = item, name = "item", quality = 3, bop = true }
+  WOW.fire("START_LOOT_ROLL", rollID, 60000, 100 + rollID)
+end
+
+local function drawnItems()
+  local out = {}
+  for i, r in ipairs(shown(page().rows)) do out[i] = r.item:GetText() end
+  return out
+end
+
+-- The `n`th shown row drawing `item` (the first by default).
+local function rowFor(item, n)
+  local seen = 0
+  for _, r in ipairs(shown(page().rows)) do
+    if r.item:GetText() == item then
+      seen = seen + 1
+      if seen == (n or 1) then return r end
+    end
+  end
+end
+
+local function graded(item) return "Graded wrong: " .. item:match("%[(.-)%]") .. " (" .. item:match("item:(%d+)") .. ")" end
+
+-- Clicks a row's Report link and makes the link: its title, or nil when no box opened.
+local function reportTitle(row)
+  lu.assertNotNil(row, "no such row")
+  if _G.NeedSenseReport then NeedSenseReport:Hide() end
+  row.report:Click()
+  if not (_G.NeedSenseReport and NeedSenseReport:IsShown()) then return nil end
+  NeedSenseReport.make:Click()
+  return titleOf(NeedSenseReport.url:GetText())
+end
+
+function TestLootPage:test_stale_row_after_a_trim_within_the_redraw_hold()
+  local ns = liveGroup()
+  lu.assertTrue(ns.Settings.Set("recapMaxRolls", 3))
+  openRoll(1, A)
+  openRoll(2, B)
+  openRoll(3, C)
+  ns.Hub.Show("Loot")
+  unfoldAll()
+  WOW.advance(2)
+  openRoll(4, D) -- after a quiet second: drawn at once (Alpha trimmed)
+  openRoll(5, E) -- inside the hold: not drawn yet (Beta trimmed)
+  lu.assertEquals(drawnItems(), { B, C, D }, "control: the rows are a step behind the log")
+  lu.assertEquals(reportTitle(rowFor(C)), graded(C))
+  lu.assertEquals(reportTitle(rowFor(D)), graded(D))
+  lu.assertNil(reportTitle(rowFor(B)), "Beta has left the log")
+  WOW.advance(1)
+  lu.assertEquals(drawnItems(), { C, D, E })
+  lu.assertEquals(reportTitle(rowFor(E)), graded(E))
+  lu.assertEquals(WOW.errors, {})
+end
+
+function TestLootPage:test_stale_row_after_a_merge_within_the_redraw_hold()
+  local ns = liveGroup()
+  openRoll(1, A)
+  WOW.advance(10)
+  openRoll(2, B)
+  openRoll(3, C)
+  ns.Hub.Show("Loot")
+  unfoldAll()
+  WOW.advance(2)
+  openRoll(4, D) -- drawn at once
+  -- inside the hold: another NeedSense user's record of a roll opened between Alpha and Beta goes in before Beta
+  lu.assertEquals(ns.LootLog.Merge("Maraudon", { { handle = 900, itemLink = E, openedAt = WOW.epoch + 5, winner = ZED,
+    choices = {} } }), 1)
+  local live = {}
+  for i, r in ipairs(NeedSenseDB.loot.runs[#NeedSenseDB.loot.runs].rolls) do live[i] = r.itemLink end
+  lu.assertEquals(live, { A, E, B, C, D }, "control: put in mid-run")
+  lu.assertEquals(drawnItems(), { A, B, C, D }, "control: not drawn yet")
+  for _, item in ipairs({ A, B, C, D }) do lu.assertEquals(reportTitle(rowFor(item)), graded(item)) end
+  lu.assertEquals(WOW.errors, {})
+end
+
+-- A finished boss dropping again is a reset: its new loot moves to a new run of the same name (LootLog's tie). The
+-- row drawn under the old run reports the roll from the run holding it now.
+function TestLootPage:test_stale_row_after_a_reset_moves_its_roll_within_the_redraw_hold()
+  local ns = liveGroup()
+  openRoll(1, A)
+  WOW.fire("LOOT_HISTORY_UPDATE_DROP", 425, 101)
+  WOW.fire("LOOT_ROLLS_COMPLETE", 101)
+  WOW.advance(ns.Defaults.recapSettleSec + 1)
+  lu.assertEquals(NeedSenseDB.loot.runs[1].finished, { [425] = true }, "control: Celebras is finished")
+  ns.Hub.Show("Loot")
+  unfoldAll()
+  WOW.advance(2)
+  openRoll(2, B) -- drawn at once, under the first run
+  WOW.fire("LOOT_HISTORY_UPDATE_DROP", 425, 102) -- inside the hold: Celebras again, so Beta moves to a new run
+  lu.assertEquals(#NeedSenseDB.loot.runs, 2)
+  lu.assertEquals(NeedSenseDB.loot.runs[2].rolls[1].itemLink, B, "control: moved")
+  lu.assertEquals(drawnItems(), { A, B }, "control: not drawn yet (Beta still under the first run's Other)")
+  lu.assertEquals(reportTitle(rowFor(B)), graded(B))
+  lu.assertEquals(reportTitle(rowFor(A)), graded(A))
+  lu.assertEquals(WOW.errors, {})
+end
+
+function TestLootPage:test_stale_rows_after_a_clear_within_the_redraw_hold_open_nothing()
+  local ns = liveGroup()
+  NeedSenseDB.loot.past = { pastCopy(ns, fixtureRuns()[1]) } -- Zul'Farrak: the Cloak
+  openRoll(1, A)
+  ns.Hub.Show("Loot")
+  unfoldAll()
+  WOW.advance(2)
+  openRoll(2, B) -- drawn at once
+  page().clear:Click() -- inside the hold: not drawn yet
+  lu.assertEquals(NeedSenseDB.loot.runs, {})
+  lu.assertEquals(NeedSenseDB.loot.past, {})
+  lu.assertEquals(drawnItems(), { A, B, CLOAK }, "control: the rows are a step behind the log")
+  for _, item in ipairs({ A, B, CLOAK }) do lu.assertNil(reportTitle(rowFor(item)), item) end
+  WOW.advance(1)
+  lu.assertEquals(drawnItems(), {})
+  lu.assertEquals(WOW.errors, {})
+end
+
+-- A past run's rows report from their stored copy, whose rolls never change: a prune keeps or drops whole copies.
+function TestLootPage:test_stale_past_rows_after_a_prune_within_the_redraw_hold()
+  local ns = liveGroup()
+  ns.Defaults.reportPastRuns = 2
+  local runs = fixtureRuns()
+  local zf, mar = pastCopy(ns, runs[1], WOW.epoch - 7200), pastCopy(ns, runs[2], WOW.epoch - 3600)
+  NeedSenseDB.loot.past = { zf, mar }
+  openRoll(1, A)
+  ns.Hub.Show("Loot")
+  unfoldAll()
+  WOW.advance(2)
+  openRoll(2, B) -- drawn at once
+  WOW.fire("GROUP_LEFT") -- inside the hold: the run is copied, and the oldest copy (Zul'Farrak) is pruned
+  lu.assertEquals(#NeedSenseDB.loot.past, 2)
+  lu.assertIs(NeedSenseDB.loot.past[1], mar, "control: Maraudon's copy kept")
+  lu.assertEquals(drawnItems(), { A, B, RIPPER, PANTS, CLOAK, RING, CLOAK }, "control: the rows are a step behind")
+  for _, item in ipairs({ RIPPER, PANTS, CLOAK, RING }) do
+    lu.assertEquals(reportTitle(rowFor(item)), graded(item), "kept copy: " .. item)
+  end
+  lu.assertNil(reportTitle(rowFor(CLOAK, 2)), "pruned copy")
+  lu.assertNil(reportTitle(rowFor(A)), "copied out of the current runs")
+  lu.assertEquals(WOW.errors, {})
+end
