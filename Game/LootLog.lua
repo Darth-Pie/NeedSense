@@ -9,6 +9,11 @@ local addonName, ns = ...
 --   record = { handle, itemLink, bop, encounterID, openedAt, choices = { [guid] =
 --              { name, class, choice = "need"|"greed"|"pass"|nil, roll } },
 --              winner = guid|nil, done, gains, said, marks, shared }
+--   A master-loot award (master-loot design 6.4) is a record too, with
+--   master = true, looter = the master looter's GUID (nil when it could not be
+--   resolved), winner = the recipient, choices = { [recipient] = { name, class } },
+--   done from the start and no encounterID; a mark on it is the looter's and
+--   carries asLooter = true. The recipient is never marked.
 -- startedAt and openedAt are time() (wall clock, they outlive a reload).
 -- gains: LootMarks.Gains' rows for the roll's snapshot. marks: [guid] = { type,
 -- rollerGain, best, why } (ruling 7), copied from the offense the every-spec
@@ -24,6 +29,9 @@ local addonName, ns = ...
 -- and LOOT_HISTORY_UPDATE_DROP give numbers, LootChat.Parse a string ("100").
 -- Every reader and writer goes through keyOf. Handle 0 ("Everyone passed on:")
 -- keys nothing: that line finds the newest run's open record by item id.
+-- An award's key is negative: NeedSenseDB.loot.nextAward holds the last one
+-- used (nil or anything but a negative integer reads as 0), and the next is one
+-- below it, skipping a key the runs or `forgotten` hold.
 -- Items are compared by item id (chat links are colour-wrapped and differ from
 -- the roll API's), never by link string.
 --
@@ -32,7 +40,22 @@ local addonName, ns = ...
 --     the record, the rest fill it; each fills only what is still missing (a
 --     repeated event keeps the earlier data, Review Focus 2). A "won" line that
 --     sets the winner also marks the record done (final review 2: out of loot
---     range LOOT_ROLLS_COMPLETE never comes).
+--     range LOOT_ROLLS_COMPLETE never comes). Under master loot
+--     (MasterLoot.State().master, read per event) only START_LOOT_ROLL creates:
+--     a history drop or a roll line fills a record that exists and creates none
+--     (master-loot design 6.5).
+--   CHAT_MSG_LOOT's receive line ("X receives loot: <item>.", design 6.4), taken
+--     before any handle lookup. Under master loot, in a group, once the item is
+--     read and MasterLoot.Counts it, the line creates one award record (above)
+--     with gains, said, saidNameless, read and gearAt from
+--     MasterLoot.Present(Players.Snapshot()). When the looter is known and is not
+--     the recipient, EverySpec.JudgeAward judges it: a bad award marks the looter
+--     and calls RepTracker.Recorded under the looter, won = true, asLooter =
+--     true. Not an award: the line a roll's winner line announced (same item and
+--     player within mlReceivedSec, used up on arrival whatever the method), and
+--     the player's own line while their loot window is open unless they are the
+--     master looter. A failure judging or recording is reported and the record
+--     stays. MasterLoot.NoteAdvised(itemID), when it exists, hears of each award.
 --   LootLog.Judged (the judge callback), LOOT_ROLLS_COMPLETE, ENCOUNTER_END
 --     (guarded, P47): update a record or run that exists, never create one.
 --   The settle (winner line or settle timer, below): sets marks on a record
@@ -120,6 +143,7 @@ local GLOBALS = {
   "LOOT_ROLL_NEED", "LOOT_ROLL_NEED_SELF", "LOOT_ROLL_GREED", "LOOT_ROLL_GREED_SELF",
   "LOOT_ROLL_PASSED", "LOOT_ROLL_PASSED_SELF", "LOOT_ROLL_ROLLED_NEED", "LOOT_ROLL_ROLLED_GREED",
   "LOOT_ROLL_WON", "LOOT_ROLL_YOU_WON", "LOOT_ROLL_ALL_PASSED",
+  "LOOT_ITEM", "LOOT_ITEM_SELF", -- the receive lines (master-loot design 6.4)
 }
 
 -- what a parsed line's kind sets as the choice
@@ -140,6 +164,7 @@ local pending = {}     -- [handle] = { [guid] = { offense, name, class } }
 local fed = {}         -- [handle] = { [guid] = true }: that Need was judged
 local settled = {}     -- [handle] = "won" | "lost"
 local runState = setmetatable({}, { __mode = "k" }) -- [run] = EverySpec.NewRun()
+local received = {}    -- ["itemID:guid"] = time() a roll's winner line named that player: memory only
 local patterns
 
 local function report(err) geterrorhandler()(err) end
@@ -700,6 +725,94 @@ function LootLog.Judged(handle, verdict, players)
   changed()
 end
 
+-- Master-loot awards (master-loot design 6.4; see the header) --------------------------------------
+
+-- true when the receive line of item `id` for `guid` is the one a roll's winner line announced less than
+-- mlReceivedSec ago; that entry is used up, and older ones go.
+local function rollsOwnLine(id, guid)
+  local t = now()
+  if not t then return false end
+  local window = tonumber(ns.Defaults.mlReceivedSec) or 0
+  for key, at in pairs(received) do
+    if t - at > window then received[key] = nil end
+  end
+  if not id or not guid then return false end
+  local key = id .. ":" .. guid
+  local at = received[key]
+  received[key] = nil
+  return at ~= nil
+end
+
+-- The next award key: one below loot.nextAward (read as 0 unless a negative integer), skipping a key the
+-- runs or forgotten hold; saved back as the last key used.
+local function awardKey(loot)
+  local n = tonumber(loot.nextAward)
+  if not n or n ~= math.floor(n) or n > 0 or n < -2 ^ 31 then n = 0 end
+  repeat n = n - 1 until not find(n) and not forgotten[n]
+  loot.nextAward = n
+  return n
+end
+
+-- Judges the award `record` (its winner the recipient): a bad award marks the master looter (asLooter) and
+-- goes to the reputation recorder under the looter, won = true. The recipient is never marked or recorded.
+local function judgeAward(record, run, item, players, looter)
+  local offense = ns.EverySpec.JudgeAward(item, players, record.winner, ns.Data,
+    { time = now(), instance = run.instance }, {})
+  if not offense then return end
+  offense.won, offense.asLooter = true, true
+  record.marks = record.marks or {}
+  record.marks[looter] = { type = offense.type, rollerGain = offense.rollerGain, best = copyBest(offense.best),
+    why = offense.why, asLooter = true }
+  local p = snapshotOf(players, looter) or ns.Roster.Members()[looter]
+  local ok, err = pcall(ns.RepTracker.Recorded, looter, p and p.name, p and p.class, offense)
+  if not ok then report(err) end
+end
+
+-- The read item of an award line: a done record of the award when it counts (see the header).
+local function recordAward(state, link, guid, name, class, item)
+  if not ready() or not IsInGroup() or not ns.MasterLoot.Counts(item, state) then return end
+  local record, run = create(awardKey(store()))
+  record.master, record.looter = true, state.looter
+  record.itemLink, record.bop = link, item.bop == true
+  record.winner, record.done = guid, true
+  choiceEntry(record, guid, name, class)
+  local players = ns.MasterLoot.Present(ns.Players.Snapshot())
+  local ok, verdict = pcall(ns.Rank.Evaluate, item, players, ns.Data)
+  if not ok then report(verdict) end
+  capture(record, "gains", ns.LootMarks.Gains, item, players, ns.Data)
+  if ok then
+    capture(record, "said", saidOf, verdict)
+    capture(record, "saidNameless", saidNamelessOf, verdict, players)
+  end
+  if state.looter and state.looter ~= guid then
+    local judgedOk, err = pcall(judgeAward, record, run, item, players, state.looter)
+    if not judgedOk then report(err) end
+  end
+  capture(record, "read", readOf, item)
+  capture(record, "gearAt", keepGear, run, players)
+  local note = ns.MasterLoot.NoteAdvised
+  if type(note) == "function" then
+    local noted, err = pcall(note, itemIdOf(link))
+    if not noted then report(err) end
+  end
+  changed()
+end
+
+-- A receive line (`p` parsed, `guid` its arg 12): the loot method is read now, on the line's arrival.
+local function onReceive(p, guid)
+  if not IsInGroup() then return end
+  local g, name, class = actorOf(p, guid)
+  local link = text(p.item)
+  if not g or not link then return end
+  if rollsOwnLine(itemIdOf(link), g) then return end
+  local state = ns.MasterLoot.State()
+  if not state.master then return end
+  if p.self and ns.MasterLoot.LootWindowOpen() and state.looter ~= g then return end -- the player's own looting
+  ns.ItemReader.Read(link, function(item)
+    if item then recordAward(state, link, g, name, class, item) end
+  end)
+end
+
 local function copyChoices(choices)
   local out = {}
   if type(choices) ~= "table" then return out end
@@ -954,7 +1067,8 @@ ns.Addon.On("LOOT_HISTORY_UPDATE_DROP", function(encounterID, lootHandle)
   if not ready() then return end
   local k = keyOf(lootHandle)
   if not k then return end
-  local record, run, created = obtain(k)
+  local record, run, created
+  if ns.MasterLoot.State().master then record, run = find(k) else record, run, created = obtain(k) end
   if not record then return end
   local enc = tonumber(encounterID)
   local tied = record.encounterID == nil and enc ~= nil
@@ -966,10 +1080,12 @@ ns.Addon.On("CHAT_MSG_LOOT", function(line, _, _, _, _, _, _, _, _, _, _, guid)
   if not ready() or not ns.Addon.Readable(line) then return end
   local p = ns.LootChat.Parse(line, chatPatterns())
   if not p then return end
+  if p.kind == "receive" then return onReceive(p, guid) end -- before any handle: one on it is ignored
   if p.kind == "allPassed" then return allPassed(p.item) end
   local k = keyOf(p.handle)
   if not k then return end
-  local record, run = obtain(k)
+  local record, run
+  if ns.MasterLoot.State().master then record, run = find(k) else record, run = obtain(k) end
   if not record then return end
   if record.itemLink == nil then record.itemLink = text(p.item) end
   local g, name, class = actorOf(p, guid)
@@ -978,6 +1094,8 @@ ns.Addon.On("CHAT_MSG_LOOT", function(line, _, _, _, _, _, _, _, _, _, _, guid)
     if p.kind == "won" then
       if record.winner == nil then
         record.winner = g
+        local id = itemIdOf(record.itemLink)
+        if id then received[id .. ":" .. g] = now() end -- its receive line is not an award
         -- a winner ends the roll: out of loot range LOOT_ROLLS_COMPLETE never comes (final review 2)
         if not record.done then markDone(record, run) end
       end
