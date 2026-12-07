@@ -13,7 +13,8 @@ local addonName, ns = ...
 --     the tracker is on (ns.Defaults.reputation), guid is not the user's own
 --     (UnitGUID("player")), and offense.time > clearedAt (ruling 6: clearedAt starts
 --     at 0 and lives in memory; strict, so a Need in the same second as a clear is
---     dropped). LootLog sets the Loot page's mark whatever this decides.
+--     dropped). LootLog sets the Loot page's mark whatever this decides. After a write it calls
+--     ns.Hub.Refresh(), so a shown Reputation page redraws.
 -- Store() -> the store, or nil before ADDON_LOADED: for readers.
 -- Nothing here sends anything anywhere.
 local RepTracker = {}
@@ -41,7 +42,10 @@ function RepTracker.Recorded(guid, name, class, offense)
   if type(offense.time) ~= "number" or not (offense.time > clearedAt) then return false end
   local db, t = store(), now()
   if not db or not t then return false end
-  return ns.RepStore.Record(db, guid, name, class, offense, t)
+  local ok = ns.RepStore.Record(db, guid, name, class, offense, t)
+  -- a shown Reputation page redraws: the cap may have dropped an offense and moved every stored index
+  if ok and ns.Hub and ns.Hub.Refresh then ns.Hub.Refresh() end
+  return ok
 end
 
 -- Notice() -> bool. Once per saved-variables file (NeedSenseDB.repNoticeSeen; this is its only

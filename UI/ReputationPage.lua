@@ -82,7 +82,9 @@ function ReputationPage.Model(at)
     local entry = ns.RepStore.Entry(db, guid, at)
     if entry then
       local offenses = {}
-      for i, o in ipairs(entry.offenses) do offenses[i] = { index = o.index, text = offenseText(o) } end
+      for i, o in ipairs(entry.offenses) do
+        offenses[i] = { index = o.index, time = o.time, text = offenseText(o) }
+      end
       rows[#rows + 1] = {
         guid = guid,
         name = entry.name ~= "" and entry.name or "?",
@@ -106,12 +108,16 @@ end
 
 -- Pardon --------------------------------------------------------------------------------------------------------------
 
-function ReputationPage.Pardon(guid, index)
+function ReputationPage.Pardon(guid, index, time)
   local db = ns.RepTracker.Store()
   if not db then return false end
-  local ok = ns.RepStore.Pardon(db, guid, index)
-  if ok then refreshHub() end
-  return ok
+  local p = db.players[guid]
+  local stored = p and type(index) == "number" and p.offenses[index]
+  -- a button drawn before the store changed names a position that may now hold another offense
+  local stale = time ~= nil and (not stored or stored.time ~= time)
+  local ok = not stale and ns.RepStore.Pardon(db, guid, index)
+  refreshHub()
+  return ok and true or false
 end
 
 local POPUP_NAME = "NeedSensePardonPlayer"
@@ -224,6 +230,7 @@ end
 local CHILD_W = 500
 local HEADER_H = 32       -- the note box and buttons above the list
 local NAME_H, LINE_H, ROW_PAD = 20, 14, 8
+local ICON = 16           -- the class icon, as on the Group page
 local BUTTON_W = 64       -- an offense's Pardon button
 local TEXT_W = CHILD_W - 12 - BUTTON_W - 8
 local SCROLL_INSET_LEFT, SCROLL_INSET_TOP, SCROLL_INSET_BOTTOM = 12, 10, 10 -- skin.scroll's insets in its parent
@@ -232,8 +239,11 @@ local SCROLL_RIGHT_OUT = 16
 local function newRow(page)
   local skin = ns.skin
   local row = CreateFrame("Frame", nil, page.child)
+  row.icon = row:CreateTexture(nil, "ARTWORK")
+  row.icon:SetSize(ICON, ICON)
+  row.icon:SetPoint("TOPLEFT", row, "TOPLEFT", 6, -2)
+  row.icon:Hide()
   row.name = skin.text(row, "normal", "text", 200)
-  row.name:SetPoint("TOPLEFT", row, "TOPLEFT", 6, 0)
   row.name:SetWordWrap(false)
   row.meta = skin.text(row, "small", "dim", 200)
   row.meta:SetPoint("TOPLEFT", row, "TOPLEFT", 210, -2)
@@ -254,7 +264,7 @@ local function offenseSlot(row, i)
   local line = skin.text(row, "small", "dim", TEXT_W)
   line:SetWordWrap(true)
   local button = skin.button(row, L.pardon, BUTTON_W, 16)
-  button:SetScript("OnClick", function(self) ReputationPage.Pardon(row.guid, self.index) end)
+  button:SetScript("OnClick", function(self) ReputationPage.Pardon(row.guid, self.index, self.time) end)
   row.lines[i], row.pardons[i] = line, button
   return line, button
 end
@@ -265,6 +275,17 @@ local function drawRow(page, i, r, y)
   row.guid = r.guid
   row:SetPoint("TOPLEFT", page.child, "TOPLEFT", 0, -y)
   row:SetWidth(CHILD_W)
+  local icon = ns.GroupPage.ClassIcon(r.class)
+  if icon then
+    row.icon:SetTexture(icon[1])
+    row.icon:SetTexCoord(icon[2], icon[3], icon[4], icon[5])
+    row.icon:Show()
+  else
+    row.icon:Hide()
+  end
+  row.name:ClearAllPoints()
+  row.name:SetPoint("TOPLEFT", row, "TOPLEFT", icon and (6 + ICON + 4) or 6, 0)
+  row.name:SetWidth(icon and (200 - ICON - 4) or 200)
   row.name:SetText(r.name)
   local meta = {}
   local class = classText(r.class)
@@ -288,7 +309,7 @@ local function drawRow(page, i, r, y)
     line:SetText(o.text)
     line:Show()
     button:SetPoint("TOPRIGHT", row, "TOPRIGHT", -6, -(down - 1))
-    button.index = o.index
+    button.index, button.time = o.index, o.time
     button:Show()
     local h = line.GetStringHeight and line:GetStringHeight()
     down = down + math.max(LINE_H, tonumber(h) or LINE_H) + 2
@@ -296,7 +317,7 @@ local function drawRow(page, i, r, y)
   for k = #r.offenses + 1, #row.lines do
     row.lines[k]:SetText("")
     row.lines[k]:Hide()
-    row.pardons[k].index = nil
+    row.pardons[k].index, row.pardons[k].time = nil, nil
     row.pardons[k]:Hide()
   end
   down = down + ROW_PAD

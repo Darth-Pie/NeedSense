@@ -78,7 +78,8 @@
 --                          once, P45),
 --                          IsInRaid, GetNumGroupMembers (#members),
 --                          UnitExists, UnitIsConnected (an existing unit unless
---                          connected == false), UnitGUID, UnitName (first, last), UnitClass (token
+--                          connected == false), UnitIsPlayer (true for a listed unit; "target" is not listed,
+--                          so tests that need a target replace the Unit functions), UnitGUID, UnitName (first, last), UnitClass (token
 --                          as 1st and 2nd return), UnitLevel, UnitIsGroupLeader, and
 --                          UnitGroupRolesAssigned (the member's role = "TANK"|"HEALER"|
 --                          "DAMAGER"|"NONE", default "NONE"; a test may nil the global
@@ -482,6 +483,7 @@ local function defineGlobals()
     local m = unitInfo(unit)
     if m then return m.classToken and m.classToken:sub(1, 1) .. m.classToken:sub(2):lower(), m.classToken end
   end
+  UnitIsPlayer = function(unit) return unitInfo(unit) ~= nil end
   UnitLevel = function(unit) local m = unitInfo(unit); return m and m.level end
   UnitIsGroupLeader = function(unit) local m = unitInfo(unit); return m and m.leader == true or false end
   UnitGroupRolesAssigned = function(unit) local m = unitInfo(unit); return m and m.role or "NONE" end

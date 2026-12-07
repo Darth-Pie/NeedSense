@@ -72,6 +72,9 @@ local function classIconFor(classToken)
   return nil
 end
 
+-- The Reputation page draws the same icon beside a class.
+GroupPage.ClassIcon = classIconFor
+
 local function rowFor(member)
   local row = {
     guid = member.guid, name = member.name, class = L.unknown, talents = L.unknown,

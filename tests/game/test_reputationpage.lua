@@ -411,3 +411,121 @@ function TestReputationPage:test_a_pooled_row_keeps_nothing_of_its_last_player()
   lu.assertEquals(shown(page.rows[1].lines), 1)
   lu.assertFalse(page.rows[2]:IsShown())
 end
+
+-- A page that goes stale ----------------------------------------------------------------------
+
+-- A roll records an offense while the page is shown: past the cap the store drops the oldest offense and every stored
+-- index moves. The page redraws on its own, and a click deletes the offense beside the button.
+function TestReputationPage:test_page_redraws_on_a_record_and_a_click_hits_the_offense_beside_it()
+  local cap = self.ns.Defaults.repMaxOffenses
+  for i = 1, cap do record(self, ZED, "Zed Ironfoot", "WARLOCK", self.now - (cap + 10 - i) * DAY, true) end
+  self.ns.Hub.Show("reputation")
+  local page = hub().pages.reputation
+  lu.assertEquals(shown(page.rows[1].lines), cap)
+  lu.assertEquals(times(ZED)[1], self.now - (cap + 9) * DAY)
+  -- the real record path, one more
+  lu.assertTrue(self.ns.RepTracker.Recorded(ZED, "Zed Ironfoot", "WARLOCK", offense(self.now - 5 * DAY, true)))
+  lu.assertEquals(#db().players[ZED].offenses, cap, "control: the oldest was dropped")
+  lu.assertEquals(db().players[ZED].offenses[1].time, self.now - (cap + 8) * DAY, "control: the indexes moved")
+  local row = page.rows[1]
+  lu.assertStrContains(row.lines[1]:GetText(), date("%b ", self.now - 5 * DAY) .. tonumber(date("%d", self.now - 5 * DAY)))
+  -- the third shown is the third newest: stored at cap - 2 (it was at cap - 1 before the drop)
+  local before = times(ZED)
+  local k = 3
+  local text = row.lines[k]:GetText()
+  row.pardons[k]:Click()
+  local after = times(ZED)
+  lu.assertEquals(#after, cap - 1)
+  local want = {}
+  for i, t in ipairs(before) do
+    if i ~= cap - 2 then want[#want + 1] = t end
+  end
+  lu.assertEquals(after, want, "exactly the offense beside the button")
+  lu.assertEquals(before[cap - 2], self.now - (cap + 10 - (cap - 2) - 1) * DAY, "the one shown beside it")
+  lu.assertNotEquals(row.lines[k]:GetText(), text, "and the page redrew")
+end
+
+-- The store changed under a page that was not redrawn: a button never deletes another offense than the one it showed.
+function TestReputationPage:test_a_stale_button_deletes_nothing()
+  record(self, ZED, "Zed Ironfoot", "WARLOCK", self.now - 30, true)
+  record(self, ZED, "Zed Ironfoot", "WARLOCK", self.now - 20, true)
+  record(self, ZED, "Zed Ironfoot", "WARLOCK", self.now - 10, true)
+  self.ns.Hub.Show("reputation")
+  local row = hub().pages.reputation.rows[1]
+  lu.assertEquals(shown(row.lines), 3)
+  table.remove(db().players[ZED].offenses, 1) -- under the page, no redraw
+  local before = copyOf(db())
+  lu.assertEquals(shown(row.lines), 3, "control: the page still shows three")
+  row.pardons[2]:Click() -- showed the offense at -20, index 2: now the one at -10
+  lu.assertEquals(db(), before)
+  lu.assertEquals(shown(row.lines), 2, "and the page redrew")
+  row.pardons[1]:Click() -- redrawn: fresh
+  lu.assertEquals(times(ZED), { self.now - 20 })
+  -- an index past the end
+  record(self, KAE, "Kae", "MAGE", self.now - 5, true)
+  self.ns.Hub.Refresh()
+  local kae
+  for _, r in ipairs(hub().pages.reputation.rows) do
+    if r:IsShown() and r.name:GetText() == "Kae" then kae = r end
+  end
+  db().players[KAE].offenses = {}
+  db().players[KAE].note = "a note"
+  kae.pardons[1]:Click()
+  lu.assertEquals(db().players[KAE].offenses, {})
+  lu.assertEquals(db().players[KAE].note, "a note")
+end
+
+-- Class icon ------------------------------------------------------------------------------------
+
+function TestReputationPage:test_row_icon_is_the_group_pages()
+  WOW.specInfo[1482] = { name = "", role = "DAMAGER", classFile = "MAGE", icon = 135770 }
+  record(self, KAE, "Kae", "MAGE", self.now, true)
+  record(self, ROOK, "Rook", "HUNTER", self.now - 1, true)
+  self.ns.Hub.Show("reputation")
+  local page = hub().pages.reputation
+  local icon = self.ns.GroupPage.ClassIcon("MAGE")
+  lu.assertEquals(icon, { 135770, 0, 1, 0, 1 })
+  local kae = page.rows[1]
+  lu.assertTrue(kae.icon:IsShown())
+  lu.assertEquals(WOW.state(kae.icon).texture, icon[1])
+  lu.assertEquals(WOW.state(kae.icon).texCoord, { icon[2], icon[3], icon[4], icon[5] })
+  -- the other class has no answer from the client: the stock sheet's coordinates
+  local sheet = self.ns.GroupPage.ClassIcon("HUNTER")
+  lu.assertEquals(WOW.state(page.rows[2].icon).texture, sheet and sheet[1])
+  -- a pooled row with no class shows no icon
+  db().players[KAE].class = nil
+  self.ns.Hub.Refresh()
+  lu.assertFalse(page.rows[1].icon:IsShown())
+end
+
+-- The real controls that reach the store ---------------------------------------------------------
+
+function TestReputationPage:test_enter_in_the_note_box_adds_for_the_target()
+  setTarget({ guid = KAE, first = "Kae", class = "MAGE", player = true })
+  self.ns.Hub.Show("reputation")
+  local page = hub().pages.reputation
+  page.noteBox:SetText("typed note")
+  page.noteBox:GetScript("OnEnterPressed")(page.noteBox)
+  lu.assertEquals(db().players[KAE].note, "typed note")
+  lu.assertEquals(db().players[KAE].class, "MAGE")
+  lu.assertEquals(page.noteBox:GetText(), "")
+  lu.assertEquals(shown(page.rows), 1)
+end
+
+function TestReputationPage:test_add_button_with_a_target_writes_that_player_only()
+  setTarget({ guid = KAE, first = "Kae", class = "MAGE", player = true })
+  record(self, ZED, "Zed Ironfoot", "WARLOCK", self.now, true)
+  self.ns.Hub.Show("reputation")
+  local page = hub().pages.reputation
+  local zed = copyOf(db().players[ZED])
+  page.noteBox:SetText("button note")
+  page.add:Click()
+  lu.assertEquals(db().players[KAE].note, "button note")
+  lu.assertEquals(db().players[ZED], zed, "nobody else changes")
+  lu.assertNil(openMenu(), "a target needs no dropdown")
+  lu.assertEquals(page.noteBox:GetText(), "")
+  -- empty box: nothing written
+  local before = copyOf(db())
+  page.add:Click()
+  lu.assertEquals(db(), before)
+end
