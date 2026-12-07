@@ -101,6 +101,9 @@ never recorded on their own client).
 With the probe on (`/nsprobe autopost off`) through one master-loot boss kill:
 - [ ] Note whether the probe logs `LOOT_HISTORY_UPDATE_DROP` for the master-looted drops, and whether the
       "receives loot:" line carries a `|HlootHistory:` link. Send the probe's log.
+- [ ] Note whether one award prints its "receives loot:" line once or twice (plain, and again with a `|HlootHistory:`
+      link), and what the probe logs as the line's 12th value (NeedSense expects the receiver's GUID). NeedSense takes
+      the same item to the same player again within 2 seconds as one line printed twice.
 - [ ] The Loot page shows no `Rolling` row for an awarded item, and no empty roll row.
 
 ## 10. An award to the master looter themselves

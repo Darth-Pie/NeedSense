@@ -745,6 +745,25 @@ local function rollsOwnLine(id, guid)
   return at ~= nil
 end
 
+local taken = {} -- ["itemID:guid"] = time() of the last receive line taken (an award's or a roll's): memory only
+
+-- true when the last receive line taken for `key` came less than mlRepeatSec ago: the same line printed again
+-- (final review I3). take(key) notes one taken now, and drops the notes older than the window.
+local function repeated(key)
+  local at, t = taken[key], now()
+  return at ~= nil and t ~= nil and t - at < (tonumber(ns.Defaults.mlRepeatSec) or 0)
+end
+
+local function take(key)
+  local t = now()
+  if not t then return end
+  local window = tonumber(ns.Defaults.mlRepeatSec) or 0
+  for k, at in pairs(taken) do
+    if t - at >= window then taken[k] = nil end
+  end
+  taken[key] = t
+end
+
 -- A parsed won line (`p`, arg 12 `guid`): its receive line is the roll's, not an award, whether or not this client
 -- holds a record of the roll (final review I2: no roll window, a /reload or Clear since, or master loot by now).
 local function noteWon(p, guid)
@@ -812,10 +831,17 @@ local function onReceive(p, guid)
   local g, name, class = actorOf(p, guid)
   local link = text(p.item)
   if not g or not link then return end
-  if rollsOwnLine(itemIdOf(link), g) then return end
+  local id = itemIdOf(link)
+  local key = id and (id .. ":" .. g)
+  if key and repeated(key) then return end
+  if rollsOwnLine(id, g) then
+    if key then take(key) end
+    return
+  end
   local state = ns.MasterLoot.State()
   if not state.master then return end
   if p.self and ns.MasterLoot.LootWindowOpen() and state.looter ~= g then return end -- the player's own looting
+  if key then take(key) end
   ns.ItemReader.Read(link, function(item)
     if item then recordAward(state, link, g, name, class, item) end
   end)

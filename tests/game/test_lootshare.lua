@@ -1081,12 +1081,14 @@ end
 
 -- Master-loot awards (master-loot design 6.4) are never shared, counted or merged ------------------------------
 
--- Under master loot Zed (party1) gives the cloak to Kaelith: an award record, through the real receive line.
-local function award()
+-- Under master loot Zed (party1) gives the cloak to Kaelith, or to `name` (`guid`): an award record, through the real
+-- receive line. Within Defaults.mlRepeatSec the same item to the same player is one line printed twice.
+local function award(name, guid)
   WOW.items[CLOAK_CHAT] = { name = "Thornweave Cloak", quality = 3, minLevel = 50, equipLoc = "INVTYPE_CLOAK",
     classID = 4, subclassID = 1, bindType = 1, lines = { "Thornweave Cloak", "Binds when picked up" } }
   WOW.lootMethod = { method = 2, party = 1 }
-  WOW.fire("CHAT_MSG_LOOT", "Kaelith receives loot: " .. CLOAK_CHAT .. ".", "", "", "", "", "", 0, 0, "", 0, 7, KAE)
+  name, guid = name or "Kaelith", guid or KAE
+  WOW.fire("CHAT_MSG_LOOT", name .. " receives loot: " .. CLOAK_CHAT .. ".", "", "", "", "", "", 0, 0, "", 0, 7, guid)
   WOW.lootMethod = { method = "group" }
 end
 
@@ -1101,8 +1103,8 @@ local function twoRollsThreeAwards()
   zedWins(1, 100, PANTS_API, PANTS_CHAT)
   award()
   zedWins(2, 101, RING_API, chatLink(70012, "Band of Dim Embers"))
-  award()
-  award()
+  award("Grok", GROK)
+  award("Zed Ironfoot", ZED)
   local masters = 0
   for _, r in ipairs(runs()[1].rolls) do
     if r.master then masters = masters + 1 end

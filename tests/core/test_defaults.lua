@@ -40,6 +40,7 @@ function TestDefaults:test_defaults_master_loot_keys()
   lu.assertEquals(NS.Defaults.mlLinksPerLine, 4)
   lu.assertEquals(NS.Defaults.mlAdviceRepeatSec, 600)
   lu.assertEquals(NS.Defaults.mlReceivedSec, 60)
+  lu.assertEquals(NS.Defaults.mlRepeatSec, 2) -- final review I3: the same receive line printed again
 end
 
 function TestDefaults:test_fixtures()

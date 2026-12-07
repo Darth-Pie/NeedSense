@@ -22,6 +22,6 @@ ns.Defaults = {
   reportPastRuns = 5, reportPastDays = 7, reportDailyCap = 20, -- the Report link (Core/Report.lua)
   reportUrlMax = 7500, reportReasonMax = 200, reportTopPlayers = 10,
   -- master loot (Game/MasterLoot.lua): item links per advice line, the advice's repeat window, and how long after
-  -- an award line a recipient is matched to it
-  mlLinksPerLine = 4, mlAdviceRepeatSec = 600, mlReceivedSec = 60,
+  -- an award line a recipient is matched to it, and how soon the same receive line again is the same line repeated
+  mlLinksPerLine = 4, mlAdviceRepeatSec = 600, mlReceivedSec = 60, mlRepeatSec = 2,
 }

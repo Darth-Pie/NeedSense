@@ -290,9 +290,11 @@ end
 
 local function master(looter) WOW.lootMethod = { method = 2, party = PARTY[looter] } end
 
--- Under master loot, `looter` gives item `it` to `to`.
+-- Under master loot, `looter` gives item `it` to `to`, 3 s after whatever came before (as a master looter hands items
+-- out; within Defaults.mlRepeatSec the same item to the same player is the same line printed again).
 local function award(looter, to, it)
   master(looter)
+  WOW.advance(3)
   receive(to, it)
 end
 
@@ -427,11 +429,13 @@ function TestMasterLootAwards:test_own_looting_is_not_an_award()
   receive(SELF, self.items.robe)
   lu.assertEquals(records(), {}, "Leaf's own looting")
   WOW.fire("LOOT_CLOSED")
+  WOW.advance(3)
   receive(SELF, self.items.robe)
   lu.assertEquals(#masterRecords(), 1, "control: the window closed")
   lu.assertEquals(masterRecords()[1].winner, SELF)
   -- the master looter's own window is open while they hand items out: an award to themselves is one
   master(SELF)
+  WOW.advance(3)
   WOW.fire("LOOT_OPENED")
   receive(SELF, self.items.robe)
   lu.assertEquals(#masterRecords(), 2, "the master looter's own award")
@@ -652,6 +656,30 @@ function TestMasterLootAwards:test_unseen_rolls_receive_line_is_not_an_award()
   receive(KAE, self.items.robe)
   lu.assertEquals(#masterRecords(), 1, "control: a later line is an award")
   lu.assertEquals(#stored()[ROOK].offenses, 1)
+  lu.assertEquals(WOW.errors, {})
+end
+
+-- Final review I3: the same receive line printed twice (design 6.5 leaves open whether the client prints it in two
+-- forms) is one award, and a roll's own line printed twice is still the roll's. A line after the window is another.
+function TestMasterLootAwards:test_same_receive_line_twice_is_one_award()
+  boot(self, BAD)
+  master(ROOK)
+  local line = "Kaelith receives loot: " .. self.items.robe.chat .. "."
+  chat(line, KAE)
+  chat(line, KAE)
+  WOW.advance(1.9)
+  chat(line, KAE)
+  lu.assertEquals(#masterRecords(), 1)
+  lu.assertEquals(#stored()[ROOK].offenses, 1)
+  WOW.advance(2.1)
+  chat(line, KAE)
+  lu.assertEquals(#masterRecords(), 2, "control: a line after the window is another award")
+  boot(self, BAD)
+  roll(self, 100, "robe", { noReceive = true })
+  master(ROOK)
+  chat(line, KAE)
+  chat(line, KAE)
+  lu.assertEquals(masterRecords(), {}, "the roll's own line, twice")
   lu.assertEquals(WOW.errors, {})
 end
 
