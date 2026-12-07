@@ -43,6 +43,7 @@ Game\Commands.lua
 UI\Skin.lua
 UI\GroupPage.lua
 UI\LootPage.lua
+UI\ReportBox.lua
 UI\ReputationPage.lua
 UI\Hub.lua
 UI\Minimap.lua

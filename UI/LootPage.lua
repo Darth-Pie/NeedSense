@@ -5,12 +5,18 @@ local _, ns = ...
 -- with ns.Hub.Show("Loot").
 --
 -- Model() -> { title, summary, sections = { { key, kind = "boss"|"other"|"trash", name, folded, rolls = { roll, ... } }, ... },
---   olderRuns = n, older = { { key, title, summary, sections }, ... } }
+--   olderRuns = n, older = { { key, title, summary, sections }, ... }, past = { { key, title, count, rolls }, ... } }
 --   The newest run. title is "<instance> (<Mon d>)", summary "<n> rolls . <k> to you . cleared when you leave the group".
 --   Sections: one per boss, the one with the newest roll first, then "Other" (rolls not tied to an encounter yet), then
---   "Trash" (folded). older: the earlier runs of this group, newest first (the page folds them).
+--   "Trash" (folded). older: the earlier runs of this group, newest first (the page folds them). With no current run
+--   there is no title and sections is empty; older and past are still filled.
+--   past (report-link design 3): LootLog.Past()'s nameless copies, read fresh on each call, newest first; title as
+--   above, count its rolls, rolls in the copy's order. A past roll is drawn like a current one with "Player N" for
+--   every name and no marks (a copy has none, and no boss either, so its rolls are not split into sections).
 --   roll = { item = link, itemName, said, winner = { name, choice, roll, gainText } | nil, result, done, marks = { { name,
---   text } }, others }.
+--   text } }, others, report }. report = { run = the run table, index } for a current-run roll (the Report link reports
+--   Report.NamelessRun(run)'s roll at that index: NamelessRun keeps the run's rolls index for index), or { past = the
+--   copy, index } for a past one.
 --   said: "NeedSense: <the advice's first line, shortened>", never worded as if it was said in chat (the log keeps the
 --   advice even when it was not posted); "BoE . not announced" for a BoE item; nil without advice.
 --   gainText: "+22%", "empty slot", "can't use" or "?" (went unchecked, or no snapshot: a merged record).
@@ -28,7 +34,11 @@ local _, ns = ...
 -- Post() -> bool: sends PostLines() on Announce.Channel() (the user asked, so there is no election and announcing may be
 --   off), at most once per Defaults.recapPostCooldownSec.
 -- CopyText() -> string: the newest run as plain text (no link codes, no marks).
--- Build(parent) / Render(page): the hub page contract. Rows are pooled.
+-- Post and Copy read only the newest run: never the older runs, never Past runs.
+-- Build(parent) / Render(page): the hub page contract. Rows are pooled, each with its "Report" text button at the row's
+--   top right (it opens ns.ReportBox.OpenRoll for the roll the row draws; the winner text narrows to make room). After
+--   the older runs, a folded "Past runs (<n>)" heading holds the past runs, each folded. With no current run the list
+--   starts below the empty text, so Past runs stay reachable after the group breaks up.
 local LootPage = {}
 ns.LootPage = LootPage
 
@@ -66,6 +76,9 @@ local L = {
   postNoGroup = "You are not in a group.",
   posted = "Posted %d lines to the group.",
   copyNothing = "Nothing to copy yet.",
+  report = "Report",
+  pastRuns = "Past runs (%d)",
+  player = "Player %s",
 }
 
 local MAX_LINE = 254   -- chat takes 255 bytes
@@ -259,7 +272,9 @@ local function runModel(run)
       order[#order + 1] = g
     end
     g.last = i
-    g.rolls[#g.rolls + 1] = rollOf(record)
+    local roll = rollOf(record)
+    roll.report = { run = run, index = i }
+    g.rolls[#g.rolls + 1] = roll
     if me and record.winner == me then mine = mine + 1 end
   end
   local sections = {}
@@ -282,14 +297,48 @@ local function runModel(run)
   }
 end
 
+-- A past roll (from a nameless copy) as a record rollOf draws: each player keyed by their number and named
+-- "Player N" (a number never matches a roster GUID), with no marks.
+local function pastRecord(roll)
+  local choices, gains, winner = {}, {}, nil
+  for _, p in ipairs(type(roll.players) == "table" and roll.players or {}) do
+    if type(p) == "table" and p.n ~= nil then
+      local name = L.player:format(tostring(p.n))
+      choices[p.n] = { name = name, choice = p.choice, roll = p.roll }
+      gains[#gains + 1] = { guid = p.n, name = name, gainPct = p.gain, canUse = p.canUse, emptySlot = p.emptySlot }
+      if p.won then winner = p.n end
+    end
+  end
+  return { itemLink = roll.item, said = roll.said, done = roll.done, choices = choices, gains = gains, winner = winner }
+end
+
+local function pastModel(copy)
+  local rolls = {}
+  for i, roll in ipairs(type(copy.rolls) == "table" and copy.rolls or {}) do
+    local r = rollOf(pastRecord(type(roll) == "table" and roll or {}))
+    r.report = { past = copy, index = i }
+    rolls[#rolls + 1] = r
+  end
+  return {
+    key = "past:" .. tostring(copy.copiedAt) .. ":" .. tostring(copy.startedAt) .. ":" .. tostring(copy.instance),
+    title = runTitle(copy),
+    count = #rolls,
+    rolls = rolls,
+  }
+end
+
 function LootPage.Model()
   local runs = ns.LootLog.Runs()
   local run = runs[#runs]
-  if not run then return { sections = {}, olderRuns = 0, older = {} } end
-  local model = runModel(run)
+  local model = run and runModel(run) or { sections = {} }
   model.older = {}
   for i = #runs - 1, 1, -1 do model.older[#model.older + 1] = runModel(runs[i]) end
   model.olderRuns = #model.older
+  model.past = {}
+  local past = ns.LootLog.Past() -- read fresh: a prune or Clear replaces the list
+  for i = #past, 1, -1 do
+    if type(past[i]) == "table" then model.past[#model.past + 1] = pastModel(past[i]) end
+  end
   return model
 end
 
@@ -477,7 +526,9 @@ local CHILD_W = 500
 local HEADER_H = 46   -- the title, summary and buttons above the list
 local HEAD_H, LINE_H, FIRST_H, ROW_PAD = 22, 14, 16, 6
 local WINNER_X = 250
+local REPORT_W, REPORT_GAP = 46, 4 -- the row's Report link, and the room left before it
 local INDENT = 14
+local PAST_KEY = "past" -- the Past runs heading's fold key
 local SCROLL_INSET_LEFT, SCROLL_INSET_TOP, SCROLL_INSET_BOTTOM = 12, 10, 10 -- skin.scroll's insets in its parent
 local SCROLL_RIGHT_OUT = 16
 
@@ -497,6 +548,30 @@ local function hideTooltip()
   if GameTooltip then GameTooltip:Hide() end
 end
 
+-- The Report link: the roll the row draws, nameless (a current run's roll through Report.NamelessRun, made now).
+local function openReport(self)
+  local target = self.target
+  if not target or not ns.ReportBox then return end
+  local past = target.past or ns.Report.NamelessRun(target.run)
+  ns.ReportBox.OpenRoll(past, target.index)
+end
+
+local function newReportLink(row)
+  local skin = ns.skin
+  local link = CreateFrame("Button", nil, row)
+  link:SetSize(REPORT_W, FIRST_H)
+  link:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, 0)
+  link.label = skin.text(link, "small", "accent")
+  link.label:SetPoint("TOPRIGHT", link, "TOPRIGHT", 0, -2)
+  link.label:SetJustifyH("RIGHT")
+  link:SetFontString(link.label)
+  link:SetText(L.report)
+  link:SetScript("OnEnter", function(self) setColor(self.label, "accentLight") end)
+  link:SetScript("OnLeave", function(self) setColor(self.label, "accent") end)
+  link:SetScript("OnClick", openReport)
+  return link
+end
+
 local function newRow(page)
   local skin = ns.skin
   local row = CreateFrame("Frame", nil, page.child)
@@ -508,6 +583,7 @@ local function newRow(page)
   row.hit:SetSize(230, FIRST_H)
   row.hit:SetScript("OnEnter", showTooltip)
   row.hit:SetScript("OnLeave", hideTooltip)
+  row.report = newReportLink(row)
   row.winner = skin.text(row, "normal", "text", CHILD_W - WINNER_X)
   row.winner:SetPoint("TOPLEFT", row, "TOPLEFT", WINNER_X, 0)
   row.winner:SetWordWrap(false)
@@ -538,6 +614,9 @@ local function drawRoll(page, index, roll, indent, y)
   row:SetWidth(CHILD_W - indent)
   row.item:SetText(readable(roll.item) and roll.item or roll.itemName)
   row.hit.link = roll.item
+  row.report.target = roll.report
+  if roll.report then row.report:Show() else row.report:Hide() end
+  row.winner:SetWidth(CHILD_W - indent - WINNER_X - REPORT_W - REPORT_GAP)
   local text, color = winnerLine(roll)
   row.winner:SetText(text)
   setColor(row.winner, color)
@@ -653,6 +732,10 @@ function LootPage.Render(page)
   if none then page.empty:Show() else page.empty:Hide() end
 
   local y, nRow, nHead = 0, 0, 0
+  if none then -- Past runs (the only list then) start below the empty text
+    local h = page.empty.GetStringHeight and tonumber(page.empty:GetStringHeight()) or 0
+    y = math.max(h, 2 * LINE_H) + ROW_PAD
+  end
   local function head(text, key, default, indent, color)
     nHead = nHead + 1
     local h = page.heads[nHead] or newHead(page)
@@ -681,8 +764,22 @@ function LootPage.Render(page)
     local label = run.title .. L.dot .. run.summary:match("^(.-)" .. L.dot)
     if head(label, run.key, true, 0, "accentDim") then sections(run.sections, INDENT) end
   end
+  if #model.past > 0 and head(L.pastRuns:format(#model.past), PAST_KEY, true, 0, "accentDim") then
+    for _, run in ipairs(model.past) do
+      local label = run.title .. L.dot .. listed(run.count, L.roll, L.rolls)
+      if head(label, run.key, true, INDENT, "accentDim") then
+        for _, roll in ipairs(run.rolls) do
+          nRow = nRow + 1
+          y = drawRoll(page, nRow, roll, 2 * INDENT, y)
+        end
+      end
+    end
+  end
 
-  for i = nRow + 1, #page.rows do page.rows[i]:Hide() end
+  for i = nRow + 1, #page.rows do
+    page.rows[i]:Hide()
+    page.rows[i].report.target = nil -- a hidden row keeps no run alive
+  end
   for i = nHead + 1, #page.heads do page.heads[i]:Hide() end
   page.child:SetHeight(math.max(1, y))
 end

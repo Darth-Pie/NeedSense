@@ -578,3 +578,123 @@ function TestLootPage:test_hub_lists_loot_between_group_and_about()
   for i, item in ipairs(NeedSenseHub.nav) do nav[i] = item:GetText() end
   lu.assertEquals(nav, { "Group", "Loot", "Reputation", "About" })
 end
+
+-- Report links and Past runs (report-link design 3) --------------------------------------------------------------
+
+-- A nameless copy of `run`, as the loot log keeps one (Report.NamelessRun, plus copiedAt).
+local function pastCopy(ns, run, at)
+  local c = ns.Report.NamelessRun(run)
+  c.copiedAt = at or WOW.epoch
+  return c
+end
+
+local function heads() return shown(page().heads) end
+
+local function headTexts()
+  local out = {}
+  for i, h in ipairs(heads()) do out[i] = h.label:GetText() end
+  return out
+end
+
+-- Unfolds every heading on the page.
+local function unfoldAll()
+  local clicked = true
+  while clicked do
+    clicked = false
+    for _, h in ipairs(heads()) do
+      if h.label:GetText():sub(1, 2) == "+ " then
+        h:Click()
+        clicked = true
+        break
+      end
+    end
+  end
+end
+
+local function titleOf(url)
+  local v = url:match("[?&]title=([^&]*)")
+  return v and (v:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
+end
+
+function TestLootPage:test_every_roll_row_has_a_report_link()
+  NeedSenseDB.loot.past = { pastCopy(self.ns, fixtureRuns()[2]) }
+  self.ns.Hub.Show("Loot")
+  local texts = headTexts()
+  lu.assertEquals(texts[#texts], "+ Past runs (1)") -- after the older runs, folded
+  unfoldAll()
+  local rows = shown(page().rows)
+  lu.assertEquals(#rows, 9) -- the current run's 4, the older run's 1, the past run's 4
+  for i, r in ipairs(rows) do
+    local item = r.item:GetText()
+    lu.assertTrue(r.report:IsShown(), item)
+    lu.assertEquals(r.report:GetText(), "Report")
+    local at = WOW.state(r.report).point
+    lu.assertEquals({ at[1], at[3] }, { "TOPRIGHT", "TOPRIGHT" }) -- at the row's top right
+    lu.assertIs(at[2], r)
+    local x = WOW.state(r.winner).point[4]
+    lu.assertTrue(x + r.winner:GetWidth() <= r:GetWidth() - r.report:GetWidth(), "the winner text leaves room, row " .. i)
+    r.report:Click()
+    lu.assertTrue(NeedSenseReport:IsShown())
+    lu.assertEquals(NeedSenseReport.title:GetText(), "Report this grading")
+    NeedSenseReport.make:Click()
+    lu.assertEquals(titleOf(NeedSenseReport.url:GetText()),
+      "Graded wrong: " .. item:match("%[(.-)%]") .. " (" .. item:match("item:(%d+)") .. ")", "row " .. i)
+  end
+  lu.assertEquals(WOW.errors, {})
+end
+
+function TestLootPage:test_past_runs_show_player_numbers_and_no_marks()
+  local R = self.ns.Report
+  local runs = fixtureRuns()
+  local older, newest = runs[1], runs[2]
+  newest.rolls[1].saidNameless = R.TOKEN_OPEN .. KAE .. R.TOKEN_CLOSE .. " is the best fit (+22%) / then "
+    .. R.TOKEN_OPEN .. GRO .. R.TOKEN_CLOSE .. " (+19%)"
+  NeedSenseDB.loot.past = { pastCopy(self.ns, older, WOW.epoch - 3600), pastCopy(self.ns, newest, WOW.epoch) }
+  NeedSenseDB.loot.runs = {} -- the group broke up
+  self.ns.Hub.Show("Loot")
+  lu.assertTrue(page().empty:IsShown())
+  lu.assertEquals(headTexts(), { "+ Past runs (2)" })
+  lu.assertTrue(-WOW.state(heads()[1]).point[5] >= page().empty:GetStringHeight(), "drawn below the empty text")
+  heads()[1]:Click()
+  lu.assertEquals(headTexts(), { "- Past runs (2)", "+ Maraudon (Dec 2) " .. DOT .. " 4 rolls",
+    "+ Zul'Farrak (Dec 1) " .. DOT .. " 1 roll" }) -- newest first, each folded
+  heads()[2]:Click()
+  local rows = shown(page().rows)
+  lu.assertEquals(#rows, 4)
+  local items, winners = {}, {}
+  for i, r in ipairs(rows) do items[i], winners[i] = r.item:GetText(), r.winner:GetText() end
+  lu.assertEquals(items, { RIPPER, PANTS, CLOAK, RING }) -- the run's own order
+  lu.assertEquals(winners, { "Player 1 " .. DOT .. " Need 46 " .. DOT .. " +2%", "Player 4 " .. DOT .. " Greed 55 "
+    .. DOT .. " ?", "Player 2 " .. DOT .. " Greed 30 " .. DOT .. " +5%", "Everyone passed" })
+  lu.assertEquals(rows[1].said:GetText(), "NeedSense: Player 2 is the best fit (+22%)")
+  lu.assertEquals(rows[1].others:GetText(), "Player 2 +22% (Greed), Player 3 +19%, Player 4 ? (Pass)")
+  lu.assertEquals(rows[2].others:GetText(), "Player 2 empty slot, Player 1 -4% (Need)")
+  for _, r in ipairs(rows) do
+    for _, fs in ipairs(r.marks) do lu.assertFalse(fs:IsShown(), "no marks") end
+    for _, fs in ipairs({ r.item, r.winner, r.said, r.others }) do
+      local text = fs:IsShown() and fs:GetText() or ""
+      for _, name in ipairs({ "Zed", "Kaelith", "Grok", "Leaf" }) do
+        lu.assertNil(text:find(name, 1, true), text)
+      end
+    end
+  end
+  lu.assertEquals(WOW.errors, {})
+end
+
+function TestLootPage:test_copy_and_post_ignore_past_runs()
+  local post, copyText = self.ns.LootPage.PostLines(), self.ns.LootPage.CopyText()
+  local runs = fixtureRuns()
+  NeedSenseDB.loot.past = { pastCopy(self.ns, runs[1]), pastCopy(self.ns, runs[2]) }
+  lu.assertEquals(#self.ns.LootPage.Model().past, 2) -- control: the page has them
+  lu.assertEquals(self.ns.LootPage.PostLines(), post)
+  lu.assertEquals(self.ns.LootPage.CopyText(), copyText)
+  -- with only past runs left there is nothing to post or copy
+  NeedSenseDB.loot.runs = {}
+  lu.assertEquals(self.ns.LootPage.PostLines(), {})
+  lu.assertEquals(self.ns.LootPage.CopyText(), "")
+  lu.assertFalse(self.ns.LootPage.Post())
+  lu.assertEquals(WOW.sent, {})
+  self.ns.Hub.Show("Loot")
+  page().copy:Click()
+  lu.assertStrContains(WOW.printed[#WOW.printed], "Nothing to copy yet.")
+end

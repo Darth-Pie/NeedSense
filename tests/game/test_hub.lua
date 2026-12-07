@@ -86,7 +86,8 @@ function TestHub:test_about_page()
   lu.assertStrContains(body, "under your name") -- UI review C1: it says whose name the lines carry
   lu.assertStrContains(body, "/ns announce off") -- and how to stop them
   local links = about.links:GetText()
-  lu.assertStrContains(links, "https://github.com/Darth-Pie/needsense")
+  lu.assertStrContains(links, "Source and documentation: https://github.com/Darth-Pie/NeedSense\n") -- the remote's spelling
+  lu.assertStrContains(links, ns.Report.REPO)
   lu.assertStrContains(links, "README.md")
   lu.assertStrContains(links, "docs/updating-weights.md")
   lu.assertNil(links:find("adding-sources", 1, true))
@@ -170,6 +171,31 @@ function TestHub:test_bang_ns_refreshes_the_open_page()
   WOW.fire("CHAT_MSG_PARTY", "!ns enh", "Grom-Realm", "", "", "", "", 0, 0, "", 0, 1, GROM)
   lu.assertEquals(ns.Roster.Declaration(GROM), "SHAMAN_ENHANCEMENT")
   lu.assertEquals(self.renders, n + 1)
+end
+
+-- Report link design 8: one line pointing at /ns report, and the issues page in a box the player can copy from.
+function TestHub:test_about_shows_the_work_in_progress_line_and_issues_link()
+  local ns = self.ns
+  ns.Hub.Show("About")
+  local about = hub().pages.about
+  lu.assertEquals(about.wip:GetText(), "NeedSense is a work in progress. Found a problem? /ns report")
+  lu.assertTrue(about.wip:IsShown())
+  local box = about.issues
+  lu.assertEquals(box:GetText(), "https://github.com/Darth-Pie/NeedSense/issues")
+  lu.assertEquals(box:GetText(), ns.Report.REPO .. "/issues")
+  lu.assertTrue(box:IsShown())
+  -- clicking into it selects the link for Ctrl+C
+  box:GetScript("OnEditFocusGained")(box)
+  lu.assertTrue(WOW.state(box).highlighted)
+  -- typing into it puts the link back
+  WOW.state(box).highlighted = false
+  box:SetText("changed")
+  box:GetScript("OnTextChanged")(box, true)
+  lu.assertEquals(box:GetText(), ns.Report.REPO .. "/issues")
+  lu.assertTrue(WOW.state(box).highlighted)
+  lu.assertIsFunction(box:GetScript("OnEscapePressed"))
+  box:GetScript("OnEscapePressed")(box)
+  lu.assertEquals(#WOW.errors, 0)
 end
 
 -- P47: the About page names the events this client rejected.

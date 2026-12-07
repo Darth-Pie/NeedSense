@@ -116,7 +116,8 @@ end
 
 function TestCommands:test_help_lines_have_icons()
   WOW.slash("/ns help")
-  local want = { "/ns - ", "/ns test ", "/ns set ", "/ns announce ", "/ns minimap ", "/ns loot ", "/ns help " }
+  local want = { "/ns - ", "/ns test ", "/ns set ", "/ns announce ", "/ns minimap ", "/ns loot ", "/ns report ",
+    "/ns help " }
   for _, start in ipairs(want) do
     local found
     for _, line in ipairs(WOW.printed) do
@@ -246,6 +247,31 @@ function TestCommands:test_help_lists_rep()
     if line:find("  /ns rep - the players NeedSense remembers (on, off, clear)", 1, true) then found = true end
   end
   lu.assertTrue(found)
+end
+
+function TestCommands:test_help_lists_report()
+  WOW.printed = {}
+  WOW.slash("/ns help")
+  local at, helpAt
+  for i, line in ipairs(WOW.printed) do
+    if line:find("  /ns report - report a problem or a wrong grading", 1, true) then at = i end
+    if line:find("  /ns help - show this list", 1, true) then helpAt = i end
+  end
+  lu.assertNotNil(at)
+  lu.assertEquals(helpAt, at + 1) -- just before /ns help
+end
+
+-- /ns report opens the report box for any problem (report-link design 4), through the real box.
+function TestCommands:test_slash_report_opens_the_problem_box()
+  WOW.printed = {}
+  lu.assertTrue(WOW.slash("/ns Report"))
+  local box = _G.NeedSenseReport
+  lu.assertNotNil(box)
+  lu.assertTrue(box:IsShown())
+  lu.assertEquals(box.title:GetText(), "Report a problem")
+  lu.assertEquals(#WOW.printed, 0) -- no help text
+  lu.assertNil(type(NeedSenseDB) == "table" and NeedSenseDB.reportDay or nil) -- opening counts nothing
+  lu.assertEquals(WOW.errors, {})
 end
 
 function TestCommands:test_no_args_toggles_hub()

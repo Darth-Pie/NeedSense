@@ -279,3 +279,30 @@ function TestFake:test_boot_prepare_runs_after_reset_before_load()
   lu.assertIs(WOW.unknownEvents.NEEDSENSE_MADE_UP_EVENT, true)
   lu.assertNotIs(seen, ns)
 end
+
+-- Report box (Task 5): date() with no time reads the fake clock, as the client reads its own; never the machine's.
+function TestFake:test_date_without_a_time_follows_the_fake_clock()
+  lu.assertEquals(date("%Y-%m-%d"), "2026-12-02")
+  lu.assertEquals(date("%Y-%m-%d", WOW.epoch - 1), "2026-12-01") -- an explicit time still wins
+  WOW.advance(86400)
+  lu.assertEquals(date("%Y-%m-%d"), "2026-12-03")
+  WOW.epoch = 0
+  WOW.now = 0
+  lu.assertEquals(date("%Y-%m-%d"), "1970-01-01")
+end
+
+-- Report box context (Task 5): the Forever client's build (client notes #1) and an English locale.
+function TestFake:test_build_info_and_locale()
+  local version, build, built, interface = GetBuildInfo()
+  lu.assertEquals({ version, build, built, interface }, { "1.60.1", "71139", "Nov 24 2026", 16001 })
+  lu.assertEquals(GetLocale(), "enUS")
+end
+
+-- Report box (Task 5): an edit box's letter limit is recorded, and read back.
+function TestFake:test_edit_box_max_letters_is_recorded()
+  local box = CreateFrame("EditBox")
+  lu.assertEquals(box:GetMaxLetters(), 0) -- the client's "no limit"
+  box:SetMaxLetters(200)
+  lu.assertEquals(WOW.state(box).maxLetters, 200)
+  lu.assertEquals(box:GetMaxLetters(), 200)
+end

@@ -6,6 +6,8 @@ local _, ns = ...
 -- /ns help                 lists the commands. Unknown subcommands print it too.
 -- /ns minimap              shows or hides the minimap button (ns.Minimap.Toggle, which saves it).
 -- /ns loot                 opens the hub's Loot page (the loot recap), ns.Hub.Show("Loot"); help lists it.
+-- /ns report               opens the report box for any problem, ns.ReportBox.OpenProblem() (UI/ReportBox.lua,
+--                          loaded after this file, so looked up when typed); help lists it.
 -- /ns announce [on|off]    turns posting in group chat on or off through ns.Settings.Set("announce", ...),
 --                          the same writer as the minimap menu's row, then prints the state. With no
 --                          word it only prints the state; any other word prints the usage and writes nothing.
@@ -58,6 +60,7 @@ local L = {
     { "  /ns minimap - show or hide the minimap button", "hide" },
     { "  /ns loot - open the loot recap", "loot" },
     { "  /ns rep - the players NeedSense remembers (on, off, clear)", "loot" },
+    { "  /ns report - report a problem or a wrong grading", "info" },
     { "  /ns help - show this list", "info" },
   },
   -- plain group-chat advice, printed as it is
@@ -205,6 +208,7 @@ local function onSlash(msg)
   elseif cmd == "minimap" and ns.Minimap then ns.Minimap.Toggle()
   elseif cmd == "loot" and ns.Hub then ns.Hub.Show("Loot")
   elseif cmd == "rep" then cmdRep(rest)
+  elseif cmd == "report" and ns.ReportBox then ns.ReportBox.OpenProblem()
   else printHelp() end
 end
 

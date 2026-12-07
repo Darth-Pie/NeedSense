@@ -162,9 +162,14 @@
 --                          SetHyperlink(link) (Loot page, Task 9) records WOW.tooltip.hyperlink = link.
 --   FontString:GetStringHeight() (Loot page fix): 12 per line, a line holding floor(width / 6) characters (0 for no text).
 --   date(format, time)     UTC (the real one uses local time, which would make tests depend on the machine).
+--                          With no time it formats time() (the fake clock), never the machine's (report box).
+--   GetBuildInfo()          -> "1.60.1", "71139", "Nov 24 2026", 16001 (the Forever client's, client notes #1).
+--   GetLocale()             -> "enUS". A test may nil either.
 --   EditBox frames (Loot page copy popup, Task 9): SetText / GetText as on any frame; HighlightText()
 --                          sets WOW.state(box).highlighted = true and SetFocus() sets .focused = true. Other
 --                          EditBox methods (SetMultiLine, SetAutoFocus, ...) are no-ops like any capitalised method.
+--                          SetMaxLetters(n) records WOW.state(box).maxLetters = n (report box); GetMaxLetters()
+--                          reads it back (0, the client's "no limit", before). Nothing is cut to it.
 --   UIParent               A frame (Task 12; not listed in WOW.frames). UISpecialFrames  {} (Task 12; a test may nil it
 --                          to model a client without it; nothing closes frames on Escape:
 --                          tests Hide() the frame listed there themselves).
@@ -328,6 +333,8 @@ function frameMethods:GetText() return state[self].text end
 function frameMethods:HighlightText() state[self].highlighted = true end
 function frameMethods:RegisterForClicks(...) state[self].clicks = { ... } end
 function frameMethods:SetFocus() state[self].focused = true end
+function frameMethods:SetMaxLetters(n) state[self].maxLetters = n end
+function frameMethods:GetMaxLetters() return state[self].maxLetters or 0 end
 function frameMethods:SetEnabled(on) state[self].disabled = not on end
 function frameMethods:IsEnabled() return not state[self].disabled end
 function frameMethods:Click(mouseButton)
@@ -591,7 +598,9 @@ local function defineGlobals()
     WOW.chatOpened[#WOW.chatOpened + 1] = { text = text, chatFrame = chatFrame }
   end
   time = function() return WOW.epoch + math.floor(WOW.now) end
-  date = function(format, at) return os.date("!" .. format, at) end
+  date = function(format, at) return os.date("!" .. format, at or time()) end
+  GetBuildInfo = function() return "1.60.1", "71139", "Nov 24 2026", 16001 end
+  GetLocale = function() return "enUS" end
 
   -- The Forever client's form: each global begins with the history link. LOOT_ROLL_WON and LOOT_ROLL_GREED
   -- are the client's own text (/dump, 2026-12-03); the rest are assumed to follow them.

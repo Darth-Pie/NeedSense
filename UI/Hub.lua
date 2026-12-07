@@ -26,9 +26,10 @@ local L = {
   aboutBody = "NeedSense gives advice on who a Bind-on-Pickup drop suits best, and says so in group chat, under your "
     .. "name, when the roll opens. It only advises: it never distributes loot. To stop the chat lines, right-click "
     .. "the minimap button or type /ns announce off.",
-  aboutLinks = "Source and documentation: https://github.com/Darth-Pie/needsense\n"
+  aboutLinks = "Source and documentation: " .. ns.Report.REPO .. "\n"
     .. "README.md: installing and using NeedSense\n"
     .. "docs/updating-weights.md: updating the stat weights",
+  aboutWip = "NeedSense is a work in progress. Found a problem? /ns report",
   aboutRejected = "Not available on this client: %s", -- events the client refused (P47)
 }
 
@@ -44,9 +45,33 @@ local AREA_H = PAGE_H - TOP - BOTTOM                 -- 382
 local frame
 local current = "group"
 
--- The About page: the version, what NeedSense does, where to read more (plain text: the client can't open links), and
--- the events this client refused to register (ns.Addon.Rejected, P47), when there are any.
+-- The About page: the version, what NeedSense does, where to read more (plain text: the client can't open links), the
+-- work-in-progress line pointing at /ns report with the issues page (Report.REPO .. "/issues") in a read-only box the
+-- player can copy from, and the events this client refused to register (ns.Addon.Rejected, P47), when there are any.
 local About = {}
+
+-- The issues link in a one-line box: focusing it selects the link for Ctrl+C, typing puts it back, Escape lets go.
+local function issuesBox(page)
+  local skin = ns.skin
+  local url = ns.Report.REPO .. "/issues"
+  local box = CreateFrame("EditBox", nil, page)
+  box:SetSize(360, 22)
+  box:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -182)
+  box.frame = skin.box(box, skin.RADIUS.control, "fill", "control")
+  box:SetAutoFocus(false)
+  box:SetTextInsets(6, 6, 0, 0)
+  if GameFontHighlightSmall then box:SetFontObject(GameFontHighlightSmall) end
+  box:SetText(url)
+  box:SetScript("OnTextChanged", function(self, user)
+    if user then
+      self:SetText(url)
+      self:HighlightText()
+    end
+  end)
+  box:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+  box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  return box
+end
 
 function About.Build(parent)
   local skin = ns.skin
@@ -62,8 +87,12 @@ function About.Build(parent)
   page.links = skin.text(page, "small", "dim", AREA_W)
   page.links:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -110)
   page.links:SetText(L.aboutLinks)
+  page.wip = skin.text(page, "normal", "text", AREA_W)
+  page.wip:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -160)
+  page.wip:SetText(L.aboutWip)
+  page.issues = issuesBox(page)
   page.rejected = skin.text(page, "small", "dim", AREA_W)
-  page.rejected:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -170)
+  page.rejected:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -216)
   page.rejected:Hide()
   return page
 end
