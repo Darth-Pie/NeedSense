@@ -114,6 +114,39 @@ function TestEverySpec:test_refusals_hold_under_every_assignment()
   lu.assertEquals(judge(odd, players, "w"), {})
 end
 
+-- Final review C1: a user whose cached gear is known or presumed out of date (gearStale, which Players.Build sets
+-- from Inspect.Current) is read as not inspected, by the judge and by the oracle alike; `inspected` stays true in the
+-- snapshot. The robe group above, so without the flag rule 1 holds.
+function TestEverySpec:test_gear_stale_user_is_read_as_not_inspected()
+  local robe = F.item({ name = "Robe", link = "[Robe]", slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100 } })
+  local function group()
+    return {
+      F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+        equipped = { CHEST = worn("CHEST", robe.stats, 2) } }),
+      F.player({ guid = "m", name = "Mage", equipped = { CHEST = worn("CHEST", robe.stats, 25) } }),
+    }
+  end
+  local base = group()
+  lu.assertNotNil(judge(robe, base, "w").rule1, "control: rule 1 without the flag")
+  lu.assertNotNil(NS.EverySpec.EvaluateRoll(NS.EverySpec.NewRun(), robe, base, "w", F.data, CTX), "control")
+  base[2].gearStale = false
+  lu.assertNotNil(judge(robe, base, "w").rule1, "false is current, as absent is")
+  for _, guid in ipairs({ "w", "m" }) do
+    local g = group()
+    for _, p in ipairs(g) do
+      if p.guid == guid then p.gearStale = true end
+    end
+    lu.assertFalse(oracle().judge(robe, g, "w", CTX).rule1, guid .. ": the oracle")
+    lu.assertEquals(judge(robe, g, "w"), {}, guid .. ": the judge")
+    lu.assertFalse(NS.EverySpec.Possible(robe, g, "w", F.data), guid)
+    lu.assertNil(NS.EverySpec.EvaluateRoll(NS.EverySpec.NewRun(), robe, g, "w", F.data, CTX), guid)
+    lu.assertEquals(NS.EverySpec.ExemptAny(robe, g, "w", "WARLOCK_AFFLICTION", F.data),
+      oracle().exemptAny(robe, g, "w", "WARLOCK_AFFLICTION"), guid .. ": ExemptAny against the oracle")
+    lu.assertIs(g[1].inspected, true, "the snapshot is not changed")
+    lu.assertIs(g[2].inspected, true, "the snapshot is not changed")
+  end
+end
+
 -- R16: a tier-2 roller is judged at 0 against a tier-1 best other.
 -- Leather cap AGI 100. Shaman (mail primary at 60): leather is tier 2.
 --   Enhancement AGI .6: new 60, old 76.92 x .6 = 46.15 -> +30 (real, tier 2:

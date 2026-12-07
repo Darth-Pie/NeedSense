@@ -28,12 +28,15 @@ return function(NS, data)
   function O.specsOf(class) return byClass[class] or {} end
 
   -- A copy of `p` whose talents show spec `s` (design 6.1): everything else
-  -- as in the snapshot.
+  -- as in the snapshot, except that a user whose gear is out of date
+  -- (gearStale) is not inspected, as EverySpec's scan reads him (final
+  -- review C1). Every user of an item reaches the rules through this copy.
   local function as(p, s)
     local c = {}
     for k, v in pairs(p) do c[k] = v end
     c.lootSpec, c.talentSpec, c.lootSpecSource = s, s, "talents"
     c.roleUnclear, c.candidateSpecs = false, { s }
+    if p.gearStale then c.inspected = false end
     return c
   end
   O.as = as

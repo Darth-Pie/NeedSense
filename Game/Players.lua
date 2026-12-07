@@ -14,10 +14,14 @@ local _, ns = ...
 --   changes to the roster, cache or declarations don't show through, nor do edits
 --   to the snapshot reach them.
 --
--- Player = { guid, name, class, level, inspected, lootSpec, lootSpecSource =
+-- Player = { guid, name, class, level, inspected, gearStale, lootSpec, lootSpecSource =
 --   "talents"|"user"|"declared", talentSpec, roleUnclear, candidateSpecs, equipped }.
 --   inspected is true only for a complete cache entry; an incomplete entry still
---   supplies `equipped`. talentSpec comes from LootSpec.FromSpecID (the
+--   supplies `equipped`. gearStale (always set here, true or false) is true
+--   unless Inspect.Current says the cached gear is current: the advice reads
+--   `inspected` and ignores it; the every-spec judge reads a gearStale user as
+--   not inspected (final review C1). A Player without the field (core
+--   fixtures) counts as current. talentSpec comes from LootSpec.FromSpecID (the
 --   assigned role, when the client has UnitGroupRolesAssigned, breaks shared IDs).
 --   When the spec-ID table has no entry for a non-zero ID, the client is asked
 --   (GetSpecializationInfoByID, guarded and pcall'd; an answer for another class
@@ -83,6 +87,7 @@ function Players.Build(guid)
   local p = {
     guid = guid, name = m.name, class = m.class, level = m.level,
     inspected = entry ~= nil and entry.complete == true,
+    gearStale = not ns.Inspect.Current(guid),
     equipped = entry and entry.items or {},
     talentSpec = talentSpec,
   }

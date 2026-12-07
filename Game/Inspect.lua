@@ -13,6 +13,12 @@ local _, ns = ...
 --   keeps returning the previous complete entry (P21); the new entry replaces it
 --   only once complete. With no previous complete entry, a first read is visible
 --   at once with complete = false and its `items` fill in as ItemReader answers.
+-- Current(guid) -> bool: true only when the entry Get returns is complete, its
+--   gear is not known to have changed (UNIT_INVENTORY_CHANGED or the player's
+--   equipment event not yet read back), no re-read of it is running, and it is
+--   no older than inspectStaleSec. In each other case Get may still return a
+--   complete entry (P21): good enough for advice, not for a lasting record
+--   (final review C1; Players.Build's gearStale). Reads existing state only.
 -- Pending(guid) -> bool: true while the GUID is queued, its NotifyInspect is in
 --   flight, or its item reads are running.
 -- OnUpdate(fn): fn() runs whenever a cache entry is added, replaced, completed or
@@ -301,6 +307,13 @@ pump = function()
 end
 
 function Inspect.Get(guid) return cache[guid] end
+
+function Inspect.Current(guid)
+  local e = cache[guid]
+  if not e or e.complete ~= true or stale[guid] then return false end
+  if reads[guid] then return false end -- a re-read is running: readItems has cleared `stale` meanwhile
+  return GetTime() - e.at <= ns.Defaults.inspectStaleSec
+end
 
 function Inspect.Pending(guid)
   return queued[guid] ~= nil or (inflight ~= nil and inflight.guid == guid) or reads[guid] ~= nil

@@ -94,6 +94,25 @@ function TestPlayers:test_not_inspected_until_complete()
   lu.assertTrue(self.ns.Players.Build("G-grom").inspected)
 end
 
+-- Final review C1: Build sets gearStale on every Player, true unless Inspect.Current says the cached gear is current.
+-- `inspected` is left alone (advice reads it); the every-spec judge reads gearStale. Snapshot copies it.
+function TestPlayers:test_gear_stale_comes_from_inspect_current()
+  self:cache("G-grom", 9001, true, { HEAD = { link = "[H]", stats = {} } })
+  self.ns.Inspect.Current = function(g) return g == "G-grom" end
+  local p = self.ns.Players.Build("G-grom")
+  lu.assertTrue(p.inspected)
+  lu.assertIs(p.gearStale, false)
+  self.ns.Inspect.Current = function() return false end
+  p = self.ns.Players.Build("G-grom")
+  lu.assertTrue(p.inspected, "advice still sees the complete entry")
+  lu.assertIs(p.gearStale, true)
+  local grom
+  for _, s in ipairs(self.ns.Players.Snapshot()) do
+    if s.guid == "G-grom" then grom = s end
+  end
+  lu.assertIs(grom.gearStale, true)
+end
+
 function TestPlayers:test_unknown_guid_and_unknown_class_give_nil()
   lu.assertNil(self.ns.Players.Build("G-nobody"))
   WOW.group.members[2].classToken = nil

@@ -31,6 +31,17 @@ function EverySpec.As(player, specId)
   return c
 end
 
+-- Final review C1: a shallow copy of `player` read as not inspected, for a
+-- user whose cached gear is known or presumed out of date (gearStale, set by
+-- Players.Build from Inspect.Current; absent means current). `inspected`
+-- itself is the advice's and stays as the snapshot has it.
+local function notInspected(player)
+  local c = {}
+  for k, v in pairs(player) do c[k] = v end
+  c.inspected = false
+  return c
+end
+
 -- The per-Need readings every rule here works from, computed once per item
 -- and group (they do not depend on the roller). users: one per player who can
 -- use the item, in group order: { player, index, tier, specs, spec = { [t] =
@@ -40,8 +51,9 @@ end
 -- tier; in a group, finalize drops a tier-2 one when the list holds a tier-1
 -- real one. The tier belongs to the player, not the spec.
 -- complete = false when the verdict of every assignment is incomplete: an
--- effect NeedSense cannot score, a user not inspected, or a user whose class
--- has no spec (no assignment exists). The readings are then not made, unless
+-- effect NeedSense cannot score, a user not inspected (a user whose gear is
+-- out of date, gearStale, is read as not inspected throughout), or a user
+-- whose class has no spec (no assignment exists). The readings are then not made, unless
 -- `partial` (ExemptAny, which the lists alone decide): then every user is
 -- read as Rank would read him (a user not inspected shows no entry; a user
 -- with no spec has an empty `specs`).
@@ -50,6 +62,7 @@ local function scan(item, players, data, partial)
   if not out.complete and not partial then return out end
   for j, p in ipairs(players or {}) do
     if ns.Eligibility.CanUse(p, item, data) then
+      if p.gearStale then p = notInspected(p) end
       local specs = EverySpec.SpecsOf(p.class, data)
       if not p.inspected or #specs == 0 then
         out.complete = false

@@ -763,3 +763,71 @@ function TestInspect:test_inspect_frame_without_isshown_is_ignored()
   lu.assertEquals(guids(), { "G-a" })
   InspectFrame = nil
 end
+
+-- Current(guid): the entry Get returns is complete, its gear not known to have changed, no re-read of it running,
+-- and no older than inspectStaleSec (final review C1). Each false case keeps Get's complete entry, so a caller that
+-- read only `complete` would take it as known gear.
+function TestInspect:test_current_only_for_a_complete_unchanged_fresh_entry()
+  local I = inspect()
+  startGroup({ { "party1", "G-a" } })
+  lu.assertFalse(I.Current("G-a"), "no entry yet")
+  lu.assertFalse(I.Current("G-nobody"))
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertIs(I.Get("G-a").complete, true)
+  lu.assertTrue(I.Current("G-a"))
+  -- the gear changed and cannot be read again: Get keeps the old complete entry
+  WOW.inspectable["G-a"].inRange = false
+  WOW.fire("UNIT_INVENTORY_CHANGED", "party1")
+  lu.assertIs(I.Get("G-a").complete, true, "control: Get still gives the old entry")
+  lu.assertFalse(I.Current("G-a"), "changed")
+  WOW.advance(self.ns.Defaults.inspectRetrySec * 3)
+  lu.assertFalse(I.Current("G-a"), "still changed while it cannot be read")
+  -- read again: current
+  WOW.inspectable["G-a"].inRange = nil
+  WOW.advance(self.ns.Defaults.inspectRetrySec)
+  lu.assertEquals(WOW.inspects[#WOW.inspects].guid, "G-a")
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertTrue(I.Current("G-a"))
+end
+
+function TestInspect:test_current_false_while_a_reread_is_running()
+  local I = inspect()
+  startGroup({ { "party1", "G-a" } })
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertTrue(I.Current("G-a"), "control")
+  -- G-a swaps the helm for one the client has not cached: the re-read waits on the item
+  local helm2 = "|cffa335ee|Hitem:12641:0:0:0|h[Second Helm]|h|r"
+  WOW.items[helm2] = item("Second Helm", "INVTYPE_HEAD", false)
+  WOW.inspectable["G-a"].slots[1] = helm2
+  WOW.fire("UNIT_INVENTORY_CHANGED", "party1")
+  WOW.advance(self.ns.Defaults.inspectGapSec)
+  lu.assertEquals(WOW.inspects[#WOW.inspects].guid, "G-a")
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertTrue(I.Pending("G-a"), "control: the item read is running")
+  lu.assertEquals(I.Get("G-a").items.HEAD.name, "Lionheart Helm", "control: Get keeps the old entry")
+  lu.assertFalse(I.Current("G-a"), "the gear is being read again")
+  WOW.cacheItem(helm2)
+  lu.assertEquals(I.Get("G-a").items.HEAD.name, "Second Helm")
+  lu.assertTrue(I.Current("G-a"))
+end
+
+function TestInspect:test_current_false_past_the_stale_limit()
+  local I = inspect()
+  startGroup({ { "party1", "G-a" } })
+  WOW.fire("INSPECT_READY", "G-a")
+  local stale = self.ns.Defaults.inspectStaleSec
+  WOW.advance(stale - 1)
+  lu.assertTrue(I.Current("G-a"), "within the limit")
+  WOW.advance(2)
+  lu.assertIs(I.Get("G-a").complete, true, "control: Get still gives it")
+  lu.assertFalse(I.Current("G-a"), "older than inspectStaleSec")
+end
+
+function TestInspect:test_current_false_for_an_incomplete_first_read()
+  local I = inspect()
+  WOW.items[HELM].cached = false
+  startGroup({ { "party1", "G-a" } })
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertIs(I.Get("G-a").complete, false, "control: a first read shows at once, incomplete")
+  lu.assertFalse(I.Current("G-a"))
+end
