@@ -70,7 +70,7 @@
 --                          GET_ITEM_INFO_RECEIVED(itemID, true) for it.
 --   WOW.group              nil (solo) or { raid = bool, instance = bool, home = bool, members = { { unit=,
 --                          guid=, first=, last=, classToken=, level=, leader=bool,
---                          connected=false (default true) }, ... } }
+--                          connected=false (default true), visible=false (default true) }, ... } }
 --                          backing IsInGroup(category) (no category: true when set;
 --                          LE_PARTY_CATEGORY_INSTANCE: true when instance == true;
 --                          LE_PARTY_CATEGORY_HOME: true when set and instance ~= true, or
@@ -78,7 +78,8 @@
 --                          once, P45),
 --                          IsInRaid, GetNumGroupMembers (#members),
 --                          UnitExists, UnitIsConnected (an existing unit unless
---                          connected == false), UnitIsPlayer (true for a listed unit; "target" is not listed,
+--                          connected == false), UnitIsVisible (an existing unit unless
+--                          visible == false), UnitIsPlayer (true for a listed unit; "target" is not listed,
 --                          so tests that need a target replace the Unit functions), UnitGUID, UnitName (first, last), UnitClass (token
 --                          as 1st and 2nd return), UnitLevel, UnitIsGroupLeader, and
 --                          UnitGroupRolesAssigned (the member's role = "TANK"|"HEALER"|
@@ -496,6 +497,7 @@ local function defineGlobals()
   GetNumGroupMembers = function() return WOW.group and #WOW.group.members or 1 end
   UnitExists = function(unit) return unitInfo(unit) ~= nil end
   UnitIsConnected = function(unit) local m = unitInfo(unit); return m ~= nil and m.connected ~= false end
+  UnitIsVisible = function(unit) local m = unitInfo(unit); return m ~= nil and m.visible ~= false end
   UnitGUID = function(unit) local m = unitInfo(unit); return m and m.guid end
   UnitName = function(unit) local m = unitInfo(unit); if m then return m.first, m.last end end
   UnitClass = function(unit)

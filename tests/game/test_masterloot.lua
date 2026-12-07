@@ -542,6 +542,33 @@ function TestMasterLootAwards:test_offline_member_left_out()
   lu.assertEquals(#stored()[ROOK].offenses, 1, "control: Zed online")
 end
 
+-- Final review I5: Zed, the only one who gains 15% or more, is out of this client's view (outside the instance, or far
+-- off): the master looter may not have been able to give him the item, so nothing is recorded; the gains list him.
+function TestMasterLootAwards:test_gainer_out_of_view_left_out_of_the_judgement()
+  boot(self, BAD)
+  WOW.group.members[2].visible = false
+  award(ROOK, KAE, self.items.robe)
+  local r = masterRecords()[1]
+  lu.assertEquals(#r.gains, 4, "listed with every gain")
+  lu.assertNil(r.marks)
+  lu.assertEquals(stored(), {})
+  WOW.group.members[2].visible = nil
+  award(ROOK, KAE, self.items.robe)
+  lu.assertEquals(#stored()[ROOK].offenses, 1, "control: Zed in view")
+  WOW.group.members[3].visible = false -- the recipient out of view: not judged
+  award(ROOK, KAE, self.items.robe)
+  lu.assertEquals(#stored()[ROOK].offenses, 1, "Kaelith out of view")
+  WOW.group.members[3].visible = nil
+  local visible = UnitIsVisible
+  UnitIsVisible = nil -- a client without the function judges nothing
+  award(ROOK, KAE, self.items.robe)
+  UnitIsVisible = visible
+  lu.assertEquals(#stored()[ROOK].offenses, 1, "no UnitIsVisible")
+  award(ROOK, KAE, self.items.robe)
+  lu.assertEquals(#stored()[ROOK].offenses, 2, "control: all in view")
+  lu.assertEquals(WOW.errors, {})
+end
+
 -- test_reppath's C1: Zed, the only one who gains 15% or more, changes chest and cannot be re-read.
 function TestMasterLootAwards:test_stale_other_records_nothing_until_reread()
   boot(self, BAD)

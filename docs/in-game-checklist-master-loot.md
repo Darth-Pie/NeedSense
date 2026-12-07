@@ -115,6 +115,10 @@ With the probe on (`/nsprobe autopost off`) through one master-loot boss kill:
 ## 11. A member offline at the award
 - [ ] A member who would gain 15% or more goes offline (or disconnects) before an award of that item to someone with no
       upgrade. Nothing is recorded for the master looter: the offline member is not counted.
+- [ ] The same with that member online but outside the instance (or far off, out of sight). Nothing is recorded: an
+      award is judged only among the members your client can see. Run `/dump UnitIsVisible("party1")` (or the raid
+      unit) with that member near you and again far off, and send both values: without that function, or if it reads
+      `false` for a member standing beside you, no award is ever recorded.
 
 ## 12. A container opened under master loot
 - [ ] Under master loot, a member who is not the looter opens a container from their bags (a lockbox) holding gear at or

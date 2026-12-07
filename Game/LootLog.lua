@@ -49,7 +49,8 @@ local addonName, ns = ...
 --     read and MasterLoot.Counts it, the line creates one award record (above)
 --     with gains, said, saidNameless, read and gearAt from
 --     MasterLoot.Present(Players.Snapshot()). When the looter is known and is not
---     the recipient, EverySpec.JudgeAward judges it: a bad award marks the looter
+--     the recipient, EverySpec.JudgeAward judges it for MasterLoot.Near of those
+--     players (final review I5): a bad award marks the looter
 --     and calls RepTracker.Recorded under the looter, won = true, asLooter =
 --     true. Not an award: the line a roll's winner line announced (same item and
 --     player within mlReceivedSec, used up on arrival whatever the method; every
@@ -817,7 +818,7 @@ local function recordAward(state, link, guid, name, class, item)
     capture(record, "saidNameless", saidNamelessOf, verdict, players)
   end
   if state.looter and state.looter ~= guid then
-    local judgedOk, err = pcall(judgeAward, record, run, item, players, state.looter)
+    local judgedOk, err = pcall(judgeAward, record, run, item, ns.MasterLoot.Near(players), state.looter)
     if not judgedOk then report(err) end
   end
   capture(record, "read", readOf, item)

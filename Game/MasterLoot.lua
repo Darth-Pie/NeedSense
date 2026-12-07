@@ -33,6 +33,11 @@ local _, ns = ...
 --   member's unit answers UnitIsConnected(unit) == false (design 4.1.6); every
 --   player is kept when UnitIsConnected is missing, and so is one the roster
 --   does not hold.
+-- Near(players) -> a new list of the `players` whose roster member's unit
+--   answers UnitIsVisible(unit) == true: those the master looter may have been
+--   able to give the item to, for an award's judgement only (final review I5).
+--   Fails closed: none when UnitIsVisible is missing, and not one the roster
+--   does not hold.
 --
 -- Advice (design 6.3). Under master loot NeedSense still says who gains, by two
 -- paths. Both read the item, go on only when it Counts and was not advised in the
@@ -128,6 +133,17 @@ function MasterLoot.Present(players)
     local m = members[p.guid]
     local offline = m ~= nil and type(UnitIsConnected) == "function" and UnitIsConnected(m.unit) == false
     if not offline then out[#out + 1] = p end
+  end
+  return out
+end
+
+function MasterLoot.Near(players)
+  local out = {}
+  if type(UnitIsVisible) ~= "function" then return out end
+  local members = ns.Roster.Members()
+  for _, p in ipairs(players or {}) do
+    local m = members[p.guid]
+    if m and UnitIsVisible(m.unit) == true then out[#out + 1] = p end
   end
   return out
 end
