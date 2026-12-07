@@ -82,9 +82,15 @@ local function cleanName(name)
   return ns.LootChat.Clean(name, ns.LootChat.NAME_BYTES)
 end
 
--- Keeps the offenses with a numeric time and points; nil when not a table.
+-- The offense types the texts can word; "item" marks the ones whose texts name the item (rules 1 and 3).
+local TYPES = { BIGGER_UPGRADE = "item", NEED_ON_GREED = "item", TWO_SPECS = true }
+
+-- Keeps the offenses with a numeric time and points, one of the three types and, for rules 1 and 3, a string
+-- itemName (final review M4: Format.Warning words the newest one on every roster rebuild); nil otherwise.
 local function readOffense(o)
   if type(o) ~= "table" or not isNum(o.time) or not isNum(o.points) then return nil end
+  local need = TYPES[o.type]
+  if not need or (need == "item" and type(o.itemName) ~= "string") then return nil end
   return copyData(o)
 end
 

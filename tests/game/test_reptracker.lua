@@ -481,7 +481,9 @@ end
 function TestRepTracker:test_load_inits_and_fades_the_store()
   local day = 86400
   local now = WOW.epoch
-  local function offense(age) return { type = "NEED_ON_GREED", time = now - age, points = 0.5, won = false } end
+  local function offense(age)
+    return { type = "NEED_ON_GREED", itemName = "Fang Charm", time = now - age, points = 0.5, won = false }
+  end
   local db = { reputation = { version = 1, players = {
     [ZED] = { name = "Zed Ironfoot", class = "WARLOCK", lastSeen = now - day,
       offenses = { offense(91 * day), offense(10 * day) } },
@@ -608,6 +610,47 @@ function TestRepTracker:test_only_flagged_members_and_never_the_player()
   lu.assertStrContains(lines[1], "Kae's past rolls")
   lu.assertStrContains(lines[2], "Zed Ironfoot's past rolls")
   lu.assertEquals(WOW.errors, {})
+end
+
+-- Final review M4: a saved offense the texts cannot word (a `type` other than the three, or rule 1 or rule 3
+-- without a string `itemName`) is dropped at load, so the warning on a roster rebuild cannot raise on it; the good
+-- offenses stay. Each player's bad offenses are their newest, the one the warning words.
+function TestRepTracker:test_load_drops_offenses_the_texts_cannot_word()
+  local now = WOW.epoch
+  local function o(age, fields)
+    local t = { time = now - age, points = 1.0, won = true, instance = "Maraudon" }
+    for k, v in pairs(fields) do t[k] = v end
+    return t
+  end
+  local best = { name = "Zed Ironfoot", gainPct = 22 }
+  local good = {
+    o(1000, { type = "BIGGER_UPGRADE", itemName = "Robe of Embers", best = best }),
+    o(2000, { type = "NEED_ON_GREED", itemName = "Fang Charm" }),
+    o(3000, { type = "TWO_SPECS" }),
+  }
+  local db = { reputation = { version = 1, players = {
+    [KAE] = { name = "Kae", class = "MAGE", lastSeen = now, offenses = {
+      o(10, { type = "BIGGER_UPGRADE", best = best }), -- no itemName
+      good[1],
+      o(20, { type = "NEED_ON_GREED", itemName = 42 }),
+      good[2],
+      o(30, { type = "SOMETHING_ELSE", itemName = "Robe of Embers" }),
+      o(40, { itemName = "Robe of Embers" }), -- no type
+      good[3],
+    } },
+    [ROOK] = { name = "Rook", class = "HUNTER", lastSeen = now, offenses = {
+      o(10, { type = "NEED_ON_GREED" }), o(20, { type = "BIGGER_UPGRADE", itemName = { "Fang Charm" } }) } },
+  } } }
+  reboot(self, db)
+  lu.assertEquals(WOW.errors, {}, "no error at load or on the first rebuild")
+  lu.assertEquals(NeedSenseDB.reputation.players[KAE].offenses, good)
+  lu.assertNil(NeedSenseDB.reputation.players[ROOK], "a player left with no offense and no note goes")
+  rebuild()
+  lu.assertEquals(WOW.errors, {}, "nor on a later rebuild")
+  local lines = warnings()
+  lu.assertEquals(#lines, 1, "control: the kept offenses still warn")
+  lu.assertStrContains(lines[1], "Kae's past rolls: Needed Robe of Embers over an upgrade of at least +22% (")
+  lu.assertStrContains(lines[1], ") and 2 others. /ns rep")
 end
 
 function TestRepTracker:test_note_warns()
