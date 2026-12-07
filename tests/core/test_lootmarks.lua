@@ -91,3 +91,17 @@ function TestLootMarks:test_gains_guess_empty_slot_and_raw_gain()
   local frostOn = F.player({ guid = "m", name = "Zed", equipped = { CHEST = old("CHEST", "SPELL_DAMAGE", 1, 10, 30) } })
   lu.assertAlmostEquals(M().Gains(healerRobe, { frostOn }, F.data)[1].gainPct, 30, 1e-6)
 end
+
+-- Report link: each row says where the judged spec came from (the Player's
+-- lootSpecSource), or "guess" when NeedSense guessed it.
+function TestLootMarks:test_gains_rows_carry_the_spec_source()
+  local declared = mage(2, { guid = "d", lootSpecSource = "declared" })
+  local fromTalents = lock(22)
+  local guessed = mage(2, { guid = "g", roleUnclear = true, lootSpec = nil, candidateSpecs = { "MAGE_FROST" } })
+  local fromWindow = mage(2, { guid = "u", lootSpecSource = "user", inspected = false })
+  local rows = M().Gains(chest(), { declared, fromTalents, guessed, fromWindow }, F.data)
+  lu.assertEquals({ rows[1].source, rows[2].source, rows[3].source, rows[4].source },
+    { "declared", "talents", "guess", "user" })
+  lu.assertIs(rows[3].guess, true)
+  lu.assertNil(rows[4].gainPct) -- not judged: the source is still the Player's
+end

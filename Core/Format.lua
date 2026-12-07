@@ -10,19 +10,30 @@ local function round(g)
   return math.floor((g or 0) + 0.5)
 end
 
-local function who(e, data)
+-- nameOf (optional, see Verdict): gives the text that stands for a player,
+-- from the entry's player table or from a name string in a suffix list.
+local function who(e, data, nameOf)
+  local name = nameOf and nameOf(e.player) or e.player.name
   local class = data.Classes[e.player.class]
   local cname = class and class.name or tostring(e.player.class)
   if e.buildStat then
     local stat = data.Stats[e.buildStat]
     local sname = stat and stat.name or e.buildStat
-    return e.player.name .. " (" .. cname .. ", " .. sname:lower() .. " build)"
+    return name .. " (" .. cname .. ", " .. sname:lower() .. " build)"
   end
   local spec = data.Specs[e.specId]
   local short = spec and spec.short or tostring(e.specId)
   -- P46: a spec NeedSense had to guess (role-unclear player) is marked "?"
   local mark = e.player.roleUnclear and "?" or ""
-  return e.player.name .. " (" .. cname .. "-" .. short .. mark .. ")"
+  return name .. " (" .. cname .. "-" .. short .. mark .. ")"
+end
+
+-- A list of names as one string, each through nameOf when given.
+local function nameList(names, nameOf)
+  if not nameOf then return table.concat(names, ", ") end
+  local out = {}
+  for i, n in ipairs(names) do out[i] = nameOf(n) end
+  return table.concat(out, ", ")
 end
 
 local ELLIPSIS = "\226\128\166" -- "…"
@@ -57,27 +68,27 @@ local function gainText(e)
   return "+" .. round(e.gainPct) .. "%"
 end
 
-local function entryText(e, data)
-  return who(e, data) .. " " .. gainText(e)
+local function entryText(e, data, nameOf)
+  return who(e, data, nameOf) .. " " .. gainText(e)
 end
 
-local function uncheckedSuffix(unchecked, collapsed)
+local function uncheckedSuffix(unchecked, collapsed, nameOf)
   if not unchecked or #unchecked == 0 then return "" end
   if collapsed then
     return " (couldn't check: " .. #unchecked .. " players)"
   end
-  return " (couldn't check: " .. table.concat(unchecked, ", ") .. ")"
+  return " (couldn't check: " .. nameList(unchecked, nameOf) .. ")"
 end
 
 -- Design 5.4: players dropped from the lists only because of stat fit.
-local function poorFitSuffix(names)
+local function poorFitSuffix(names, nameOf)
   if not names or #names == 0 then return "" end
-  return " (poor stat fit: " .. table.concat(names, ", ") .. ")"
+  return " (poor stat fit: " .. nameList(names, nameOf) .. ")"
 end
 
 -- Build the lines for one set of choices.
 -- o = { link, nClose, nSplit, collapsed, poorFit, noOver, noSuffixes }
-local function build(v, data, o)
+local function build(v, data, o, nameOf)
   local lines = {}
   local link = o.link
   if v.outcome == "none" then
@@ -87,17 +98,17 @@ local function build(v, data, o)
     if not e then return nil end
     local tail
     if e.zeroCurrent and e.replacedName and not o.noOver then
-      tail = who(e, data) .. " over " .. e.replacedName .. " (no useful stats)"
+      tail = who(e, data, nameOf) .. " over " .. e.replacedName .. " (no useful stats)"
     elseif e.emptySlot then
-      tail = who(e, data) .. " " .. gainText(e)
+      tail = who(e, data, nameOf) .. " " .. gainText(e)
     else
-      tail = who(e, data) .. " +" .. round(e.gainPct) .. "%"
+      tail = who(e, data, nameOf) .. " +" .. round(e.gainPct) .. "%"
       if e.replacedName and not o.noOver then tail = tail .. " over " .. e.replacedName end
     end
     lines[1] = PREFIX .. " " .. link .. " \226\134\146 " .. tail
   elseif v.outcome == "close" then
     for i = 1, math.min(o.nClose, #v.bySpec) do
-      local t = entryText(v.bySpec[i], data)
+      local t = entryText(v.bySpec[i], data, nameOf)
       if i == 1 then
         lines[1] = PREFIX .. " " .. link .. " \226\128\148 close call: 1. " .. t
       else
@@ -108,22 +119,22 @@ local function build(v, data, o)
   elseif v.outcome == "split" then
     local parts = {}
     for i = 1, math.min(o.nSplit, #v.bySpec) do
-      parts[i] = entryText(v.bySpec[i], data)
+      parts[i] = entryText(v.bySpec[i], data, nameOf)
     end
     -- R48: an empty by-spec side (a build-only upgrade) says so in words.
     local spec = #parts > 0 and table.concat(parts, " | ") or "no clear upgrade"
     lines[1] = PREFIX .. " " .. link .. " \226\128\148 by spec: " .. spec
     if v.byBuild and v.byBuild[1] then
-      lines[2] = PREFIX .. " by build: " .. entryText(v.byBuild[1], data)
+      lines[2] = PREFIX .. " by build: " .. entryText(v.byBuild[1], data, nameOf)
     end
   else
     return nil
   end
   if o.noSuffixes then return lines end
   local last = #lines
-  lines[last] = lines[last] .. uncheckedSuffix(v.unchecked, o.collapsed)
+  lines[last] = lines[last] .. uncheckedSuffix(v.unchecked, o.collapsed, nameOf)
   if v.unscored then lines[last] = lines[last] .. " (has an effect not scored)" end
-  if o.poorFit then lines[last] = lines[last] .. poorFitSuffix(v.poorFit) end
+  if o.poorFit then lines[last] = lines[last] .. poorFitSuffix(v.poorFit, nameOf) end
   return lines
 end
 
@@ -134,7 +145,15 @@ local function fits(lines, maxBytes)
   return true
 end
 
-function Format.Verdict(v, data)
+-- Verdict(v, data, nameOf) -> lines. nameOf is optional: when given, every
+-- player name in the lines is nameOf(x) instead, where x is the entry's
+-- player table or a name string from v.unchecked / v.poorFit (the Report
+-- link's nameless advice, Report.Tokenize). The fitting below is decided on
+-- the lines with the real names, so the hooked lines hold the same entries
+-- and suffixes as the lines posted; they are not cut at the last step (a cut
+-- could split what nameOf gave, and they are never posted). Without nameOf
+-- the lines are exactly the posted ones.
+function Format.Verdict(v, data, nameOf)
   local D = ns.Defaults
   if v.outcome == "none" and not D.announceNone then return {} end
   local maxBytes = D.maxLineBytes
@@ -142,14 +161,18 @@ function Format.Verdict(v, data)
     link = v.item.link or ("[" .. v.item.name .. "]"),
     nClose = math.min(3, D.maxLines), nSplit = 2, collapsed = false, poorFit = true,
   }
+  local function chosen(lines)
+    if nameOf then return build(v, data, o, nameOf) end
+    return lines
+  end
   local lines = build(v, data, o)
   if not lines then return {} end
-  if fits(lines, maxBytes) then return lines end
+  if fits(lines, maxBytes) then return chosen(lines) end
 
   -- 0. drop the poor stat fit note (design 5.4: the first thing to go)
   o.poorFit = false
   lines = build(v, data, o)
-  if fits(lines, maxBytes) then return lines end
+  if fits(lines, maxBytes) then return chosen(lines) end
   -- 1. drop trailing entries
   while o.nClose > 1 or o.nSplit > 1 do
     if v.outcome == "close" and o.nClose > 1 then
@@ -160,24 +183,25 @@ function Format.Verdict(v, data)
       break
     end
     lines = build(v, data, o)
-    if fits(lines, maxBytes) then return lines end
+    if fits(lines, maxBytes) then return chosen(lines) end
   end
   -- 2. collapse the unchecked list
   o.collapsed = true
   lines = build(v, data, o)
-  if fits(lines, maxBytes) then return lines end
+  if fits(lines, maxBytes) then return chosen(lines) end
   -- 3. fall back to a bare item name (never cut inside a link)
   o.link = "[" .. v.item.name .. "]"
   lines = build(v, data, o)
-  if fits(lines, maxBytes) then return lines end
+  if fits(lines, maxBytes) then return chosen(lines) end
   -- R50 final fit check. 4. drop " over {replacedName}" from a clear line
   o.noOver = true
   lines = build(v, data, o)
-  if fits(lines, maxBytes) then return lines end
+  if fits(lines, maxBytes) then return chosen(lines) end
   -- 5. drop the remaining suffixes
   o.noSuffixes = true
   lines = build(v, data, o)
-  if fits(lines, maxBytes) then return lines end
+  if fits(lines, maxBytes) then return chosen(lines) end
+  if nameOf then return chosen(lines) end
   -- 6. cut the plain-text tail of every line still too long
   for i, l in ipairs(lines) do lines[i] = cutTail(l, maxBytes) end
   return lines

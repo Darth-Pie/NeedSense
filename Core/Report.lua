@@ -1,9 +1,11 @@
 local _, ns = ...
 
--- The Report link's primitives (pure: no game API; reads nothing but this file).
--- The addon builds a data line a player pastes into a GitHub issue form; the
--- maintainer decodes it. Names used by later tasks: REPO, Encode, Check,
--- ItemCode, GearCode, Totals, ParseTotals, DataLine, Decode.
+-- The Report link (pure: no game API; reads ns.Defaults and ns.Data at call
+-- time). The addon builds a GitHub issue link a player copies into a browser,
+-- with a data line the maintainer decodes, and never a player's name or GUID.
+-- Names used by later tasks: REPO, Encode, Check, ItemCode, GearCode, Totals,
+-- ParseTotals, DataLine, Decode; then (second part of this file) TOKEN_OPEN,
+-- TOKEN_CLOSE, Tokenize, NamelessRun, ForRoll, ForProblem, Url, Fit.
 --
 -- REPO: the repository URL (one constant; the About page reads it).
 --
@@ -234,4 +236,395 @@ function Report.Decode(line)
     end
   end
   return r
+end
+
+-- ===== Nameless runs, reports, the length budget and the URL =====
+--
+-- TOKEN_OPEN .. guid .. TOKEN_CLOSE stands for a player in a record's
+-- saidNameless (the advice text built by Format.Verdict with Tokenize's hook).
+--
+-- Tokenize(players) -> nameOf, the hook for Format.Verdict(v, data, nameOf):
+--   a player table gives its GUID's token; a name string that is exactly the
+--   name of one player in `players` (the roll's snapshot) gives that player's
+--   token; any other string (no such player, or two players share the name)
+--   gives "a player". Finished text is never searched for names.
+--
+-- NamelessRun(run) -> past. Reads only what is listed here, so a name or GUID
+-- in any other field of the run or its records (choices' names, gains' names,
+-- said, marks, members) cannot reach it:
+--   past = { instance, startedAt, token, rolls = { roll, ... } }, the run's
+--   rolls index for index (open, shared and all-passed ones included), each
+--   roll = { item (the record's itemLink), read = { slot, stats, unread,
+--   unscored } or nil, said, shared, done, rolling (= not done), players }.
+--   Players are numbered per run by first appearance across its rolls; in a
+--   roll: the gains rows in order, then players found only in choices (by
+--   GUID), then the winner if not listed yet. Each player is { n, class,
+--   specId, source, gain, buildGain, canUse, emptySlot (from the gains row),
+--   choice, roll (from choices), won, inspected, stale, gear, totals (from
+--   run.gear[guid][record.gearAt[guid]]) }; a player only in choices has
+--   class, choice and roll; one only the winner has won. source is the row's,
+--   or "guess" for a row saved before it existed whose spec was guessed.
+--   said is saidNameless with each token made "Player N" (a GUID with no
+--   number yet gets the next one); if a lone separator byte is left (a token
+--   cut short), the text ends at it with "..."; nil without saidNameless.
+--
+-- ForRoll(past, i, context, reason) -> { title, fields = { reason, details,
+--   version } } for roll i (nil when there is none). context = { addon,
+--   weights, build, locale, settings = { announce, reputation, minimap } }.
+--   title: "Graded wrong: <item name> (<item id>)". details, one item per line:
+--   "NeedSense said: ..." (or "no advice recorded"); one line per player, best
+--   gain first (an empty slot counts as best, no gain as last), e.g.
+--   "Player 3: Warrior, Arms (guessed), +3.1%, can use, Need 87, won", with
+--   "gear not current" / "not inspected"; "+N players not included" and
+--   "gear not included for N players" when Fit trimmed; the item as read
+--   ("Item as read: CHEST; SPELL_DAMAGE 12, STA 9; 2 lines not scored"); "no
+--   snapshot" for a shared record; "still rolling" when open, else "no winner
+--   (everyone passed)" when no one won; "gear not recorded" for an unshared
+--   record without gear (saved before this change); then the data line (item:
+--   ItemCode of the link; addon, weights, build from context; slot, stats,
+--   unread from read; the run's token; the players listed, best gain first).
+-- ForProblem(context, reason) -> { title = "Problem report", fields }: details
+--   "Settings: posting on|off, reputation tracking on|off, minimap button
+--   shown|hidden".
+-- Url(template, title, fields) -> REPO .. "/issues/new?template=" .. template ..
+--   "&title=" .. title, then reason, details and version, each Encode()d.
+--   Never `labels=` (GitHub answers 404 to users who may not label).
+-- Fit(past, i, context, reason) -> url, left (nil when there is no roll i):
+--   ForRoll's URL for the graded-wrong form, trimmed to at most
+--   Defaults.reportUrlMax characters by measuring the real URL after each
+--   step. The kept players are the winner and the top
+--   Defaults.reportTopPlayers by gain; the safe ones are the winner and the
+--   top gainer. One player at a time, lowest gain first, it
+--   leaves out: (1) the gear (and totals) of players who cannot use the item,
+--   not the safe ones; (2) the gear of players outside the kept ones; (3)
+--   those players' lines; (4) the gear of kept players, not the safe ones;
+--   (5) the lines of kept players, not the safe ones. left counts the players
+--   left out. Steps 4 and 5 are only reached when the text outside the players
+--   (reason, said, item) is very long.
+local GRADED = "graded-wrong.yml"
+local SOMEONE = "a player"
+local SEP = string.char(31)
+
+Report.TOKEN_OPEN = SEP .. "P"
+Report.TOKEN_CLOSE = SEP
+
+local TOKEN = SEP .. "P([^" .. SEP .. "]*)" .. SEP
+
+local function tokenOf(guid)
+  return Report.TOKEN_OPEN .. tostring(guid) .. Report.TOKEN_CLOSE
+end
+
+function Report.Tokenize(players)
+  local byName = {} -- name -> GUID, or false when two players share the name
+  for _, p in ipairs(players or {}) do
+    if type(p) == "table" and type(p.name) == "string" and p.guid ~= nil then
+      local seen = byName[p.name]
+      if seen == nil then
+        byName[p.name] = p.guid
+      elseif seen ~= p.guid then
+        byName[p.name] = false
+      end
+    end
+  end
+  return function(x)
+    if type(x) == "table" then
+      if x.guid ~= nil then return tokenOf(x.guid) end
+      return SOMEONE
+    end
+    local guid = byName[x]
+    if guid then return tokenOf(guid) end
+    return SOMEONE
+  end
+end
+
+-- Value filters: only these types are carried, anything else reads as nil.
+local function text(v)
+  if type(v) == "string" and v ~= "" then return v end
+end
+
+local function finite(v)
+  if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then return v end
+end
+
+local function flag(v)
+  if type(v) == "boolean" then return v end
+end
+
+local function namelessRead(read)
+  if type(read) ~= "table" then return nil end
+  local stats = {}
+  if type(read.stats) == "table" then
+    for k, v in pairs(read.stats) do
+      if type(k) == "string" and k:match("^[%w_]+$") and finite(v) then stats[k] = v end
+    end
+  end
+  return { slot = text(read.slot), stats = stats, unread = finite(read.unread), unscored = flag(read.unscored) }
+end
+
+local function namelessSaid(s, numberOf)
+  if type(s) ~= "string" then return nil end
+  local out = s:gsub(TOKEN, function(guid) return "Player " .. numberOf(guid) end)
+  local stray = out:find(SEP, 1, true)
+  if stray then out = out:sub(1, stray - 1) .. "..." end
+  return out
+end
+
+local function namelessPlayers(run, record, numberOf)
+  local choices = type(record.choices) == "table" and record.choices or {}
+  local gear = type(run.gear) == "table" and run.gear or {}
+  local gearAt = type(record.gearAt) == "table" and record.gearAt or {}
+  local players, listed = {}, {}
+  local function add(guid, row)
+    listed[guid] = true
+    local c = type(choices[guid]) == "table" and choices[guid] or {}
+    local sets = gear[guid]
+    local g = type(sets) == "table" and sets[gearAt[guid]] or nil
+    local p = { n = numberOf(guid), choice = text(c.choice), roll = finite(c.roll), won = record.winner == guid }
+    if row then
+      p.class = text(row.class)
+      p.specId = row.specId ~= nil and tostring(row.specId) or nil
+      p.source = text(row.source) or (row.guess == true and "guess" or nil)
+      p.gain, p.buildGain = finite(row.gainPct), finite(row.buildGainPct)
+      p.canUse, p.emptySlot = flag(row.canUse), flag(row.emptySlot)
+    else
+      p.class = text(c.class)
+    end
+    if type(g) == "table" then
+      p.inspected, p.stale = flag(g.inspected), flag(g.stale)
+      p.gear, p.totals = text(g.code), text(g.totals)
+    end
+    players[#players + 1] = p
+  end
+  for _, row in ipairs(type(record.gains) == "table" and record.gains or {}) do
+    if type(row) == "table" and row.guid ~= nil and not listed[row.guid] then add(row.guid, row) end
+  end
+  local rest = {}
+  for guid, c in pairs(choices) do
+    if type(c) == "table" and not listed[guid] then rest[#rest + 1] = guid end
+  end
+  table.sort(rest, function(a, b) return tostring(a) < tostring(b) end)
+  for _, guid in ipairs(rest) do add(guid, nil) end
+  if record.winner ~= nil and not listed[record.winner] then add(record.winner, nil) end
+  return players
+end
+
+function Report.NamelessRun(run)
+  local numbers, count = {}, 0
+  local function numberOf(guid)
+    if numbers[guid] == nil then
+      count = count + 1
+      numbers[guid] = count
+    end
+    return numbers[guid]
+  end
+  local rolls = {}
+  for i, record in ipairs(type(run.rolls) == "table" and run.rolls or {}) do
+    if type(record) ~= "table" then record = {} end
+    local players = namelessPlayers(run, record, numberOf) -- numbers first, then the said tokens
+    local said = namelessSaid(record.saidNameless, numberOf)
+    rolls[i] = {
+      item = text(record.itemLink), read = namelessRead(record.read), said = said,
+      shared = record.shared == true, done = record.done == true, rolling = record.done ~= true,
+      players = players,
+    }
+  end
+  return { instance = text(run.instance), startedAt = finite(run.startedAt), token = text(run.token), rolls = rolls }
+end
+
+local function versionText(context)
+  return "NeedSense " .. tostring(context.addon or "unknown") .. "; weights " .. tostring(context.weights or "unknown")
+    .. "; client " .. tostring(context.build or "unknown") .. "; " .. tostring(context.locale or "unknown")
+end
+
+local function plural(n, word)
+  return n .. " " .. word .. (n == 1 and "" or "s")
+end
+
+-- A name from ns.Data (read at call time), or the key itself.
+local function dataName(kind, key)
+  local t = ns.Data and ns.Data[kind]
+  local entry = t and t[key]
+  return type(entry) == "table" and entry.name or key
+end
+
+local function signedPct(x)
+  return (x >= 0 and "+" or "") .. numText(x) .. "%"
+end
+
+local function playerLine(p)
+  local head = "Player " .. p.n .. ": " .. (p.class and dataName("Classes", p.class) or "class unknown")
+  if p.specId then
+    head = head .. ", " .. dataName("Specs", p.specId)
+    if p.source == "guess" then head = head .. " (guessed)" end
+  end
+  local parts = { head }
+  if p.emptySlot then
+    parts[#parts + 1] = "fills an empty slot"
+  elseif p.gain then
+    parts[#parts + 1] = signedPct(p.gain)
+  end
+  if p.canUse == true then
+    parts[#parts + 1] = "can use"
+  elseif p.canUse == false then
+    parts[#parts + 1] = "cannot use"
+  end
+  if p.choice then
+    parts[#parts + 1] = p.choice:sub(1, 1):upper() .. p.choice:sub(2) .. (p.roll and " " .. numText(p.roll) or "")
+  end
+  if p.won then parts[#parts + 1] = "won" end
+  if p.stale then parts[#parts + 1] = "gear not current" end
+  if p.inspected == false then parts[#parts + 1] = "not inspected" end
+  return table.concat(parts, ", ")
+end
+
+local function readText(read)
+  if not read then return "Item as read: not recorded" end
+  local keys, stats = {}, {}
+  for k in pairs(read.stats or {}) do keys[#keys + 1] = k end
+  table.sort(keys)
+  for i, k in ipairs(keys) do stats[i] = k .. " " .. numText(read.stats[k]) end
+  local parts = { read.slot or "slot unknown", #stats > 0 and table.concat(stats, ", ") or "no stats" }
+  if read.unread and read.unread > 0 then parts[#parts + 1] = plural(read.unread, "line") .. " not scored" end
+  if read.unscored then parts[#parts + 1] = "has an effect not scored" end
+  return "Item as read: " .. table.concat(parts, "; ")
+end
+
+-- Best gain first: an empty slot first, no gain last, ties by number.
+local function bestFirst(players)
+  local function rank(p)
+    if p.emptySlot then return math.huge end
+    return p.gain or -math.huge
+  end
+  local list = {}
+  for i, p in ipairs(players or {}) do list[i] = p end
+  table.sort(list, function(a, b)
+    local ra, rb = rank(a), rank(b)
+    if ra ~= rb then return ra > rb end
+    return (a.n or 0) < (b.n or 0)
+  end)
+  return list
+end
+
+local function hasGear(p)
+  return p.gear ~= nil or p.totals ~= nil
+end
+
+-- The report for one roll, leaving out what `plan` says: plan.noGear[p]
+-- (that player's gear and totals) and plan.noLine[p] (the whole player).
+local function compose(past, roll, context, reason, plan)
+  local lines = { "NeedSense said: " .. (roll.said or "no advice recorded") }
+  local listed, left, gearLeft, won, gearRecorded = {}, 0, 0, false, false
+  for _, p in ipairs(bestFirst(roll.players)) do
+    won = won or p.won == true
+    gearRecorded = gearRecorded or hasGear(p)
+    if plan.noLine[p] then
+      left = left + 1
+    else
+      local shown = p
+      if plan.noGear[p] and hasGear(p) then
+        shown = {}
+        for k, v in pairs(p) do shown[k] = v end
+        shown.gear, shown.totals = nil, nil
+        gearLeft = gearLeft + 1
+      end
+      lines[#lines + 1] = playerLine(shown)
+      listed[#listed + 1] = shown
+    end
+  end
+  if left > 0 then lines[#lines + 1] = "+" .. plural(left, "player") .. " not included" end
+  if gearLeft > 0 then lines[#lines + 1] = "gear not included for " .. plural(gearLeft, "player") end
+  lines[#lines + 1] = readText(roll.read)
+  if roll.shared then lines[#lines + 1] = "no snapshot (shared by another NeedSense user)" end
+  if roll.rolling then
+    lines[#lines + 1] = "still rolling"
+  elseif not won then
+    lines[#lines + 1] = "no winner (everyone passed)"
+  end
+  if not roll.shared and not gearRecorded then lines[#lines + 1] = "gear not recorded" end
+  local read = roll.read or {}
+  lines[#lines + 1] = Report.DataLine({
+    addon = context.addon, weights = context.weights, build = context.build, item = Report.ItemCode(roll.item),
+    slot = read.slot, stats = read.stats, unread = read.unread, token = past.token, players = listed,
+  })
+  local link = type(roll.item) == "string" and roll.item or ""
+  local name = link:match("|h%[(.*)%]|h") or link:match("^%[(.*)%]$")
+  return {
+    title = "Graded wrong: " .. (name or "unknown item") .. " (" .. (link:match("item:(%d+)") or "no item id") .. ")",
+    fields = { reason = reason or "", details = table.concat(lines, "\n"), version = versionText(context) },
+  }
+end
+
+function Report.ForRoll(past, i, context, reason)
+  local roll = past and past.rolls and past.rolls[i]
+  if not roll then return nil end
+  return compose(past, roll, context or {}, reason, { noGear = {}, noLine = {} })
+end
+
+function Report.ForProblem(context, reason)
+  context = context or {}
+  local s = context.settings or {}
+  return {
+    title = "Problem report",
+    fields = {
+      reason = reason or "",
+      details = "Settings: posting " .. (s.announce and "on" or "off")
+        .. ", reputation tracking " .. (s.reputation and "on" or "off")
+        .. ", minimap button " .. (s.minimap and "shown" or "hidden"),
+      version = versionText(context),
+    },
+  }
+end
+
+function Report.Url(template, title, fields)
+  fields = fields or {}
+  return Report.REPO .. "/issues/new?template=" .. Report.Encode(template)
+    .. "&title=" .. Report.Encode(title or "")
+    .. "&reason=" .. Report.Encode(fields.reason or "")
+    .. "&details=" .. Report.Encode(fields.details or "")
+    .. "&version=" .. Report.Encode(fields.version or "")
+end
+
+function Report.Fit(past, i, context, reason)
+  local roll = past and past.rolls and past.rolls[i]
+  if not roll then return nil end
+  context = context or {}
+  local D = ns.Defaults
+  local plan = { noGear = {}, noLine = {} }
+  local function url()
+    local r = compose(past, roll, context, reason, plan)
+    return Report.Url(GRADED, r.title, r.fields)
+  end
+  local u = url()
+  local order = bestFirst(roll.players)
+  if #u <= D.reportUrlMax or #order == 0 then return u, 0 end
+
+  local kept, safe = {}, { [order[1]] = true }
+  for k = 1, math.min(D.reportTopPlayers, #order) do kept[order[k]] = true end
+  for _, p in ipairs(order) do
+    if p.won then kept[p], safe[p] = true, true end
+  end
+  local steps = {}
+  local function each(kind, test)
+    for k = #order, 1, -1 do
+      local p = order[k]
+      if test(p) then steps[#steps + 1] = { kind, p } end
+    end
+  end
+  each("noGear", function(p) return p.canUse == false and hasGear(p) and not safe[p] end)
+  each("noGear", function(p) return not kept[p] and hasGear(p) end)
+  each("noLine", function(p) return not kept[p] end)
+  each("noGear", function(p) return kept[p] and not safe[p] and hasGear(p) end)
+  each("noLine", function(p) return kept[p] and not safe[p] end)
+
+  local left = 0
+  for _, s in ipairs(steps) do
+    local kind, p = s[1], s[2]
+    if not plan[kind][p] then
+      plan[kind][p] = true
+      if kind == "noLine" then left = left + 1 end
+      u = url()
+      if #u <= D.reportUrlMax then return u, left end
+    end
+  end
+  return u, left
 end

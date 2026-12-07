@@ -500,3 +500,87 @@ function TestFormat:test_weights_origin_nil()
   lu.assertNil(ns.Format.WeightsOrigin({ name = "Pawn Forever", version = "1.4.0", date = "2026-13-01" }))
   lu.assertNil(ns.Format.WeightsOrigin({ name = "Pawn Forever", version = "1.4.0" }))
 end
+
+-- ===== Report link: the name hook =====
+-- Two players named "Ash" and "Ashley" (one name is a prefix of the other),
+-- one unchecked "Bram", one poor-fit "Ash".
+local function closeCallVerdict()
+  local ash = ent("Ash", "WARRIOR", "WARRIOR_FURY", 8.4)
+  ash.player.guid = "g-ash"
+  local ashley = ent("Ashley", "ROGUE", "ROGUE_COMBAT", 7.1)
+  ashley.player.guid = "g-ashley"
+  return verdict({ outcome = "close", bySpec = { ash, ashley }, unchecked = { "Bram" }, poorFit = { "Ash" } })
+end
+
+-- closeCallVerdict's lines as Format.Verdict gave them before the hook existed.
+local EXPECTED_CLOSE_CALL_LINES = {
+  "[NeedSense] [Gutgore Ripper] — close call: 1. Ash (Warrior-Fury) +8%",
+  "[NeedSense] 2. Ashley (Rogue-Combat) +7% (couldn't check: Bram) (poor stat fit: Ash)",
+}
+
+function TestFormat:test_verdict_without_hook_is_unchanged()
+  lu.assertEquals(ns.Format.Verdict(closeCallVerdict(), F.data), EXPECTED_CLOSE_CALL_LINES)
+end
+
+-- A hook that shows what it was given: a player table by its GUID, a name
+-- string lower-cased (so the name itself never comes back).
+local function angle(x)
+  if type(x) == "table" then return "<" .. x.guid .. ">" end
+  return "<" .. x:lower() .. ">"
+end
+
+function TestFormat:test_verdict_with_name_hook_has_no_names()
+  local lines = ns.Format.Verdict(closeCallVerdict(), F.data, angle)
+  local all = table.concat(lines, "\n")
+  lu.assertNotStrContains(all, "Ashley")
+  lu.assertNotStrContains(all, "Ash ")
+  lu.assertStrContains(all, "<g-ash>")
+  lu.assertStrContains(all, "<bram>")
+  lu.assertEquals(lines, {
+    "[NeedSense] [Gutgore Ripper] — close call: 1. <g-ash> (Warrior-Fury) +8%",
+    "[NeedSense] 2. <g-ashley> (Rogue-Combat) +7% (couldn't check: <bram>) (poor stat fit: <ash>)",
+  })
+end
+
+-- Every place a line names a player: the clear line in its three forms, the
+-- split's spec and build sides, the none line's suffixes.
+function TestFormat:test_name_hook_reaches_every_outcome()
+  local function named(gain, extra)
+    local e = ent("Ashley", "ROGUE", "ROGUE_COMBAT", gain, extra)
+    e.player.guid = "g-ashley"
+    return e
+  end
+  local build = ent("Ashley", "MAGE", "MAGE_FROST", 14.5, { buildStat = "SPELL_DAMAGE" })
+  build.player.guid = "g-ashley"
+  local cases = {
+    verdict({ bySpec = { named(0, { emptySlot = true, zeroCurrent = true, replacedName = "Thrash Blade" }) } }),
+    verdict({ bySpec = { named(0, { emptySlot = true }) } }),
+    verdict({ bySpec = { named(21.6, { replacedName = "Thrash Blade" }) }, unchecked = { "Ashley" } }),
+    verdict({ outcome = "split", bySpec = { named(21.6) }, byBuild = { build }, poorFit = { "Ashley" } }),
+    verdict({ outcome = "none", unchecked = { "Ashley" }, poorFit = { "Ashley" } }),
+  }
+  for i, v in ipairs(cases) do
+    local all = table.concat(ns.Format.Verdict(v, F.data, angle), "\n")
+    lu.assertNotStrContains(all, "Ashley", false, "case " .. i)
+    lu.assertStrContains(all, i == 5 and "<ashley>" or "<g-ashley>", false, "case " .. i)
+  end
+end
+
+-- The hooked lines are the lines the names chose: tokens far longer than the
+-- names do not drop entries or collapse the unchecked list, and the last
+-- step's byte cut never splits a token.
+function TestFormat:test_name_hook_keeps_the_lines_the_names_chose()
+  local token = "<" .. string.rep("t", 100) .. ">"
+  local long = function() return token end
+  local v = verdict({ outcome = "close", bySpec = { A(), B(), C() }, unchecked = { "Zed", "Yan" }, poorFit = names10() })
+  lu.assertEquals(ns.Format.Verdict(v, F.data, long), {
+    "[NeedSense] [Gutgore Ripper] — close call: 1. " .. token .. " (Rogue-Combat) +22%",
+    "[NeedSense] 2. " .. token .. " (Shaman-Enh) +19%",
+    "[NeedSense] 3. " .. token .. " (Mage-Frost) +19% (couldn't check: " .. token .. ", " .. token .. ")",
+  })
+  -- test_r50_cuts_the_plain_tail_last's 230-X item: the named line is cut inside the name
+  v = verdict({ bySpec = { A() }, unchecked = { "Zed" }, unscored = true })
+  v.item = F.item({ name = string.rep("X", 230), link = "[" .. string.rep("X", 230) .. "]" })
+  lu.assertEquals(ns.Format.Verdict(v, F.data, long), {
+    "[NeedSense] [" .. string.rep("X", 230) .. "] → " .. token .. " (Rogue-Combat) +22%" })
+end

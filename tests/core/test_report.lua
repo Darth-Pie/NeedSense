@@ -155,3 +155,394 @@ function TestReport:test_decode_refuses_lines_that_are_not_data_lines()
   lu.assertNil(r)
   lu.assertEquals(err, "format")
 end
+
+-- ===== Nameless runs, reports, the length budget and the URL =====
+
+-- Names and GUIDs that occur nowhere else (not in item names, instance or
+-- boss names, nor any fixed text): "Ash" is a prefix of "Ashley", the third
+-- name is not ASCII, "Quixotl" joined after the snapshot, "Tovira" comes only
+-- from a shared record, "Halvard" only from a mark.
+local ASH, ASHLEY, BRAM = "Player-4211-0A11F00D", "Player-4211-0A22F00D", "Player-4211-0A33F00D"
+local ZOR, QUIX, TOVI, HAL = "Player-4211-0A44F00D", "Player-4211-0A55F00D", "Player-4211-0A66F00D",
+  "Player-4211-0A77F00D"
+local BRAMWEN = "Br\195\161mwen"
+local NAMES_AND_GUIDS = { "Ash", "Ashley", BRAMWEN, "Zorvek", "Quixotl", "Tovira", "Halvard",
+  ASH, ASHLEY, BRAM, ZOR, QUIX, TOVI, HAL }
+
+local CONTEXT = { addon = "0.2.0-dev", weights = "1.4", build = "1.16.1 62001", locale = "enUS",
+  settings = { announce = true, reputation = false, minimap = true } }
+
+local ROBE = "|cffa335ee|Hitem:70013::::::::60:::::|h[Robe of Embers]|h|r"
+
+-- Every key and value in t, keys included (a GUID as a key is a leak too).
+local function serialize(t)
+  local out = {}
+  local function walk(x)
+    if type(x) == "table" then
+      for k, v in pairs(x) do walk(k); walk(v) end
+    else
+      out[#out + 1] = tostring(x)
+    end
+  end
+  walk(t)
+  return table.concat(out, "\n")
+end
+
+local function urlDecode(s)
+  return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
+end
+
+local function detailsOf(url)
+  return urlDecode(url:match("[?&]details=([^&]*)"))
+end
+
+local function choice(name, class, c, roll)
+  return { name = name, class = class, choice = c, roll = roll }
+end
+
+local function robe(link)
+  return F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100 }, name = "Robe of Embers",
+    link = link or ROBE })
+end
+
+-- What a player wears: a chest the Robe beats by `gain` percent for a Frost
+-- mage or an Affliction warlock (both weigh spell damage 1.0), and two items
+-- without stats that give the gear code an enchant and a random suffix.
+local function worn(gain, k)
+  return {
+    CHEST = F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 100 / (1 + gain / 100) },
+      link = "|Hitem:" .. (9000 + k) .. ":1891:0:0:0:0:0:0:60|h[Old robe]|h" }),
+    HEAD = F.item({ slot = "HEAD", link = "|Hitem:16914:1506:0:0:0:0:0:0:60|h[Netherwind Crown]|h" }),
+    FINGER1 = F.item({ slot = "FINGER",
+      link = "|Hitem:12011:0:0:0:0:0:1185:" .. (40000 + k) .. ":60|h[Forgotten Band]|h" }),
+  }
+end
+
+-- The roll's snapshot: a declared spec, a talent spec, a guessed spec and an
+-- uninspected player (who lands in the verdict's unchecked list by name).
+local function snapshot()
+  return {
+    F.player({ guid = ASH, name = "Ash", lootSpecSource = "declared", equipped = worn(22, 1) }),
+    F.player({ guid = ASHLEY, name = "Ashley", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+      equipped = worn(18, 2) }),
+    F.player({ guid = BRAM, name = BRAMWEN, roleUnclear = true, lootSpec = nil, candidateSpecs = { "MAGE_FROST" },
+      equipped = worn(3, 3) }),
+    F.player({ guid = ZOR, name = "Zorvek", inspected = false, equipped = worn(10, 4) }),
+  }
+end
+
+-- The loot log's `said` form: the lines joined with " / ", no prefix.
+local function joined(lines)
+  local t = {}
+  for i, l in ipairs(lines) do t[i] = (l:gsub("^%[NeedSense%] ", "")) end
+  return #t > 0 and table.concat(t, " / ") or nil
+end
+
+-- A judged roll as the loot log saves it (the shapes Task 3 writes), made by
+-- the real producers: gains from LootMarks.Gains, said and saidNameless from
+-- Format.Verdict without and with Report.Tokenize.
+local function judgedRoll(run, players, item, choices, winner)
+  local v = NS.Rank.Evaluate(item, players, F.data)
+  local record = {
+    handle = 100 + #run.rolls, itemLink = item.link, bop = true, encounterID = 1234, openedAt = 2000,
+    choices = choices, winner = winner, done = true, shared = false,
+    gains = NS.LootMarks.Gains(item, players, F.data),
+    said = joined(NS.Format.Verdict(v, F.data)),
+    saidNameless = joined(NS.Format.Verdict(v, F.data, R().Tokenize(players))),
+    marks = { [ZOR] = { type = "BIGGER", rollerGain = 1, best = { guid = ASH, name = "Ash", gainPct = 22 } },
+              [HAL] = { type = "TWO_SPECS", best = { guid = HAL, name = "Halvard" } } },
+    gearAt = {}, read = { slot = item.slot, stats = F.clone(item.stats), unread = 1, unscored = false },
+  }
+  run.gear = run.gear or {}
+  for _, p in ipairs(players) do
+    run.gear[p.guid] = run.gear[p.guid] or { { code = R().GearCode(p.equipped), totals = R().Totals(p.equipped),
+      inspected = p.inspected, stale = false } }
+    record.gearAt[p.guid] = 1
+  end
+  run.rolls[#run.rolls + 1] = record
+  return record
+end
+
+-- Names and GUIDs in every field a record carries: choices, gains, said,
+-- saidNameless (as tokens), marks, the winner, a member who joined after the
+-- snapshot, and a shared record merged with a short name.
+local function namedRun()
+  local run = { instance = "Scholomance", startedAt = 1000, token = "k7x2q9ab",
+    bosses = { [1234] = "Darkmaster Gandling" }, finished = {}, rolls = {} }
+  judgedRoll(run, snapshot(), robe(), {
+    [ASH] = choice("Ash", "MAGE", "need", 87), [ASHLEY] = choice("Ashley", "WARLOCK", "need", 91),
+    [BRAM] = choice(BRAMWEN, "MAGE", "greed", 40), [ZOR] = choice("Zorvek", "MAGE", "need", 12),
+    [QUIX] = choice("Quixotl", "PRIEST", "pass"),
+  }, ASHLEY)
+  run.rolls[2] = { handle = 200, itemLink = "item:19019", encounterID = 1234, openedAt = 2100,
+    choices = { [TOVI] = choice("Tovira", "ROGUE", "need", 55), [ASH] = choice("Ash", "MAGE", "greed", 3) },
+    winner = TOVI, done = true, shared = true }
+  return run
+end
+
+local function runWithItemName(name)
+  local run = { instance = "Scholomance", startedAt = 1000, token = "k7x2q9ab", rolls = {} }
+  judgedRoll(run, snapshot(), robe("|cffa335ee|Hitem:70013::::::::60:::::|h[" .. name .. "]|h|r"),
+    { [ASH] = choice("Ash", "MAGE", "need", 87) }, ASH)
+  return R().NamelessRun(run)
+end
+
+local SLOT_LIST = { "HEAD", "NECK", "SHOULDER", "BACK", "CHEST", "WRIST", "HANDS", "WAIST", "LEGS", "FEET",
+  "FINGER1", "FINGER2", "TRINKET1", "TRINKET2", "MAINHAND", "OFFHAND", "RANGED" }
+local ENCHANTED = { HEAD = 1506, SHOULDER = 2604, BACK = 849, CHEST = 1891, WRIST = 1885, HANDS = 2564,
+  LEGS = 1508, FEET = 911, MAINHAND = 1900 }
+local STAT_KEYS = { "STA", "STR", "AGI", "INT", "SPI", "AP", "CRIT", "HIT", "ARMOR", "DEFENSE", "SPELL_DAMAGE", "MP5" }
+local RAID_SPECS = { { "MAGE", "MAGE_FROST" }, { "WARLOCK", "WARLOCK_AFFLICTION" }, { "PRIEST", "PRIEST_SHADOW" },
+  { "SHAMAN", "SHAMAN_ENHANCEMENT" } }
+
+-- Player k's full set: 17 items (ids unique to the player), nine enchanted, a
+-- random-suffix ring, two stats on each item (twelve keys in all).
+local function fullSet(k)
+  local eq = {}
+  for j, slot in ipairs(SLOT_LIST) do
+    local suffix, unique = 0, 0
+    if slot == "FINGER2" then suffix, unique = 1185, 1000000 + k end
+    eq[slot] = F.item({
+      link = "|Hitem:" .. (16800 + 40 * k + j) .. ":" .. (ENCHANTED[slot] or 0) .. ":0:0:0:0:" .. suffix .. ":"
+        .. unique .. ":60|h[Raid item]|h",
+      stats = { [STAT_KEYS[j % 12 + 1]] = 10 + j + k / 10, [STAT_KEYS[(j + 5) % 12 + 1]] = 7.5 * j },
+    })
+  end
+  return eq
+end
+
+-- A judged roll of n players in full gear, made nameless. Player k is
+-- "Player k"; gains fall one point per player from +40.5; the last n/8 (five
+-- of 40) cannot use the item; the winner is player `winner` (by gain).
+local function raidRun(n, winner)
+  local O, C = R().TOKEN_OPEN, R().TOKEN_CLOSE
+  local run = { instance = "Molten Core", startedAt = 1000, token = "r41dr41d", gear = {}, rolls = {} }
+  local record = { itemLink = ROBE, done = true, shared = false, gains = {}, choices = {}, gearAt = {},
+    winner = "raid-" .. winner,
+    read = { slot = "CHEST", stats = { SPELL_DAMAGE = 100 }, unread = 0, unscored = false },
+    saidNameless = "[Robe of Embers] \226\128\148 close call: 1. " .. O .. "raid-1" .. C .. " (Mage-Frost) +41% / 2. "
+      .. O .. "raid-2" .. C .. " (Warlock-Affli) +40% / 3. " .. O .. "raid-3" .. C
+      .. " (Priest-Shadow) +39% (couldn't check: " .. O .. "raid-" .. n .. C .. ")" }
+  local cannot = math.floor(n / 8)
+  for k = 1, n do
+    local guid, spec = "raid-" .. k, RAID_SPECS[(k - 1) % #RAID_SPECS + 1]
+    local canUse = k <= n - cannot
+    record.gains[k] = { guid = guid, name = "Raider" .. k, class = spec[1], specId = spec[2], source = "talents",
+      guess = false, gainPct = canUse and (41.5 - k) or nil, canUse = canUse, emptySlot = false }
+    record.choices[guid] = choice("Raider" .. k, spec[1], canUse and "need" or "greed", (k * 37) % 100 + 1)
+    local eq = fullSet(k)
+    run.gear[guid] = { { code = R().GearCode(eq), totals = R().Totals(eq), inspected = true, stale = false } }
+    record.gearAt[guid] = 1
+  end
+  run.rolls[1] = record
+  return R().NamelessRun(run)
+end
+
+function TestReport:test_tokenize_gives_tokens_for_players_and_exact_names_only()
+  local O, C = R().TOKEN_OPEN, R().TOKEN_CLOSE
+  lu.assertEquals({ O, C }, { string.char(31) .. "P", string.char(31) })
+  local players = { { guid = ASH, name = "Ash" }, { guid = ASHLEY, name = "Ashley" },
+    { guid = "twin-1", name = "Twin" }, { guid = "twin-2", name = "Twin" } }
+  local nameOf = R().Tokenize(players)
+  lu.assertEquals(nameOf(players[2]), O .. ASHLEY .. C)
+  lu.assertEquals(nameOf({ guid = ZOR, name = "Zorvek" }), O .. ZOR .. C) -- a player table: its own GUID
+  lu.assertEquals(nameOf("Ash"), O .. ASH .. C) -- exactly "Ash", not the start of "Ashley"
+  lu.assertEquals(nameOf("Ashley"), O .. ASHLEY .. C)
+  lu.assertEquals(nameOf("Twin"), "a player") -- two players share it
+  lu.assertEquals(nameOf("Nobody"), "a player")
+  lu.assertEquals(nameOf("ash"), "a player")
+end
+
+function TestReport:test_nameless_run_keeps_no_name_or_guid()
+  local run = namedRun()
+  lu.assertStrContains(run.rolls[1].said, "Ash (Mage-Frost)") -- the input does name them
+  lu.assertStrContains(run.rolls[1].said, "Zorvek")
+  lu.assertStrContains(run.rolls[1].saidNameless, ASH)
+  local past = R().NamelessRun(run)
+  local text = serialize(past)
+  for _, s in ipairs(NAMES_AND_GUIDS) do lu.assertNotStrContains(text, s) end
+  lu.assertNotStrContains(text, R().TOKEN_CLOSE)
+  lu.assertStrContains(past.rolls[1].said, "1. Player 1 (Mage-Frost) +22%")
+  lu.assertStrContains(past.rolls[1].said, "(couldn't check: Player 4)")
+  -- nothing else of the record is carried: no choices, gains, marks, handles
+  local allowed = { item = true, read = true, said = true, shared = true, done = true, rolling = true, players = true }
+  for _, roll in ipairs(past.rolls) do
+    for k in pairs(roll) do lu.assertTrue(allowed[k], k) end
+  end
+  lu.assertEquals({ past.instance, past.startedAt, past.token }, { "Scholomance", 1000, "k7x2q9ab" })
+  -- the first roll's players, as the snapshot judged them
+  local p = past.rolls[1].players
+  lu.assertEquals(#p, 5)
+  lu.assertEquals({ p[1].n, p[1].class, p[1].specId, p[1].source, p[1].choice, p[1].roll, p[1].won },
+    { 1, "MAGE", "MAGE_FROST", "declared", "need", 87, false })
+  lu.assertAlmostEquals(p[1].gain, 22, 1e-6)
+  lu.assertEquals({ p[1].gear, p[1].totals, p[1].inspected, p[1].stale },
+    { R().GearCode(worn(22, 1)), R().Totals(worn(22, 1)), true, false })
+  lu.assertEquals({ p[2].n, p[2].won, p[3].source, p[4].inspected }, { 2, true, "guess", false })
+  lu.assertEquals({ p[5].n, p[5].class, p[5].choice, p[5].gear }, { 5, "PRIEST", "pass", nil })
+end
+
+function TestReport:test_player_numbers_hold_across_a_run()
+  local O, C = R().TOKEN_OPEN, R().TOKEN_CLOSE
+  local run = { instance = "Scholomance", startedAt = 1000, token = "k7x2q9ab", rolls = {
+    { itemLink = ROBE, done = true, winner = "g-b",
+      gains = { { guid = "g-a", class = "MAGE" }, { guid = "g-b", class = "WARLOCK" } },
+      choices = { ["g-c2"] = choice("Cee two", "PRIEST", "pass"), ["g-c1"] = choice("Cee one", "ROGUE", "greed", 9),
+        ["g-a"] = choice("Aye", "MAGE", "need", 50) } },
+    { itemLink = ROBE, done = true, winner = "g-d",
+      gains = { { guid = "g-b", class = "WARLOCK" }, { guid = "g-a", class = "MAGE" } },
+      saidNameless = "1. " .. O .. "g-b" .. C .. " then " .. O .. "g-e" .. C .. " and " .. O .. "g-a" .. C },
+  } }
+  local past = R().NamelessRun(run)
+  local function numbers(roll)
+    local t = {}
+    for i, p in ipairs(roll.players) do t[i] = p.n end
+    return t
+  end
+  -- roll 1: gains rows in order, then choices only (by GUID), the winner already listed
+  lu.assertEquals(numbers(past.rolls[1]), { 1, 2, 3, 4 })
+  lu.assertEquals({ past.rolls[1].players[3].choice, past.rolls[1].players[4].choice }, { "greed", "pass" })
+  lu.assertIs(past.rolls[1].players[2].won, true)
+  -- roll 2: the same GUIDs keep their numbers; a GUID first seen as winner gets the next
+  lu.assertEquals(numbers(past.rolls[2]), { 2, 1, 5 })
+  lu.assertIs(past.rolls[2].players[3].won, true)
+  -- a token whose GUID has no number yet gets the next one
+  lu.assertEquals(past.rolls[2].said, "1. Player 2 then Player 6 and Player 1")
+end
+
+-- A token cut short (no closing byte) never lets the rest of a GUID through.
+function TestReport:test_nameless_said_ends_at_a_token_cut_short()
+  local O, C = R().TOKEN_OPEN, R().TOKEN_CLOSE
+  local run = { rolls = { { itemLink = ROBE, done = true,
+    saidNameless = "1. " .. O .. ASH .. C .. " +22% (couldn't check: " .. O .. ASHLEY:sub(1, 15) } } }
+  local said = R().NamelessRun(run).rolls[1].said
+  lu.assertEquals(said, "1. Player 1 +22% (couldn't check: ...")
+end
+
+function TestReport:test_url_names_no_one_and_never_sets_labels()
+  local past = R().NamelessRun(namedRun())
+  for i = 1, #past.rolls do
+    local url = R().Fit(past, i, CONTEXT, "looks wrong")
+    for _, s in ipairs(NAMES_AND_GUIDS) do
+      lu.assertNotStrContains(url, s)
+      lu.assertNotStrContains(url, R().Encode(s))
+      lu.assertNotStrContains(url, R().Encode(R().Encode(s))) -- as the data line inside the details would hold it
+    end
+    lu.assertNotStrContains(url, "labels=")
+    lu.assertStrContains(url, "template=graded-wrong.yml")
+    lu.assertEquals(url:sub(1, #R().REPO + 12), R().REPO .. "/issues/new?")
+  end
+end
+
+function TestReport:test_special_characters_survive()
+  local url = R().Fit(runWithItemName("Ash & Fire #2 100% +5 '\195\169'"), 1, CONTEXT, "a&b #c")
+  lu.assertEquals(urlDecode(url:match("[?&]title=([^&]*)")), "Graded wrong: Ash & Fire #2 100% +5 '\195\169' (70013)")
+  lu.assertEquals(urlDecode(url:match("[?&]reason=([^&]*)")), "a&b #c")
+  -- nothing raw that would end a value or the URL: four "&" between the five parameters, no "#", no space
+  lu.assertEquals(select(2, url:gsub("&", "")), 4)
+  lu.assertNil(url:find("[# ]"))
+  lu.assertStrContains(detailsOf(url), "Ash & Fire #2 100% +5 '\195\169'") -- in what NeedSense said
+end
+
+function TestReport:test_raid_roll_is_trimmed_to_the_budget()
+  local past = raidRun(40, 25)
+  lu.assertTrue(#R().Url("graded-wrong.yml", "t", R().ForRoll(past, 1, CONTEXT, "").fields) > 7500) -- precondition
+  local url, left = R().Fit(past, 1, CONTEXT, "")
+  lu.assertTrue(#url <= 7500, "length " .. #url)
+  lu.assertTrue(left > 0)
+  local details = detailsOf(url)
+  lu.assertStrContains(details, "+" .. left .. (left == 1 and " player" or " players") .. " not included")
+  local line = R().Decode(details:match("(NSR1![^\n]*)"))
+  lu.assertNotNil(line) -- still a whole data line: its check value matches
+  lu.assertEquals(#line.players, 40 - left)
+  local kept = {}
+  for _, p in ipairs(line.players) do kept[p.n] = p end
+  -- the winner and the top ten by gain stay, with their gear; the lowest go first
+  for _, n in ipairs({ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 25 }) do
+    lu.assertNotNil(kept[n], "player " .. n)
+    lu.assertEquals(kept[n].gear, R().GearCode(fullSet(n)), "player " .. n)
+  end
+  lu.assertNil(kept[40])
+  lu.assertStrContains(details, "Player 25: ")
+end
+
+-- Long text outside the players (a 200-letter reason of four-byte letters, a
+-- long advice text): the kept players give way too, but never the winner or
+-- the top gainer, and the URL still fits.
+function TestReport:test_raid_roll_fits_even_with_long_text()
+  local past = raidRun(40, 25)
+  past.rolls[1].said = string.rep("Player 12 (Mage-Frost) +20% / ", 50)
+  local url, left = R().Fit(past, 1, CONTEXT, string.rep("\240\159\152\128", 200))
+  lu.assertTrue(#url <= 7500, "length " .. #url)
+  lu.assertTrue(left > 29, "left " .. left) -- more than the 29 outside the winner and the top ten
+  local line = R().Decode(detailsOf(url):match("(NSR1![^\n]*)"))
+  local kept = {}
+  for _, p in ipairs(line.players) do kept[p.n] = p end
+  lu.assertEquals(kept[1].gear, R().GearCode(fullSet(1)))
+  lu.assertEquals(kept[25].gear, R().GearCode(fullSet(25)))
+  lu.assertEquals(#line.players, 40 - left)
+end
+
+function TestReport:test_five_player_group_fits_with_all_gear()
+  local past = raidRun(5, 2)
+  local reason = string.rep("\195\169", 200) -- the longest reason the box takes, in two-byte letters
+  local url, left = R().Fit(past, 1, CONTEXT, reason)
+  lu.assertEquals(left, 0)
+  lu.assertEquals(url, R().Url("graded-wrong.yml", R().ForRoll(past, 1, CONTEXT, reason).title,
+    R().ForRoll(past, 1, CONTEXT, reason).fields)) -- nothing trimmed
+  lu.assertTrue(#url <= 7500, "length " .. #url)
+  for k = 1, 5 do lu.assertStrContains(detailsOf(url), R().GearCode(fullSet(k))) end
+end
+
+function TestReport:test_problem_report_carries_versions_and_settings()
+  local r = R().ForProblem(CONTEXT, "frame stuck")
+  lu.assertEquals(r.title, "Problem report")
+  lu.assertEquals(r.fields.reason, "frame stuck")
+  for _, s in ipairs({ "0.2.0-dev", "1.4", "62001", "enUS" }) do lu.assertStrContains(r.fields.version, s) end
+  lu.assertStrContains(r.fields.details, "posting on")
+  lu.assertStrContains(r.fields.details, "reputation tracking off")
+  lu.assertStrContains(r.fields.details, "minimap button shown")
+  local other = R().ForProblem({ addon = "0.2.0-dev", weights = "1.4", build = "1.16.1 62001", locale = "enUS",
+    settings = { announce = false, reputation = true, minimap = false } }, "")
+  lu.assertStrContains(other.fields.details, "posting off")
+  lu.assertStrContains(other.fields.details, "reputation tracking on")
+  lu.assertStrContains(other.fields.details, "minimap button hidden")
+  local url = R().Url("bug.yml", r.title, r.fields)
+  lu.assertStrContains(url, "template=bug.yml")
+  lu.assertNotStrContains(url, "labels=")
+end
+
+function TestReport:test_old_shared_open_and_all_passed_rolls_still_report()
+  -- one run saved before this change (no token): a record with no gear, read or
+  -- saidNameless, a shared record, a roll still open, a roll everyone passed
+  local oldRows = NS.LootMarks.Gains(robe(), snapshot(), F.data)
+  for _, row in ipairs(oldRows) do row.source = nil end -- gains rows before `source`
+  local run = { instance = "Scholomance", startedAt = 1000, rolls = {
+    { itemLink = ROBE, done = true, winner = ASHLEY, gains = oldRows, said = "Ash said nothing nameless",
+      choices = { [ASHLEY] = choice("Ashley", "WARLOCK", "need", 91) } },
+    { itemLink = "item:19019", done = true, shared = true, winner = TOVI,
+      choices = { [TOVI] = choice("Tovira", "ROGUE", "need", 55) } },
+    { itemLink = ROBE, done = false, choices = { [ASH] = choice("Ash", "MAGE", "need", 20) } },
+    { itemLink = ROBE, done = true,
+      choices = { [ASH] = choice("Ash", "MAGE", "pass"), [ASHLEY] = choice("Ashley", "WARLOCK", "pass") } },
+  } }
+  local past = R().NamelessRun(run)
+  lu.assertEquals(#past.rolls, 4) -- every roll, in the run's order
+  lu.assertNil(past.token)
+  lu.assertEquals({ past.rolls[2].shared, past.rolls[3].rolling, past.rolls[4].done }, { true, true, true })
+  local want = {
+    { has = { "no advice recorded", "gear not recorded" }, hasNot = { "no snapshot", "still rolling", "no winner" } },
+    { has = { "no snapshot" }, hasNot = { "gear not recorded", "still rolling", "no winner" } },
+    { has = { "still rolling" }, hasNot = { "no snapshot", "no winner" } },
+    { has = { "no winner (everyone passed)" }, hasNot = { "no snapshot", "still rolling" } },
+  }
+  for i, w in ipairs(want) do
+    local url = R().Fit(past, i, CONTEXT, "")
+    lu.assertTrue(#url <= 7500)
+    local details = detailsOf(url)
+    for _, s in ipairs(w.has) do lu.assertStrContains(details, s, false, "roll " .. i) end
+    for _, s in ipairs(w.hasNot) do lu.assertNotStrContains(details, s, false, "roll " .. i) end
+    lu.assertNotNil(R().Decode(details:match("(NSR1![^\n]*)")), "roll " .. i)
+  end
+  lu.assertStrContains(urlDecode(R().Fit(past, 2, CONTEXT, ""):match("[?&]title=([^&]*)")), "(19019)")
+end
