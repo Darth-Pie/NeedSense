@@ -52,7 +52,9 @@ local addonName, ns = ...
 --     the recipient, EverySpec.JudgeAward judges it: a bad award marks the looter
 --     and calls RepTracker.Recorded under the looter, won = true, asLooter =
 --     true. Not an award: the line a roll's winner line announced (same item and
---     player within mlReceivedSec, used up on arrival whatever the method), and
+--     player within mlReceivedSec, used up on arrival whatever the method; every
+--     won line parsed counts, before the load check, whether or not this client
+--     holds the roll's record: final review I2), and
 --     the player's own line while their loot window is open unless they are the
 --     master looter. A failure judging or recording is reported and the record
 --     stays. MasterLoot.NoteAdvised(itemID) hears of each award.
@@ -743,6 +745,15 @@ local function rollsOwnLine(id, guid)
   return at ~= nil
 end
 
+-- A parsed won line (`p`, arg 12 `guid`): its receive line is the roll's, not an award, whether or not this client
+-- holds a record of the roll (final review I2: no roll window, a /reload or Clear since, or master loot by now).
+local function noteWon(p, guid)
+  local g = actorOf(p, guid)
+  local id = itemIdOf(text(p.item))
+  local t = now()
+  if g and id and t then received[id .. ":" .. g] = t end
+end
+
 -- The next award key: one below loot.nextAward (read as 0 unless a negative integer), skipping a key the
 -- runs or forgotten hold; saved back as the last key used.
 local function awardKey(loot)
@@ -1075,9 +1086,11 @@ ns.Addon.On("LOOT_HISTORY_UPDATE_DROP", function(encounterID, lootHandle)
 end)
 
 ns.Addon.On("CHAT_MSG_LOOT", function(line, _, _, _, _, _, _, _, _, _, _, guid)
-  if not ready() or not ns.Addon.Readable(line) then return end
+  if not ns.Addon.Readable(line) then return end
   local p = ns.LootChat.Parse(line, chatPatterns())
   if not p then return end
+  if p.kind == "won" then noteWon(p, guid) end -- before the load check and any record
+  if not ready() then return end
   if p.kind == "receive" then return onReceive(p, guid) end -- before any handle: one on it is ignored
   if p.kind == "allPassed" then return allPassed(p.item) end
   local k = keyOf(p.handle)
@@ -1092,8 +1105,6 @@ ns.Addon.On("CHAT_MSG_LOOT", function(line, _, _, _, _, _, _, _, _, _, _, guid)
     if p.kind == "won" then
       if record.winner == nil then
         record.winner = g
-        local id = itemIdOf(record.itemLink)
-        if id then received[id .. ":" .. g] = now() end -- its receive line is not an award
         -- a winner ends the roll: out of loot range LOOT_ROLLS_COMPLETE never comes (final review 2)
         if not record.done then markDone(record, run) end
       end

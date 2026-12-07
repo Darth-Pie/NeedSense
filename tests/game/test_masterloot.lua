@@ -637,6 +637,24 @@ function TestMasterLootAwards:test_group_roll_receive_line_after_switch_is_not_a
   lu.assertEquals(#masterRecords(), 1, "control: no winner line, so an award")
 end
 
+-- Final review I2: this client holds no record of the roll (no roll window, or a /reload or Clear since it opened),
+-- and the leader switches to master loot before its won line. The won line still marks the receive line as the roll's.
+function TestMasterLootAwards:test_unseen_rolls_receive_line_is_not_an_award()
+  boot(self, BAD)
+  master(ROOK)
+  local H = "|HlootHistory:300|h[Loot]|h: "
+  chat(H .. "Kaelith has selected Need for: " .. self.items.robe.chat, KAE)
+  chat(H .. "Kaelith won: " .. self.items.robe.chat, KAE)
+  receive(KAE, self.items.robe)
+  lu.assertEquals(records(), {})
+  lu.assertEquals(stored(), {})
+  WOW.advance(10)
+  receive(KAE, self.items.robe)
+  lu.assertEquals(#masterRecords(), 1, "control: a later line is an award")
+  lu.assertEquals(#stored()[ROOK].offenses, 1)
+  lu.assertEquals(WOW.errors, {})
+end
+
 -- Zed, the looter, gains +100% and gives the robe to Kaelith (+2%); no one else gains (spec 4.2, call 4).
 function TestMasterLootAwards:test_looters_own_gain_counts_as_specified()
   boot(self, BAD)
