@@ -1,0 +1,34 @@
+name: A problem with NeedSense
+description: Something in NeedSense does not work or looks wrong.
+title: "Problem: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        NeedSense is a work in progress; thank you for the report.
+
+        The addon's /ns report command fills in the fields below. The details hold your NeedSense settings. They have no player names.
+  - type: textarea
+    id: reason
+    attributes:
+      label: What looks wrong?
+      description: A few words, and what you were doing. Please don't type player names.
+      placeholder: For example, the Loot page was empty after I left the group.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What NeedSense saw (filled in by the addon)
+      description: Left as the addon wrote it.
+      render: text
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: Filled in by the addon.
+    validations:
+      required: false

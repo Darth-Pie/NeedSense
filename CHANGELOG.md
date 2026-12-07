@@ -16,6 +16,13 @@ First packaged build.
 - `/ns test <item>` judges an item for you alone. `/ns set <name> <spec>`, or `!ns <spec>` typed in
   group chat by any member, sets the spec a player is rolling for.
 - Stat weights from Pawn Forever (MIT) are built in; see THIRD-PARTY-NOTICES.txt.
+- A **Report** link on every roll on the Loot page, and `/ns report`, to tell the maintainer that a
+  roll was graded wrong or that something does not work. The addon builds a GitHub issue link,
+  pre-filled with a short summary and one line of data, which you copy into your browser; it needs
+  a free GitHub account and carries no player names. The Loot page also keeps the newest 5 past
+  runs for 7 days, nameless ("Player N"), so a roll can be reported after you leave the group;
+  **Clear** deletes them. A count of the links you make (20 a day per character) stays on your PC.
+  The About page shows the issues page.
 - A private 90-day record of Need rolls that were unfair under every spec of the roller's class,
   on by default. NeedSense warns only you, in your own chat, when such a player is in your group;
   nothing from the record is ever posted in group chat or sent to other players. A "Track Need

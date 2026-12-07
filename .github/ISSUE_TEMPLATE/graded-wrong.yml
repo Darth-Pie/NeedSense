@@ -1,0 +1,34 @@
+name: A roll was graded wrong
+description: NeedSense's advice or gain for a loot roll looks wrong.
+title: "Graded wrong: "
+labels: [grading]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        NeedSense is a work in progress; thank you for the report.
+
+        The addon's Report link fills in the fields below. The details hold a short summary of the roll and one line of data the maintainer can read back. They have no player names.
+  - type: textarea
+    id: reason
+    attributes:
+      label: What looks wrong?
+      description: A few words. Please don't type player names.
+      placeholder: For example, the gain for the warrior looks too high.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What NeedSense saw (filled in by the addon)
+      description: Left as the addon wrote it. Players appear as Player 1, Player 2 and so on.
+      render: text
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: Filled in by the addon.
+    validations:
+      required: false

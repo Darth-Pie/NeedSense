@@ -109,15 +109,44 @@ you, and only you, when one of those players is in your group again.
   note of your own to a group member or your target; a noted player always warns. Pardoning leaves
   the Loot page's marks for the current group alone.
 
+## Reporting a problem
+
+NeedSense is a work in progress, so a roll may be graded wrong or something may not work. Two ways
+to tell the maintainer:
+
+- **A roll that looks wrong.** Each roll on the Loot page has a **Report** link, on the current
+  run and on the past runs below it. Click it, type a few words about what looks wrong, press
+  **Make link**, copy the link (Ctrl+C) and paste it into your browser. It opens a GitHub issue
+  form already filled in with a short summary of the roll and the data the maintainer needs.
+- **Anything else.** `/ns report` opens the same box for a general problem; the link it makes
+  carries your NeedSense settings and the versions in use. The About page shows the issues page
+  too: `https://github.com/Darth-Pie/NeedSense/issues`.
+
+Opening the form needs a free GitHub account. NeedSense adds no player names to the link (players
+appear as "Player 1", "Player 2" and so on), and please don't type any in the reason. Nothing is
+sent from the game: the addon only builds the link, and you choose whether to open it and to
+submit the form. Look it over on GitHub first; you can edit or delete any field.
+
+**Past runs.** After you leave a group, the Loot page keeps a nameless copy of the run under "Past
+runs", so a roll can still be reported from there. It is described under "What it saves".
+
 ## What it saves
 
 NeedSense saves one table, `NeedSenseDB`, in your account's saved variables: your settings, the
 minimap button's place, whether the first-login notices were shown, the loot recap of the group you
-are in, and the Need-roll record above. The recap, and the other players' names in it, is deleted
-when you leave the group or press **Clear**. The Need-roll record outlives the group, for 90 days or
-until you delete it. Nothing is sent outside the game: the chat lines above and the hidden messages
-between NeedSense users in your group are all that leaves your PC, and neither carries anything from
-the Need-roll record.
+are in, the past runs below, how many report links you made today, and the Need-roll record above.
+The recap, and the other players' names in it, is deleted when you leave the group or press
+**Clear**. The Need-roll record outlives the group, for 90 days or until you delete it. Nothing is
+sent outside the game: the chat lines above and the hidden messages between NeedSense users in your
+group are all that leaves your PC, and neither carries anything from the Need-roll record.
+
+- **Past runs.** When you leave a group, a copy of its recap is kept with the players as "Player N"
+  and no names or GUIDs. NeedSense keeps the newest 5 runs and drops each one after 7 days.
+  **Clear** on the Loot page deletes them along with the current recap. They are never posted,
+  shared or sent.
+- **Report count.** To stop an endless run of links, NeedSense counts the report links you make
+  each day: per character, at most 20 a day. The count is `NeedSenseDB.reportDay`, stays on your PC
+  and is never part of a link.
 
 ## Credits
 

@@ -183,6 +183,37 @@ Two people, both running NeedSense with `Post advice in group chat` on, in one d
 - [ ] `/run print(GetItemInfo(9447))` and `/run print(C_Item and C_Item.GetItemInfo and C_Item.GetItemInfo(9447))`:
       at least one prints the item's name and link. If an item ID is refused, send what printed.
 
+## 10. Report link (branch `report-link`; it adds files, so quit the game and start it again)
+The GitHub issue forms are under `.github/ISSUE_TEMPLATE/` and take effect once pushed; the `grading` and `bug` labels
+must exist on GitHub first. Use a throwaway line of text as the reason, and don't submit the form unless you mean it.
+- [ ] **A roll.** On the Loot page click **Report** on a roll. The box "Report this grading" opens with an empty reason
+      and no link. Type a few words, press **Make link**: the link shows selected. Ctrl+C, then paste it into a
+      browser. The GitHub form opens filled in: the title `Graded wrong: <item> (<id>)`, your reason, the details
+      (a summary with "Player N" names and a line starting `NSR1`) and the versions, with the `grading` label. 📸
+- [ ] The details hold no real player name, yours included, and no GUID.
+- [ ] **Past runs.** Leave the group, open the Loot page: "Past runs (n)" shows the run, its rows read "Player N", and
+      **Report** works there too (same steps as above).
+- [ ] **`/ns report`** opens "Report a problem". Make link and paste: the `bug` form opens with the settings in the
+      details, the label `bug` and the versions. `/ns help` shows the line for it.
+- [ ] **About page.** It shows the work-in-progress line, then the issues box. Click it: the link is selected, and
+      typing puts the link back.
+- [ ] **Report box behaviour.**
+  - The URL box shows the link selected, and Ctrl+C copies all of it.
+  - Escape closes the box with and without focus.
+  - Alt+Z with the box open, then Alt+Z again, and Make link still works.
+  - Pressing Make link again with nothing changed shows the same link and does not count it.
+- [ ] **Layout and fonts.**
+  - In the report box, the title and the reason label do not crowd each other, the note wraps inside the frame above
+    Close, and the box height (214) is enough at the client's real font sizes.
+  - The cap text ("You've made a lot of reports today; thank you...", small, in the warning colour) fits beside Make
+    link without running under the button. It shows only after 20 links in a day, so if you can't see it, say so
+    and it will be checked another way.
+  - On the Loot page, the Report link sits at each row's top right, readable and clickable, not over the winner text;
+    a long winner line ("Name · Need 99 · +22%") is cut before the link, not under it; the hover colour shows.
+  - "Past runs (n)" sits below the empty text without overlapping it, each run unfolds to "Player N" rows, and the
+    list scrolls when long.
+  - On the About page, the rejected-events line does not collide with the issues box.
+
 ## Send
 Step R's three `/dump` lines and screenshots, screenshots from steps 1, 2, 3, 5, 6, 7 and 8, the two lines from step 7's handle check and step 8's last bullet, every
 red Lua error, any "Interface action failed" or blocked-action message from step 2's name menu, and any chat line
