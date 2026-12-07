@@ -542,6 +542,25 @@ function TestFormat:test_verdict_with_name_hook_has_no_names()
   })
 end
 
+-- Final review F8: fail closed. A hook that gives nothing for a player (a table
+-- or a name string) never lets the real name through: the line says "a player".
+function TestFormat:test_name_hook_giving_nothing_says_a_player()
+  local function partial(x) -- knows Ashley's table and the name "Bram" only
+    if type(x) == "table" then return x.guid == "g-ashley" and "<g-ashley>" or nil end
+    return x == "Bram" and "<bram>" or nil
+  end
+  local lines = ns.Format.Verdict(closeCallVerdict(), F.data, partial)
+  lu.assertEquals(lines, {
+    "[NeedSense] [Gutgore Ripper] \226\128\148 close call: 1. a player (Warrior-Fury) +8%",
+    "[NeedSense] 2. <g-ashley> (Rogue-Combat) +7% (couldn't check: <bram>) (poor stat fit: a player)",
+  })
+  -- a hook that gives nothing for anyone
+  local all = table.concat(ns.Format.Verdict(closeCallVerdict(), F.data, function() return nil end), "\n")
+  for _, name in ipairs({ "Ash", "Bram" }) do lu.assertNotStrContains(all, name) end
+  -- without a hook the lines are as before
+  lu.assertEquals(ns.Format.Verdict(closeCallVerdict(), F.data), EXPECTED_CLOSE_CALL_LINES)
+end
+
 -- Every place a line names a player: the clear line in its three forms, the
 -- split's spec and build sides, the none line's suffixes.
 function TestFormat:test_name_hook_reaches_every_outcome()

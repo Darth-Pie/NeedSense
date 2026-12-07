@@ -11,9 +11,17 @@ local function round(g)
 end
 
 -- nameOf (optional, see Verdict): gives the text that stands for a player,
--- from the entry's player table or from a name string in a suffix list.
+-- from the entry's player table or from a name string in a suffix list. It
+-- fails closed: when it gives nothing, the text is SOMEONE, never the name.
+local SOMEONE = "a player"
+
+local function hooked(nameOf, x)
+  return nameOf(x) or SOMEONE
+end
+
 local function who(e, data, nameOf)
-  local name = nameOf and nameOf(e.player) or e.player.name
+  local name
+  if nameOf then name = hooked(nameOf, e.player) else name = e.player.name end
   local class = data.Classes[e.player.class]
   local cname = class and class.name or tostring(e.player.class)
   if e.buildStat then
@@ -32,7 +40,7 @@ end
 local function nameList(names, nameOf)
   if not nameOf then return table.concat(names, ", ") end
   local out = {}
-  for i, n in ipairs(names) do out[i] = nameOf(n) end
+  for i, n in ipairs(names) do out[i] = hooked(nameOf, n) end
   return table.concat(out, ", ")
 end
 
@@ -148,7 +156,8 @@ end
 -- Verdict(v, data, nameOf) -> lines. nameOf is optional: when given, every
 -- player name in the lines is nameOf(x) instead, where x is the entry's
 -- player table or a name string from v.unchecked / v.poorFit (the Report
--- link's nameless advice, Report.Tokenize). The fitting below is decided on
+-- link's nameless advice, Report.Tokenize); where nameOf gives nothing, the
+-- text is "a player" (never the name). The fitting below is decided on
 -- the lines with the real names, so the hooked lines hold the same entries
 -- and suffixes as the lines posted; they are not cut at the last step (a cut
 -- could split what nameOf gave, and they are never posted). Without nameOf
