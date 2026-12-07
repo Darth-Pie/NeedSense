@@ -4,16 +4,20 @@ local _, ns = ...
 -- for each player, from the loot log (Game/LootLog.lua). The page key is "loot": the recap notices and /ns loot open it
 -- with ns.Hub.Show("Loot").
 --
--- Model() -> { title, summary, sections = { { key, kind = "boss"|"other"|"trash", name, folded, rolls = { roll, ... } }, ... },
+-- Model(fold) -> { title, summary, sections = { { key, kind = "boss"|"other"|"trash", name, folded, rolls = { roll, ... } }, ... },
 --   olderRuns = n, older = { { key, title, summary, sections }, ... }, past = { { key, title, count, rolls }, ... } }
 --   The newest run. title is "<instance> (<Mon d>)", summary "<n> rolls . <k> to you . cleared when you leave the group".
 --   Sections: one per boss, the one with the newest roll first, then "Other" (rolls not tied to an encounter yet), then
 --   "Trash" (folded). older: the earlier runs of this group, newest first (the page folds them). With no current run
 --   there is no title and sections is empty; older and past are still filled.
 --   past (report-link design 3): LootLog.Past()'s nameless copies, read fresh on each call, newest first; title as
---   above, count its rolls, rolls in the copy's order. A past roll is drawn like a current one with "Player N" for
---   every name and no marks (a copy has none, and no boss either, so its rolls are not split into sections); the
---   copy's bop gives it the same BoE text.
+--   above, count its rolls, rolls in the copy's order, or nil while the copy is folded. fold is the page's fold state
+--   ([key] = true/false, nil for the default): a copy's rolls are made only when the Past runs heading and its own
+--   are both unfolded (each folds by default; without fold, as for Post and Copy, none are), by PastRows(copy), once
+--   per copy: a copy never changes after it is written, and a copy that replaces it is another table (final review
+--   F2: rebuilding every past roll on each redraw cost 18 ms a call at 5 x 50 rolls x 40 players). A past roll is
+--   drawn like a current one with "Player N" for every name and no marks (a copy has none, and no boss either, so its
+--   rolls are not split into sections); the copy's bop gives it the same BoE text.
 --   roll = { item = link, itemName, said, winner = { name, choice, roll, gainText } | nil, result, done, marks = { { name,
 --   text } }, others, report }. report = { record } for a current-run roll (the Report link finds the record in
 --   LootLog.Runs() when clicked and reports Report.NamelessRun(its run)'s roll at its index then: NamelessRun keeps a
@@ -315,22 +319,42 @@ local function pastRecord(roll)
     winner = winner }
 end
 
-local function pastModel(copy)
+-- The rows of a past copy, its rolls in order (the row builder Model calls, through this table).
+function LootPage.PastRows(copy)
   local rolls = {}
   for i, roll in ipairs(type(copy.rolls) == "table" and copy.rolls or {}) do
     local r = rollOf(pastRecord(type(roll) == "table" and roll or {}))
     r.report = { past = copy, index = i }
     rolls[#rolls + 1] = r
   end
+  return rolls
+end
+
+local PAST_KEY = "past" -- the Past runs heading's fold key
+
+-- [copy] = its rows. A copy never changes once written, and a copy that replaces it (or a prune or Clear that drops
+-- it) is another table, so its rows are built once; weak keys let a dropped copy's rows go with it.
+local pastRows = setmetatable({}, { __mode = "k" })
+
+local function pastModel(copy, shown)
+  local key = "past:" .. tostring(copy.copiedAt) .. ":" .. tostring(copy.startedAt) .. ":" .. tostring(copy.instance)
+  local rolls
+  if shown(key) then
+    rolls = pastRows[copy]
+    if not rolls then
+      rolls = LootPage.PastRows(copy)
+      pastRows[copy] = rolls
+    end
+  end
   return {
-    key = "past:" .. tostring(copy.copiedAt) .. ":" .. tostring(copy.startedAt) .. ":" .. tostring(copy.instance),
+    key = key,
     title = runTitle(copy),
-    count = #rolls,
+    count = type(copy.rolls) == "table" and #copy.rolls or 0,
     rolls = rolls,
   }
 end
 
-function LootPage.Model()
+function LootPage.Model(fold)
   local runs = ns.LootLog.Runs()
   local run = runs[#runs]
   local model = run and runModel(run) or { sections = {} }
@@ -338,9 +362,11 @@ function LootPage.Model()
   for i = #runs - 1, 1, -1 do model.older[#model.older + 1] = runModel(runs[i]) end
   model.olderRuns = #model.older
   model.past = {}
+  fold = fold or {}
+  local function shown(key) return fold[PAST_KEY] == false and fold[key] == false end -- both fold by default
   local past = ns.LootLog.Past() -- read fresh: a prune or Clear replaces the list
   for i = #past, 1, -1 do
-    if type(past[i]) == "table" then model.past[#model.past + 1] = pastModel(past[i]) end
+    if type(past[i]) == "table" then model.past[#model.past + 1] = pastModel(past[i], shown) end
   end
   return model
 end
@@ -531,7 +557,6 @@ local HEAD_H, LINE_H, FIRST_H, ROW_PAD = 22, 14, 16, 6
 local WINNER_X = 250
 local REPORT_W, REPORT_GAP = 46, 4 -- the row's Report link, and the room left before it
 local INDENT = 14
-local PAST_KEY = "past" -- the Past runs heading's fold key
 local SCROLL_INSET_LEFT, SCROLL_INSET_TOP, SCROLL_INSET_BOTTOM = 12, 10, 10 -- skin.scroll's insets in its parent
 local SCROLL_RIGHT_OUT = 16
 
@@ -750,7 +775,7 @@ function LootPage.Build(parent)
 end
 
 function LootPage.Render(page)
-  local model = LootPage.Model()
+  local model = LootPage.Model(page.fold)
   page.title:SetText(model.title or "")
   page.summary:SetText(model.summary or "")
   page.post:SetEnabled(not cooling())
@@ -794,7 +819,7 @@ function LootPage.Render(page)
     for _, run in ipairs(model.past) do
       local label = run.title .. L.dot .. listed(run.count, L.roll, L.rolls)
       if head(label, run.key, true, INDENT, "accentDim") then
-        for _, roll in ipairs(run.rolls) do
+        for _, roll in ipairs(run.rolls or {}) do
           nRow = nRow + 1
           y = drawRoll(page, nRow, roll, 2 * INDENT, y)
         end

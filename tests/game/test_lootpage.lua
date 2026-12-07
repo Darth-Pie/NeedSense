@@ -704,6 +704,52 @@ function TestLootPage:test_a_boe_roll_says_so_under_past_runs()
   lu.assertEquals(WOW.errors, {})
 end
 
+-- Final review F2: a past copy's rows are built only when it is unfolded, once per copy (copies never change after
+-- they are written); a copy that replaces it is built anew. Counted at the row builder, LootPage.PastRows.
+function TestLootPage:test_past_rows_are_built_only_unfolded_and_once_per_copy()
+  local runs = fixtureRuns()
+  local zf, mar = pastCopy(self.ns, runs[1], WOW.epoch - 3600), pastCopy(self.ns, runs[2], WOW.epoch)
+  NeedSenseDB.loot.past = { zf, mar }
+  local P = self.ns.LootPage
+  local built, rowsOf = {}, P.PastRows
+  P.PastRows = function(c)
+    built[#built + 1] = c
+    return rowsOf(c)
+  end
+  local function click(label)
+    for _, h in ipairs(heads()) do
+      if h.label:GetText() == label then return h:Click() end
+    end
+    lu.fail("no heading " .. label)
+  end
+  -- every past copy folded: Model, Post, Copy and the page build no past rows
+  lu.assertEquals(#P.Model().past, 2, "control: the copies are listed")
+  P.PostLines()
+  P.CopyText()
+  self.ns.Hub.Show("Loot")
+  lu.assertEquals(headTexts()[#headTexts()], "+ Past runs (2)")
+  click("+ Past runs (2)")
+  lu.assertEquals(#built, 0, "the copies are listed, each folded")
+  -- unfolding a copy shows its rows, built once
+  local before = #shown(page().rows)
+  click("+ Maraudon (Dec 2) " .. DOT .. " 4 rolls")
+  local items = {}
+  for i, r in ipairs(shown(page().rows)) do
+    if i > before then items[#items + 1] = r.item:GetText() end
+  end
+  lu.assertEquals(items, { RIPPER, PANTS, CLOAK, RING })
+  lu.assertEquals(built, { mar })
+  for _ = 1, 3 do P.Render(page()) end -- redraws, as the log's changes and the redraw timer make them
+  lu.assertEquals(#P.Model(page().fold).past[1].rolls, 4)
+  lu.assertEquals(built, { mar }, "redraws reuse the rows")
+  -- a copy replaced by another (the same run copied again) is built anew; the folded one still is not
+  local again = pastCopy(self.ns, runs[2], WOW.epoch)
+  NeedSenseDB.loot.past = { zf, again }
+  P.Render(page())
+  lu.assertEquals(built, { mar, again })
+  lu.assertEquals(WOW.errors, {})
+end
+
 function TestLootPage:test_copy_and_post_ignore_past_runs()
   local post, copyText = self.ns.LootPage.PostLines(), self.ns.LootPage.CopyText()
   local runs = fixtureRuns()
