@@ -95,6 +95,7 @@ end
 function RepTracker.ConfirmClear()
   if not popup then popup = buildPopup() end
   popup:Show()
+  popup:Raise() -- the Clear button opens it over the hub, at the same strata
 end
 
 -- Warnings (design 6.4). On every roster rebuild, with the tracker on: RepStore.Fade, then

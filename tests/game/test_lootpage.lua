@@ -576,5 +576,5 @@ function TestLootPage:test_hub_lists_loot_between_group_and_about()
   self.ns.Hub.Show()
   local nav = {}
   for i, item in ipairs(NeedSenseHub.nav) do nav[i] = item:GetText() end
-  lu.assertEquals(nav, { "Group", "Loot", "About" })
+  lu.assertEquals(nav, { "Group", "Loot", "Reputation", "About" })
 end

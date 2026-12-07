@@ -5,7 +5,7 @@ local _, ns = ...
 -- and closes with Escape (skin.window). Laid out like ForeverSettings' hub: the page list is 150 wide with a one-pixel
 -- rule at its right, and the page area starts 16 px after the rule.
 --
--- Show(pageName): builds the window on first use, switches to the named page ("Group"/"Loot"/"About", any case; an unknown or
+-- Show(pageName): builds the window on first use, switches to the named page ("Group"/"Loot"/"Reputation"/"About", any case; an unknown or
 --   missing name keeps the current page, Group at first), shows the window and draws the page.
 -- Toggle(): hides the window when shown, else Show().
 -- Refresh(): redraws the current page, only while the window is shown. Roster.OnChange and Inspect.OnUpdate call it, and
@@ -20,6 +20,7 @@ local L = {
   title = "NeedSense",
   group = "Group",
   loot = "Loot",
+  reputation = "Reputation",
   about = "About",
   aboutVersion = "Version %s",
   aboutBody = "NeedSense gives advice on who a Bind-on-Pickup drop suits best, and says so in group chat, under your "
@@ -80,10 +81,11 @@ function About.Render(page)
   end
 end
 
--- The page list, in order. Plan 3 adds Reputation and Plan 4 Settings.
+-- The page list, in order. Plan 4 adds Settings.
 local PAGES = {
   { key = "group", text = L.group, module = function() return ns.GroupPage end },
   { key = "loot", text = L.loot, module = function() return ns.LootPage end },
+  { key = "reputation", text = L.reputation, module = function() return ns.ReputationPage end },
   { key = "about", text = L.about, module = function() return About end },
 }
 

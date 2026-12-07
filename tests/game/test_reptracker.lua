@@ -707,6 +707,12 @@ function TestRepTracker:test_nothing_sent_anywhere()
   rebuild()
   lu.assertEquals(#warnings(), 1, "control: the flow warned")
   lu.assertTrue(WOW.slash("/ns rep"))
+  -- the real Reputation page drew the player, and a pardon through it removes one offense
+  local page = _G.NeedSenseHub.pages.reputation
+  lu.assertTrue(page:IsShown())
+  lu.assertEquals(page.rows[1].name:GetText(), "Kae", "the rebuild refreshed the name to the roster's")
+  lu.assertTrue(self.ns.ReputationPage.Pardon(KAE, self.ns.ReputationPage.Model().rows[1].offenses[1].index))
+  lu.assertEquals(points(KAE), { 1.0 }, "control: the pardon ran")
   self.ns.RepTracker.ConfirmClear()
   _G.NeedSenseConfirmClear.confirm:Click()
   lu.assertEquals(players(), {}, "control: the clear ran")
