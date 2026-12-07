@@ -155,6 +155,19 @@ function TestReputationPage:test_offense_line_without_an_item_name()
     "Needed for two specs in one run " .. DOT .. " Dec 1 " .. DOT .. " Maraudon " .. DOT .. " won")
 end
 
+-- Master loot (master-loot design 6.7): a bad award is the master looter's offense, and its line says "master loot"
+-- where a Need's says won or lost.
+function TestReputationPage:test_master_offense_line()
+  local o = { type = "BIGGER_UPGRADE", rollerGain = 2, best = { name = "Kae", gainPct = 100 }, won = true,
+    asLooter = true, time = self.now, instance = "Maraudon", itemName = "Robe of Embers" }
+  lu.assertTrue(self.ns.RepStore.Record(db(), ZED, "Zed Ironfoot", "WARLOCK", o, self.now))
+  local zed = self.page.Model(self.now).rows[1]
+  lu.assertEquals(zed.offenses[1].text, "Robe of Embers: As master looter: gave it to a player gaining at most +2% "
+    .. "while Kae gained at least +100% " .. DOT .. " Dec 2 " .. DOT .. " Maraudon " .. DOT .. " master loot")
+  lu.assertNil(zed.offenses[1].text:find("won", 1, true))
+  lu.assertEquals(self.page.Lines(self.ns.RepStore.Entry(db(), ZED, self.now)), { zed.offenses[1].text })
+end
+
 -- Writer 6 (Fade) runs before every read of the window: the store set so that a missing Fade shows.
 function TestReputationPage:test_model_fades_the_store_first()
   record(self, ZED, "Zed Ironfoot", "WARLOCK", self.now - 95 * DAY, true)

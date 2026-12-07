@@ -10,7 +10,8 @@ local _, ns = ...
 --   Rep column (reputation tracker design 6.7): every row also has rep (text), repWarn (bool, the warning colour) and
 --   repLines (the evidence texts of ReputationPage.Lines, for the hover tooltip), from RepStore.Entry whether or not the
 --   tracker is on. Warns (RepStore.ShouldWarn): "⚠ n" (n active offenses) or "⚠ note"; else "n" in dim text; else "ok"
---   (also with no store yet). The user's own row is "" with no lines.
+--   (also with no store yet). The user's own row is "" with no lines. " ML" follows the count when an active offense
+--   is one as master looter (master-loot design 6.7): the warning sign and "2 ML", or "1 ML" in dim text.
 --   Cells show each spec's `short` name (P38). lootSpec is "Auto" only when no loot spec is known (from talents or a
 --   declaration). A member whose class isn't known yet gets class "?", talents "?", lootSpec "Auto", lootSource "talents"
 --   and no classToken or classIcon (so no dropdown). classIcon: the icon the client gives the class's spec ID (full
@@ -39,6 +40,7 @@ local L = {
   inspectDone = "ok",
   inspectBusy = "\226\128\166",          -- "…"
   inspectNone = "?",
+  ml = "ML",
 }
 
 local AUTO = {} -- the menu value of "Auto (talents)"
@@ -93,11 +95,14 @@ local function repFor(guid)
   local db, at = ns.RepTracker.Store(), now()
   local entry = db and at and ns.RepStore.Entry(db, guid, at)
   if not entry then return L.repOk, false, {} end
-  local n = #entry.offenses
-  if ns.RepStore.ShouldWarn(entry) then
-    return n > 0 and (L.warn .. " " .. n) or (L.warn .. " " .. L.repNote), true, ns.ReputationPage.Lines(entry)
+  local n, ml = #entry.offenses, ""
+  for _, o in ipairs(entry.offenses) do
+    if o.asLooter then ml = " " .. L.ml end -- an offense as master looter (master-loot design 6.7)
   end
-  if n > 0 then return tostring(n), false, ns.ReputationPage.Lines(entry) end
+  if ns.RepStore.ShouldWarn(entry) then
+    return n > 0 and (L.warn .. " " .. n .. ml) or (L.warn .. " " .. L.repNote), true, ns.ReputationPage.Lines(entry)
+  end
+  if n > 0 then return n .. ml, false, ns.ReputationPage.Lines(entry) end
   return L.repOk, false, {}
 end
 
