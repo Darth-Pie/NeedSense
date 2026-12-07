@@ -7,6 +7,8 @@ local _, ns = ...
 --   GROUP_ROSTER_UPDATE, PLAYER_ENTERING_WORLD, and UNIT_LEVEL / UNIT_NAME_UPDATE
 --   for a group unit), not a fresh scan: callers must not mutate it. A unit
 --   without a GUID yet is skipped. An empty-string surname counts as none.
+-- Waiting() -> bool: true while the last rebuild met a secret value (in combat) and
+--   kept the roster it had; it runs again when combat ends.
 -- Session() -> { id=, declarations={ [guid]={ specId=, source= } }, introDone=bool }.
 --   Exactly one current session, never nil (id 1 from load). It is replaced by a
 --   fresh one (id+1) on every IsInGroup() transition, before OnChange callbacks run.
@@ -75,6 +77,7 @@ local function rebuild()
 end
 
 function Roster.Members() return members end
+function Roster.Waiting() return waiting end
 function Roster.Session() return session end
 
 function Roster.Declare(guid, specId, source)

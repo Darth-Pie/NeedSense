@@ -43,7 +43,16 @@ function TestInspect:setUp()
     WOW.inspectable["G-a"] = { spec = 1484, slots = { [1] = HELM, [16] = SWORD } }
     WOW.inspectable["G-b"] = { spec = 1491, slots = { [11] = RING } }
   end)
+  self.realMembers = self.ns.Roster.Members
 end
+
+-- A test that replaces Roster.Members gets the real one back even when one of its assertions fails (final fix 3).
+function TestInspect:tearDown()
+  if self.realMembers then self.ns.Roster.Members = self.realMembers end
+end
+
+local function stubMembers(self, t) self.ns.Roster.Members = function() return t end end
+local function realMembers(self) self.ns.Roster.Members = self.realMembers end
 
 local function startGroup(units)
   WOW.group = party(units)
@@ -845,22 +854,81 @@ function TestInspect:test_current_false_while_a_combat_change_is_pending()
   WOW.secrets = { party2 = true }
   lu.assertFalse(I.Current("G-b"), "G-b's unit cannot be read")
   WOW.secrets = {}
-  local members = self.ns.Roster.Members
-  self.ns.Roster.Members = function() return {} end
+  -- a roster that still lists party1's member, so the held unit is a roster unit, but not G-b
+  stubMembers(self, { ["G-a"] = self.realMembers()["G-a"] })
   lu.assertFalse(I.Current("G-b"), "G-b's unit cannot be found")
-  self.ns.Roster.Members = members
+  realMembers(self)
   -- combat ends: the held change flags G-a as before and re-queues it
   WOW.inCombat = false
   WOW.fire("PLAYER_REGEN_ENABLED")
   lu.assertFalse(I.Current("G-a"), "flagged")
   lu.assertTrue(I.Current("G-b"))
-  self.ns.Roster.Members = function() return {} end
+  stubMembers(self, {})
   lu.assertTrue(I.Current("G-b"), "no change waits: an unknown unit no longer matters")
-  self.ns.Roster.Members = members
+  realMembers(self)
   WOW.advance(self.ns.Defaults.inspectGapSec)
   lu.assertEquals(WOW.inspects[#WOW.inspects].guid, "G-a")
   WOW.fire("INSPECT_READY", "G-a")
   lu.assertTrue(I.Current("G-a"), "read again")
+end
+
+-- Final fix 3, ruling 1: a held unit that is no current roster member's unit could be anyone's. Here the client names
+-- G-a party1 while the roster, in a raid, lists it as raid1: every member counts as changed until combat ends, when the
+-- held change is read by its real GUID as before.
+function TestInspect:test_current_false_for_everyone_while_a_held_unit_is_no_roster_unit()
+  local I = inspect()
+  WOW.group = party({ { "raid1", "G-a" }, { "raid2", "G-b" } })
+  WOW.group.raid = true
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  lu.assertEquals(self.ns.Roster.Members()["G-a"].unit, "raid1", "control: the roster lists raid units")
+  WOW.fire("INSPECT_READY", "G-a")
+  WOW.advance(self.ns.Defaults.inspectGapSec)
+  WOW.fire("INSPECT_READY", "G-b")
+  for _, g in ipairs({ SELF, "G-a", "G-b" }) do lu.assertTrue(I.Current(g), "control: " .. g) end
+  local realGuid = UnitGUID
+  UnitGUID = function(unit)
+    if unit == "party1" then return "G-a" end -- the client's other token for G-a
+    return realGuid(unit)
+  end
+  WOW.inCombat = true
+  WOW.secrets = { ["G-a"] = true }
+  WOW.fire("UNIT_INVENTORY_CHANGED", "party1")
+  WOW.secrets = {}
+  for _, g in ipairs({ SELF, "G-a", "G-b" }) do lu.assertFalse(I.Current(g), g) end
+  WOW.inCombat = false
+  WOW.fire("PLAYER_REGEN_ENABLED")
+  UnitGUID = realGuid
+  lu.assertFalse(I.Current("G-a"), "flagged by its real GUID")
+  lu.assertTrue(I.Current("G-b"))
+  lu.assertTrue(I.Current(SELF))
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+-- Final fix 3, ruling 2: while the roster waits on a rebuild (a secret value met in combat) it is an older roster, so a
+-- held unit may no longer be the member it lists: every member counts as changed until combat ends. The held unit here
+-- is a roster unit, so only the wait makes the difference (without it G-b stays current, as the test above it shows).
+function TestInspect:test_current_false_for_everyone_while_the_roster_waits()
+  local I = inspect()
+  startGroup()
+  WOW.fire("INSPECT_READY", "G-a")
+  WOW.advance(self.ns.Defaults.inspectGapSec)
+  WOW.fire("INSPECT_READY", "G-b")
+  WOW.inCombat = true
+  WOW.secrets = { ["G-a"] = true }
+  WOW.fire("UNIT_INVENTORY_CHANGED", "party1")
+  lu.assertTrue(I.Current("G-b"), "control: before the wait, G-b is current")
+  local before = self.ns.Roster.Members()
+  WOW.fire("GROUP_ROSTER_UPDATE") -- the rebuild meets G-a's secret GUID
+  WOW.secrets = {}
+  lu.assertIs(self.ns.Roster.Members(), before, "control: the rebuild waits and keeps the roster it had")
+  for _, g in ipairs({ SELF, "G-a", "G-b" }) do lu.assertFalse(I.Current(g), g) end
+  WOW.inCombat = false
+  WOW.fire("PLAYER_REGEN_ENABLED")
+  lu.assertNotIs(self.ns.Roster.Members(), before, "control: rebuilt after combat")
+  lu.assertFalse(I.Current("G-a"), "flagged by its real GUID")
+  lu.assertTrue(I.Current("G-b"))
+  lu.assertTrue(I.Current(SELF))
+  lu.assertEquals(#WOW.errors, 0)
 end
 
 function TestInspect:test_current_false_for_an_incomplete_first_read()

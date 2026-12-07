@@ -41,6 +41,7 @@ end
 function TestRoster:test_secret_guid_keeps_roster_until_combat_ends()
   WOW.group = party()
   WOW.fire("GROUP_ROSTER_UPDATE")
+  lu.assertFalse(self.ns.Roster.Waiting())
   local realGuid = UnitGUID
   UnitGUID = function(unit)
     if unit == "party1" then return "SECRET-GUID" end
@@ -52,9 +53,11 @@ function TestRoster:test_secret_guid_keeps_roster_until_combat_ends()
   local m = self.ns.Roster.Members()
   lu.assertNil(m["SECRET-GUID"])
   lu.assertEquals(m["G-grom"].level, 58) -- the roster it had
+  lu.assertTrue(self.ns.Roster.Waiting(), "Waiting says a rebuild waits (final fix 3)")
   UnitGUID = realGuid
   WOW.fire("PLAYER_REGEN_ENABLED")
   lu.assertEquals(self.ns.Roster.Members()["G-grom"].level, 59)
+  lu.assertFalse(self.ns.Roster.Waiting())
 end
 
 function TestRoster:test_raid_units()

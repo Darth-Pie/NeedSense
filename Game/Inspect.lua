@@ -17,11 +17,12 @@ local _, ns = ...
 --   gear is not known to have changed (UNIT_INVENTORY_CHANGED or the player's
 --   equipment event not yet read back), no change seen in combat is held for
 --   the member's roster unit (while a change is held, a member whose unit
---   cannot be found or read counts as changed), no re-read of it is running,
---   and it is no older than inspectStaleSec. In each other case Get may still
---   return a complete entry (P21): good enough for advice, not for a lasting
---   record (final review C1 and final fix 2; Players.Build's gearStale). Reads
---   existing state only.
+--   cannot be found or read counts as changed, and so does every member while
+--   a held unit is no roster member's unit or the roster waits on a rebuild),
+--   no re-read of it is running, and it is no older than inspectStaleSec. In
+--   each other case Get may still return a complete entry (P21): good enough
+--   for advice, not for a lasting record (final review C1, final fixes 2 and
+--   3; Players.Build's gearStale). Reads existing state only.
 -- Pending(guid) -> bool: true while the GUID is queued, its NotifyInspect is in
 --   flight, or its item reads are running.
 -- OnUpdate(fn): fn() runs whenever a cache entry is added, replaced, completed or
@@ -315,11 +316,28 @@ function Inspect.Get(guid) return cache[guid] end
 -- handled once combat ends.
 local changedInCombat = {}
 
--- True while a change held for combat's end may be this member's: its roster
--- unit is held, or a change is held and its unit cannot be found or read.
+-- true when `unit` is the unit of a member of the current roster.
+local function rosterUnit(unit, members)
+  for _, m in pairs(members) do
+    if ns.Addon.Readable(m.unit) and m.unit == unit then return true end
+  end
+  return false
+end
+
+-- True while a change held for combat's end may be this member's. Every
+-- member counts as changed while the roster waits on a rebuild (it is an older
+-- roster then) or while a held unit is no current member's unit (the client
+-- named the member by another token): the change could be anyone's (final
+-- fix 3). Otherwise: the member's roster unit is held, or its unit cannot be
+-- found or read.
 local function changeHeld(guid)
   if next(changedInCombat) == nil then return false end
-  local m = ns.Roster.Members()[guid]
+  if ns.Roster.Waiting() then return true end
+  local members = ns.Roster.Members()
+  for unit in pairs(changedInCombat) do
+    if not rosterUnit(unit, members) then return true end
+  end
+  local m = members[guid]
   local unit = m and m.unit
   if not ns.Addon.Readable(unit) then return true end
   return changedInCombat[unit] == true
