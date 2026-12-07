@@ -1,4 +1,4 @@
-name: A roll was graded wrong
+name: An item was graded wrong
 description: NeedSense's advice or gain for a loot roll looks wrong.
 title: "Graded wrong: "
 labels: [grading]

@@ -1,4 +1,4 @@
-name: A problem with NeedSense
+name: Bug or problem
 description: Something in NeedSense does not work or looks wrong.
 title: "Problem: "
 labels: [bug]
