@@ -63,6 +63,8 @@ local function worthPosting(verdict, nPlayers)
   if none and unchecked > 0 then return false end
   return unchecked <= nPlayers - unchecked
 end
+Rolls.IsGear = isGear -- Game/MasterLoot.lua reads both (master-loot design 6.2, 6.3)
+Rolls.WorthPosting = worthPosting
 
 local function judge(roll)
   Rolls.Judge(roll.link, roll.players, function(lines, verdict)

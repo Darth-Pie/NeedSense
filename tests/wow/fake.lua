@@ -123,6 +123,14 @@
 --                          inside one, tests set it). A test may nil any of the three.
 --   WOW.epoch              What time() returns at WOW.now = 0 (reset to 1796169600, 2 Dec
 --                          2026 00:00 UTC); time() = WOW.epoch + floor(WOW.now).
+--   WOW.lootMethod         { method =, party =, raid = } backing C_PartyInfo.GetLootMethod(), which returns
+--                          method, party, raid as Classic documents them (master loot: party 0 for the
+--                          player, else the party index; raid the raid index). Reset to { method = "group" }.
+--   WOW.lootThreshold      What GetLootThreshold() returns (an item quality). Reset to 2.
+--   WOW.lootSlots          { link or false, ... }: this client's open loot window, backing GetNumLootItems()
+--                          (#lootSlots) and GetLootSlotLink(i) (the link; nil for false or no slot). Reset to
+--                          {}. LOOT_OPENED / LOOT_CLOSED are fired by tests. A test may nil C_PartyInfo,
+--                          GetLootThreshold, GetNumLootItems or GetLootSlotLink, or replace one to raise.
 --   WOW.realPrint          The real print, for debugging a test.
 --   (LuaUnit keeps the real print on its own; tests/run.lua's header explains,
 --   and documents RUNNER.tocFiles / RUNNER.listDir for test files.)
@@ -200,6 +208,10 @@
 --                           The client's global strings, in their classic English text
 --                           ("%s has selected Need for: %s", "Need Roll - %d for %s by %s",
 --                           ...; Core/LootChat's tests use the same). A test may nil one.
+--   LOOT_ITEM = "%s receives loot: %s.", LOOT_ITEM_SELF = "You receive loot: %s."
+--                           The receive-loot strings (master loot), classic English. A test may nil one.
+--   C_PartyInfo.GetLootMethod, GetLootThreshold, GetNumLootItems, GetLootSlotLink
+--                           (see WOW.lootMethod, WOW.lootThreshold, WOW.lootSlots)
 --   IsInInstance, GetInstanceInfo, GetRealZoneText (see WOW.zone), time() (see WOW.epoch)
 --   CLASS_ICON_TCOORDS     { CLASSTOKEN = { l, r, t, b } } for the nine classic classes (Task 10; no
 --                          DEATHKNIGHT). A test may nil it or edit an entry; reset re-creates it.
@@ -616,6 +628,18 @@ local function defineGlobals()
   LOOT_ROLL_WON = H .. "%s won: %s"
   LOOT_ROLL_YOU_WON = H .. "You won: %s"
   LOOT_ROLL_ALL_PASSED = H .. "Everyone passed on: %s"
+  LOOT_ITEM = "%s receives loot: %s."
+  LOOT_ITEM_SELF = "You receive loot: %s."
+
+  C_PartyInfo = {
+    GetLootMethod = function()
+      local m = WOW.lootMethod or {}
+      return m.method, m.party, m.raid
+    end,
+  }
+  GetLootThreshold = function() return WOW.lootThreshold end
+  GetNumLootItems = function() return #WOW.lootSlots end
+  GetLootSlotLink = function(i) return WOW.lootSlots[i] or nil end
 
   local function metadata(addon, field)
     local entry = WOW.metadata[addon]
@@ -659,6 +683,9 @@ function WOW.reset()
   WOW.zone = { name = "Desolace", continent = "Kalimdor" }
   WOW.epoch = 1796169600
   WOW.defaultPlayer = { unit = "player", guid = "Player-1-SELF", first = "Self", classToken = "WARRIOR", level = 60 }
+  WOW.lootMethod = { method = "group" }
+  WOW.lootThreshold = 2
+  WOW.lootSlots = {}
   NeedSenseDB = nil
   Enum = nil
   EventRegistry = nil
