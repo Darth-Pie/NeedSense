@@ -852,7 +852,8 @@ local function insertByTime(rolls, record)
 end
 
 -- Shared records (design 6.7, Task 11): adds each record whose handle the log
--- doesn't hold (or removed), and that the fallback key doesn't match in the
+-- doesn't hold (or removed) and is positive (a negative one is an award's key,
+-- never shared: master-loot design 6.4), and that the fallback key doesn't match in the
 -- target run, to the newest run named runName (a new run when none is), placed
 -- among its rolls by openedAt (insertByTime; none given: now, so the end), as
 -- shared = true and done = true (no event will complete it here), without
@@ -873,7 +874,7 @@ function LootLog.Merge(runName, records)
     local k = type(r) == "table" and keyOf(r.handle)
     local enc = k and tonumber(r.encounterID)
     local link, winner = k and text(r.itemLink), k and text(r.winner)
-    if k and not forgotten[k] and not find(k) and not sameRoll(run, enc, itemIdOf(link), winner) then
+    if k and k > 0 and not forgotten[k] and not find(k) and not sameRoll(run, enc, itemIdOf(link), winner) then
       run = run or newRun(runName)
       local at = tonumber(r.openedAt) or now()
       insertByTime(run.rolls, {

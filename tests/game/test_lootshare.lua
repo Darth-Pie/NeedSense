@@ -1078,3 +1078,80 @@ function TestLootShare:test_recap_line_from_other_player_not_a_peer_nor_seen_gua
   lu.assertEquals(#comms("HELLO"), 1)
   lu.assertFalse(A.Post({ "[NeedSense] Willow Pants: Kaelith" }, PANTS_API))
 end
+
+-- Master-loot awards (master-loot design 6.4) are never shared, counted or merged ------------------------------
+
+-- Under master loot Zed (party1) gives the cloak to Kaelith: an award record, through the real receive line.
+local function award()
+  WOW.items[CLOAK_CHAT] = { name = "Thornweave Cloak", quality = 3, minLevel = 50, equipLoc = "INVTYPE_CLOAK",
+    classID = 4, subclassID = 1, bindType = 1, lines = { "Thornweave Cloak", "Binds when picked up" } }
+  WOW.lootMethod = { method = 2, party = 1 }
+  WOW.fire("CHAT_MSG_LOOT", "Kaelith receives loot: " .. CLOAK_CHAT .. ".", "", "", "", "", "", 0, 0, "", 0, 7, KAE)
+  WOW.lootMethod = { method = "group" }
+end
+
+-- A roll of `link` won by Zed, done.
+local function zedWins(rollID, handle, link, chatText)
+  open(rollID, handle, link)
+  chat(tostring(handle), "Zed Ironfoot won: " .. chatText, ZED)
+  complete(handle)
+end
+
+local function twoRollsThreeAwards()
+  zedWins(1, 100, PANTS_API, PANTS_CHAT)
+  award()
+  zedWins(2, 101, RING_API, chatLink(70012, "Band of Dim Embers"))
+  award()
+  award()
+  local masters = 0
+  for _, r in ipairs(runs()[1].rolls) do
+    if r.master then masters = masters + 1 end
+  end
+  lu.assertEquals({ #runs()[1].rolls, masters }, { 5, 3 }, "control: two rolls and three awards")
+end
+
+function TestLootShare:test_master_record_is_never_shared()
+  self.ns = boot({ SELF, ZED, KAE, GROK })
+  hello(ZED)
+  hello(KAE)
+  hello(GROK)
+  zedWins(1, 100, PANTS_API, PANTS_CHAT)
+  award()
+  lu.assertIs(runs()[1].rolls[2].master, true, "control: the award is in the run")
+  WOW.addonSent = {}
+  request(KAE, "abc123", "Maraudon", 0)
+  WOW.advance(10)
+  local sent = comms("LOOT")
+  lu.assertEquals(#sent, 1)
+  lu.assertStrContains(sent[1], " 1/1 100;")
+end
+
+function TestLootShare:test_master_records_left_out_of_request_count()
+  self.ns = boot({ SELF, ZED, KAE, GROK })
+  twoRollsThreeAwards()
+  WOW.advance(self.ns.Defaults.introDelaySec)
+  local _, run, count = ourRequest()
+  lu.assertEquals({ run, count }, { "Maraudon", 2 })
+  -- a peer holding the same two rolls and three awards does not answer a request that already counts 2
+  self.ns = boot({ SELF, ZED, KAE, GROK })
+  hello(ZED)
+  hello(KAE)
+  hello(GROK)
+  twoRollsThreeAwards()
+  WOW.addonSent = {}
+  request(KAE, "abc123", "Maraudon", 2)
+  WOW.advance(10)
+  lu.assertEquals(comms("LOOT"), {})
+  request(KAE, "def456", "Maraudon", 1) -- control: one roll short, it answers with the two rolls
+  WOW.advance(10)
+  lu.assertEquals(#comms("LOOT"), 2)
+end
+
+function TestLootShare:test_merge_skips_negative_keys()
+  self.ns = boot({ SELF, ZED, KAE })
+  local r = { handle = -3, itemLink = CLOAK_API, winner = KAE, openedAt = time(), choices = {} }
+  lu.assertEquals(self.ns.LootLog.Merge("Maraudon", { r }), 0)
+  lu.assertEquals(runs(), {})
+  r.handle = 3
+  lu.assertEquals(self.ns.LootLog.Merge("Maraudon", { r }), 1, "control: a positive key merges")
+end

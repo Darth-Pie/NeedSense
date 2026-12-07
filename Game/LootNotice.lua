@@ -17,6 +17,9 @@ local addonName, ns = ...
 --     "Left <instance>: <n> items, <k> to you, <m> Need rolls marked. [Loot recap]"
 --     (the marked clause is left out at 0). Off with recapLeaveNotice, and
 --     nothing without IsInInstance.
+-- A master-loot award (master-loot design 6.4) has no encounter, so no boss line
+-- counts it; the leave line counts it as an item, and a master looter's mark on
+-- it (asLooter) is not a Need roll and is not counted as marked.
 -- Encounters already finished when the addon loads are not announced again
 -- (the saved finished flags outlive a reload; what was announced does not).
 --
@@ -183,7 +186,9 @@ local function leaveLine(run)
   for _, r in ipairs(run.rolls) do
     if toYou(r, me) then k = k + 1 end
     if type(r.marks) == "table" then
-      for _ in pairs(r.marks) do m = m + 1 end
+      for _, mark in pairs(r.marks) do
+        if not (type(mark) == "table" and mark.asLooter) then m = m + 1 end -- an award's mark is no Need roll
+      end
     end
   end
   local marked = ""

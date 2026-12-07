@@ -15,7 +15,8 @@ local _, ns = ...
 --     later if we are still in that session, inside, at that place, announcing.
 --     Otherwise the place is freed for the next trigger. reqId: 6 random hex
 --     digits. run: LootLog.Place(), escaped (below). count: the rolls of our
---     newest run of that name (0 when none).
+--     newest run of that name (0 when none); a master-loot award is not a roll
+--     and is never counted, sent or merged (master-loot design 6.4).
 --   LOOT <version> <guid> <reqId> <seq>/<total> <fields>
 --     fields = handle;itemID;encounterID;bossName;winnerGuid;choices;age, choices =
 --     guid:L:roll:name joined by ",", L = N (Need), G (Greed) or P (Pass), roll
@@ -129,10 +130,19 @@ end
 
 -- The request ----------------------------------------------------------------------------
 
+-- The rolls of `run` a request counts and an answer may carry: never a master-loot award (master-loot design 6.4).
+local function rollCount(run)
+  local n = 0
+  for _, r in ipairs(run.rolls) do
+    if not r.master then n = n + 1 end
+  end
+  return n
+end
+
 local function sendRequest(run)
   local own = newestRunNamed(run)
   local reqId = string.format("%06x", math.random(0, 0xFFFFFF))
-  local tail = reqId .. " " .. escapeRun(run) .. " " .. (own and #own.rolls or 0)
+  local tail = reqId .. " " .. escapeRun(run) .. " " .. (own and rollCount(own) or 0)
   if ns.Announce.SendComm("LOOTREQ", tail) then
     pending[reqId] = { run = run, clears = ns.LootLog.Clears() }
     return true
@@ -223,7 +233,7 @@ local function bodiesFor(run, room)
   room = room - AGE_RESERVE
   for _, r in ipairs(run.rolls) do
     local bodies = { openedAt = tonumber(r.openedAt) }
-    if r.done then
+    if r.done and not r.master then
       local enc = tonumber(r.encounterID)
       local boss = enc and type(run.bosses) == "table" and run.bosses[enc]
       boss = type(boss) == "string" and escape(boss) or ""
@@ -335,7 +345,7 @@ local function onRequest(guid, tail)
   name = unescape(name)
   local runs = ns.LootLog.Runs()
   local run = runs[#runs]
-  if not run or run.instance ~= name or #run.rolls <= tonumber(count) then return end
+  if not run or run.instance ~= name or rollCount(run) <= tonumber(count) then return end
   local id = sessionId
   C_Timer.After(ns.Defaults.announceBackupSec * rankWithout(guid), function()
     sync()
