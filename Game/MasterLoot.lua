@@ -13,11 +13,13 @@ local _, ns = ...
 --   looter: from the same call, as Classic documents its returns: in a raid
 --   (IsInRaid()) the third is the raid index (unit "raid" .. n); in a party the
 --   second is 0 for the player ("player"), else the party index ("party" .. n).
---   The GUID is that of the Roster.Members() member whose unit is that unit, or
---   else, when the unit's own GUID is readable and a roster member's, that GUID
---   (the roster lists the player once, as "player", though in a raid the player
---   is a raid unit too). nil when neither resolves (the roster only holds
---   readable GUIDs).
+--   The GUID is the unit's own when it is readable and a roster member's (the
+--   index is live, the roster may lag a change; and the roster lists the player
+--   once, as "player", though in a raid the player is a raid unit too), or else
+--   that of the Roster.Members() member whose unit is that unit. nil when
+--   neither resolves (the roster only holds readable GUIDs), and nil while
+--   Roster.Waiting(): the kept roster's units may name someone else (final
+--   review I1).
 --   threshold: GetLootThreshold() when it is a function returning a number
 --   (under pcall), else nil.
 -- Counts(item, state) -> bool: an item counts under master loot when the state
@@ -80,11 +82,11 @@ end
 local function guidOfUnit(unit)
   if not unit then return nil end
   local members = ns.Roster.Members()
-  for guid, m in pairs(members) do
-    if m.unit == unit then return guid end
-  end
   local guid = UnitGUID(unit)
   if ns.Addon.Readable(guid) and members[guid] then return guid end
+  for g, m in pairs(members) do
+    if m.unit == unit then return g end
+  end
   return nil
 end
 
@@ -108,7 +110,7 @@ function MasterLoot.State()
   local master = isMaster(method)
   return {
     master = master,
-    looter = master and guidOfUnit(looterUnit(party, raid)) or nil,
+    looter = master and not ns.Roster.Waiting() and guidOfUnit(looterUnit(party, raid)) or nil,
     threshold = threshold(),
   }
 end

@@ -568,6 +568,49 @@ function TestMasterLootAwards:test_unknown_looter_lists_only()
   lu.assertEquals(#stored()[ROOK].offenses, 1, "control: the looter known")
 end
 
+-- Final review I1: Kaelith (party2) leaves and Rook moves up to party2. The looter's index is live; the roster is not
+-- (a rebuild that met a secret value keeps the old one). Rook gives Leaf (no gain) the robe while Zed gains +100%.
+local function kaelithLeaves()
+  local m = WOW.group.members
+  table.remove(m, 3)
+  m[3].unit = "party2"
+end
+
+function TestMasterLootAwards:test_kept_roster_never_names_the_wrong_looter()
+  boot(self, BAD)
+  WOW.inCombat = true
+  WOW.secrets["Zed"] = true
+  kaelithLeaves()
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  lu.assertTrue(self.ns.Roster.Waiting(), "control: the old roster is kept")
+  WOW.lootMethod = { method = 2, party = 2 } -- Rook, by the live index
+  receive(SELF, self.items.robe)
+  lu.assertEquals(#masterRecords(), 1, "listed")
+  lu.assertNil(masterRecords()[1].looter, "no looter while the roster waits")
+  lu.assertEquals(stored(), {})
+  WOW.inCombat = false
+  WOW.secrets["Zed"] = nil
+  WOW.fire("PLAYER_REGEN_ENABLED")
+  lu.assertFalse(self.ns.Roster.Waiting(), "control: rebuilt")
+  WOW.advance(10)
+  receive(SELF, self.items.robe)
+  lu.assertEquals(count(stored()), 1, "control: the rebuilt roster names Rook")
+  lu.assertEquals(#stored()[ROOK].offenses, 1)
+  lu.assertEquals(WOW.errors, {})
+end
+
+-- The award line arrives before the roster update that follows the change: the unit's own GUID names the looter.
+function TestMasterLootAwards:test_award_before_roster_update_names_the_looter_by_guid()
+  boot(self, BAD)
+  kaelithLeaves()
+  WOW.lootMethod = { method = 2, party = 2 }
+  receive(SELF, self.items.robe)
+  lu.assertEquals(masterRecords()[1].looter, ROOK)
+  lu.assertNil(stored()[KAE])
+  lu.assertEquals(#stored()[ROOK].offenses, 1)
+  lu.assertEquals(WOW.errors, {})
+end
+
 function TestMasterLootAwards:test_uncached_award_records_when_read_completes()
   boot(self, BAD)
   WOW.items[self.items.robe.chat].cached = false
