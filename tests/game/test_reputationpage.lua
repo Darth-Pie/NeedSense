@@ -125,13 +125,13 @@ function TestReputationPage:test_model_sort_and_texts()
   lu.assertEquals(zed.points, 1.5)
   lu.assertNil(zed.noteText)
   lu.assertEquals(zed.lastSeen, "Dec 1")
-  -- newest first, each with its stored position
+  -- newest first, each with its stored position, each naming its item (final review M2)
   lu.assertEquals(zed.offenses[1].index, 2)
-  lu.assertEquals(zed.offenses[1].text,
-    "Needed at most +2% while Zed Ironfoot gained at least +22% " .. DOT .. " Dec 1 " .. DOT .. " Maraudon " .. DOT .. " lost")
+  lu.assertEquals(zed.offenses[1].text, "Fang Charm: Needed at most +2% while Zed Ironfoot gained at least +22% "
+    .. DOT .. " Dec 1 " .. DOT .. " Maraudon " .. DOT .. " lost")
   lu.assertEquals(zed.offenses[2].index, 1)
-  lu.assertEquals(zed.offenses[2].text,
-    "Needed at most +2% while Zed Ironfoot gained at least +22% " .. DOT .. " Nov 29 " .. DOT .. " Maraudon " .. DOT .. " won")
+  lu.assertEquals(zed.offenses[2].text, "Robe of Embers: Needed at most +2% while Zed Ironfoot gained at least +22% "
+    .. DOT .. " Nov 29 " .. DOT .. " Maraudon " .. DOT .. " won")
   lu.assertEquals(model.rows[3].noteText, "keeps rolling Need")
   lu.assertEquals(model.rows[3].points, 1.0)
   local rook = model.rows[4]
@@ -139,6 +139,20 @@ function TestReputationPage:test_model_sort_and_texts()
   lu.assertEquals(rook.noteText, "ninja'd twice")
   lu.assertEquals(rook.offenses, {})
   lu.assertEquals(rook.lastSeen, "Dec 2")
+end
+
+-- An offense without a usable item name (a hand-edited file; RepStore keeps a rule-2 offense without one) has no
+-- prefix and no stray separator.
+function TestReputationPage:test_offense_line_without_an_item_name()
+  local o = { type = "TWO_SPECS", won = false, time = self.now, instance = "Maraudon" }
+  lu.assertTrue(self.ns.RepStore.Record(db(), ZED, "Zed Ironfoot", "WARLOCK", o, self.now))
+  local blank = { type = "TWO_SPECS", won = true, time = self.now - DAY, instance = "Maraudon", itemName = "" }
+  lu.assertTrue(self.ns.RepStore.Record(db(), ZED, "Zed Ironfoot", "WARLOCK", blank, self.now))
+  local zed = self.page.Model(self.now).rows[1]
+  lu.assertEquals(zed.offenses[1].text,
+    "Needed for two specs in one run " .. DOT .. " Dec 2 " .. DOT .. " Maraudon " .. DOT .. " lost")
+  lu.assertEquals(zed.offenses[2].text,
+    "Needed for two specs in one run " .. DOT .. " Dec 1 " .. DOT .. " Maraudon " .. DOT .. " won")
 end
 
 -- Writer 6 (Fade) runs before every read of the window: the store set so that a missing Fade shows.

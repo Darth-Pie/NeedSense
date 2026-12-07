@@ -364,6 +364,9 @@ function TestGroupPage:test_rep_lines_are_the_reputation_pages_own_texts()
   lu.assertEquals(row.repLines[3], rep.offenses[2].text)
   lu.assertStrContains(row.repLines[2], "Maraudon")
   lu.assertStrContains(row.repLines[2], "won")
+  -- each offense line names its item (final review M2)
+  lu.assertEquals(row.repLines[2]:sub(1, 10), "New Robe: ")
+  lu.assertEquals(row.repLines[3]:sub(1, 10), "Old Robe: ")
 end
 
 function TestGroupPage:test_rep_note_only_shows_warning_note()
@@ -484,6 +487,8 @@ function TestGroupPage:test_rep_hover_lists_the_evidence_lines()
   lu.assertIs(WOW.tooltip.owner, hit)
   lu.assertEquals(WOW.tooltip.lines, lines)
   lu.assertEquals(#lines, 2)
+  lu.assertEquals(WOW.tooltip.lines[1]:sub(1, 10), "New Robe: ", "the hover names the item (final review M2)")
+  lu.assertEquals(WOW.tooltip.lines[2]:sub(1, 10), "Old Robe: ")
   hit:GetScript("OnLeave")(hit)
   lu.assertFalse(WOW.tooltip.shown)
 end

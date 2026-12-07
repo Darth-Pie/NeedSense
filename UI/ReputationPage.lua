@@ -11,7 +11,8 @@ local _, ns = ...
 --   Rows: highest active points first ("your note" rows by their points too; a player with only a note has none), then by
 --   name. points is nil for a player with a note and no active offense. offenses: newest first, each with `index`, its
 --   position in the store (what RepStore.Pardon takes; never the display position), and
---   text = Format.MarkText(offense) .. " . <Mon d> . <instance> . won|lost".
+--   text = "<itemName>: " .. Format.MarkText(offense) .. " . <Mon d> . <instance> . won|lost" (no "<itemName>: " when
+--   the offense has no item name).
 -- Lines(entry) -> { text, ... }: the note's text (when there is a note), then each active offense's evidence text, newest
 --   first. The Model's offense texts and the Group page's hover list come from the same formatting.
 -- Pardon(guid, index) -> bool: deletes that one offense, no confirmation. A player left with no offense and no note goes
@@ -68,9 +69,11 @@ end
 
 -- Model ---------------------------------------------------------------------------------------------------------------
 
+-- "<item>: " in front, the way the Loot page names a line's subject (final review M2); none without an item name.
 local function offenseText(o)
   local instance = type(o.instance) == "string" and o.instance ~= "" and o.instance or L.unknown
-  return ns.Format.MarkText(o) .. L.dot .. dateText(o.time) .. L.dot .. instance .. L.dot
+  local item = type(o.itemName) == "string" and o.itemName ~= "" and (o.itemName .. ": ") or ""
+  return item .. ns.Format.MarkText(o) .. L.dot .. dateText(o.time) .. L.dot .. instance .. L.dot
     .. (o.won and L.won or L.lost)
 end
 
