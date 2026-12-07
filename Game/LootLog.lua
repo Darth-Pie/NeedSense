@@ -54,7 +54,9 @@ local addonName, ns = ...
 --     true. Not an award: the line a roll's winner line announced (same item and
 --     player within mlReceivedSec, used up on arrival whatever the method; every
 --     won line parsed counts, before the load check, whether or not this client
---     holds the roll's record: final review I2), and
+--     holds the roll's record: final review I2), a line for the same item and
+--     player less than mlRepeatSec after the last one taken (an award's or a
+--     roll's: the same line printed again, final review I3), and
 --     the player's own line while their loot window is open unless they are the
 --     master looter. A failure judging or recording is reported and the record
 --     stays. MasterLoot.NoteAdvised(itemID) hears of each award.
