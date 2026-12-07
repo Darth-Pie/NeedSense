@@ -723,3 +723,61 @@ function TestReport:test_a_copy_holds_each_gear_entry_once()
     lu.assertEquals(count(past, e.totals), 1, e.totals)
   end
 end
+
+-- ===== Master loot (master-loot design 6.8) =====
+
+local LOOTER, ZED, KAE = "Player-1-00000009", "Player-1-00000002", "Player-1-00000003"
+
+-- A run holding one master-loot award as the loot log saves it: a synthetic
+-- negative handle, the master looter's GUID, the recipient in choices with no
+-- choice or roll, and the gains of the group (names included).
+local function masterRun(winner)
+  local run = { instance = "Molten Core", startedAt = 1000, token = "m4st3r00", rolls = {} }
+  run.rolls[1] = { handle = -1, master = true, looter = LOOTER, itemLink = ROBE, bop = true, openedAt = 2000,
+    choices = { [ZED] = { name = "Zed", class = "WARLOCK" } }, winner = winner, done = true, shared = false,
+    gains = {
+      { guid = KAE, name = "Kae", class = "MAGE", specId = "MAGE_FROST", source = "talents", guess = false,
+        gainPct = 25, canUse = true, emptySlot = false },
+      { guid = ZED, name = "Zed", class = "WARLOCK", specId = "WARLOCK_AFFLICTION", source = "talents",
+        guess = false, gainPct = 3, canUse = true, emptySlot = false },
+      { guid = LOOTER, name = "Mel", class = "PRIEST", specId = "PRIEST_SHADOW", source = "talents", guess = false,
+        gainPct = 1, canUse = true, emptySlot = false },
+    },
+    read = { slot = "CHEST", stats = { SPELL_DAMAGE = 100 }, unread = 0, unscored = false } }
+  return run
+end
+
+function TestReport:test_nameless_copy_of_master_record()
+  local past = R().NamelessRun(masterRun(ZED))
+  local roll = past.rolls[1]
+  lu.assertIs(roll.master, true)
+  lu.assertIs(roll.rolling, false)
+  lu.assertIs(roll.done, true)
+  local winners = {}
+  for _, p in ipairs(roll.players) do
+    if p.won then winners[#winners + 1] = p end
+  end
+  lu.assertEquals(#winners, 1)
+  lu.assertEquals(type(winners[1].n), "number")
+  lu.assertEquals(winners[1].class, "WARLOCK")
+  local text = serialize(past)
+  for _, s in ipairs({ LOOTER, ZED, KAE, "Zed", "Kae", "Mel" }) do lu.assertNotStrContains(text, s) end
+  for line in (text .. "\n"):gmatch("([^\n]*)\n") do lu.assertNotEquals(line, LOOTER) end
+end
+
+function TestReport:test_copy_of_roll_has_no_master_field()
+  local past = R().NamelessRun(namedRun())
+  lu.assertEquals(#past.rolls, 2)
+  for _, roll in ipairs(past.rolls) do lu.assertNil(roll.master) end
+end
+
+function TestReport:test_report_for_master_roll()
+  local details = R().ForRoll(R().NamelessRun(masterRun(ZED)), 1, CONTEXT, "test").fields.details
+  lu.assertStrContains(details, "Item as read: CHEST; SPELL_DAMAGE 100\nMaster loot (no roll)\n")
+  lu.assertNotStrContains(details, "still rolling")
+  lu.assertNotStrContains(details, "no winner (everyone passed)")
+  -- no one passed under master loot, even where the recipient is not known
+  details = R().ForRoll(R().NamelessRun(masterRun(nil)), 1, CONTEXT, "test").fields.details
+  lu.assertStrContains(details, "Master loot (no roll)")
+  lu.assertNotStrContains(details, "no winner (everyone passed)")
+end
