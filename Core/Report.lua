@@ -254,19 +254,27 @@ end
 -- NamelessRun(run) -> past. Reads only what is listed here, so a name or GUID
 -- in any other field of the run or its records (choices' names, gains' names,
 -- said, marks, members) cannot reach it:
---   past = { instance, startedAt, token, rolls = { roll, ... } }, the run's
---   rolls index for index (open, shared and all-passed ones included), each
---   roll = { item (the record's itemLink), read = { slot, stats, unread,
---   unscored } or nil, said, shared, done, rolling (= not done), players }.
---   Players are numbered per run by first appearance across its rolls; in a
---   roll: the gains rows in order, then players found only in choices (by
---   GUID), then the winner if not listed yet. Each player is { n, class,
---   specId, source, gain, buildGain, canUse, emptySlot (from the gains row),
---   choice, roll (from choices), won, inspected, stale, level, gear, totals
---   (from run.gear[guid][record.gearAt[guid]]; level is nil for a gear entry
---   saved before levels were kept) }; a player only in choices has
---   class, choice and roll; one only the winner has won. source is the row's,
---   or "guess" for a row saved before it existed whose spec was guessed.
+--   past = { instance, startedAt, token, gear = { entry, ... }, rolls = { roll,
+--   ... } }, the run's rolls index for index (open, shared and all-passed ones
+--   included), each roll = { item (the record's itemLink), read = { slot,
+--   stats, unread, unscored } or nil, said, shared, done, rolling (= not done),
+--   players }. Players are numbered per run by first appearance across its
+--   rolls; in a roll: the gains rows in order, then players found only in
+--   choices (by GUID), then the winner if not listed yet. Each player is { n,
+--   class, specId, source, gain, buildGain, canUse, emptySlot (from the gains
+--   row), choice, roll (from choices), won, gearAt }; a player only in choices
+--   has class, choice and roll; one only the winner has won. source is the
+--   row's, or "guess" for a row saved before it existed whose spec was guessed.
+--   gearAt is the index in past.gear of the gear the roll saw (from
+--   run.gear[guid][record.gearAt[guid]]), nil when none was kept. An entry is
+--   { gear, totals, inspected, stale, level } (the run's code, totals,
+--   inspected, stale and level; level is nil for an entry saved before levels
+--   were kept), and past.gear holds each distinct entry once, however many
+--   rolls or players point at it (spec 1's storage rule, applied to the copy).
+--   ForRoll and Fit read a player with its entry's fields (gear, totals,
+--   inspected, stale, level) in place of gearAt; a copy saved before entries
+--   were kept once has those fields on each player and no past.gear, and reads
+--   the same way.
 --   said is saidNameless with each token made "Player N" (a GUID with no
 --   number yet gets the next one); if a lone separator byte is left (a token
 --   cut short), the text ends at it with "..."; nil without saidNameless.
@@ -372,7 +380,31 @@ local function namelessSaid(s, numberOf)
   return out
 end
 
-local function namelessPlayers(run, record, numberOf)
+-- The fields a gear entry gives the player it is resolved for (see playersOf).
+local GEAR_FIELDS = { "gear", "totals", "inspected", "stale", "level" }
+
+-- gearIndex(g) -> the index in `list` of the nameless entry for run.gear's entry g, adding it when no entry with
+-- the same content is there yet (so a player whose gear changes and changes back keeps two entries, not three).
+local function gearIndexer(list)
+  local byKey = {}
+  return function(g)
+    local e = { gear = text(g.code), totals = text(g.totals), inspected = flag(g.inspected), stale = flag(g.stale),
+      level = finite(g.level) }
+    local parts = {}
+    for i, k in ipairs(GEAR_FIELDS) do
+      local v = e[k]
+      parts[i] = type(v) == "string" and Report.Encode(v) or tostring(v)
+    end
+    local key = table.concat(parts, "!")
+    if not byKey[key] then
+      list[#list + 1] = e
+      byKey[key] = #list
+    end
+    return byKey[key]
+  end
+end
+
+local function namelessPlayers(run, record, numberOf, gearIndex)
   local choices = type(record.choices) == "table" and record.choices or {}
   local gear = type(run.gear) == "table" and run.gear or {}
   local gearAt = type(record.gearAt) == "table" and record.gearAt or {}
@@ -392,10 +424,7 @@ local function namelessPlayers(run, record, numberOf)
     else
       p.class = text(c.class)
     end
-    if type(g) == "table" then
-      p.inspected, p.stale, p.level = flag(g.inspected), flag(g.stale), finite(g.level)
-      p.gear, p.totals = text(g.code), text(g.totals)
-    end
+    if type(g) == "table" then p.gearAt = gearIndex(g) end
     players[#players + 1] = p
   end
   for _, row in ipairs(type(record.gains) == "table" and record.gains or {}) do
@@ -420,10 +449,11 @@ function Report.NamelessRun(run)
     end
     return numbers[guid]
   end
-  local rolls = {}
+  local rolls, gear = {}, {}
+  local gearIndex = gearIndexer(gear)
   for i, record in ipairs(type(run.rolls) == "table" and run.rolls or {}) do
     if type(record) ~= "table" then record = {} end
-    local players = namelessPlayers(run, record, numberOf) -- numbers first, then the said tokens
+    local players = namelessPlayers(run, record, numberOf, gearIndex) -- numbers first, then the said tokens
     local said = namelessSaid(record.saidNameless, numberOf)
     rolls[i] = {
       item = text(record.itemLink), read = namelessRead(record.read), said = said,
@@ -431,7 +461,28 @@ function Report.NamelessRun(run)
       players = players,
     }
   end
-  return { instance = text(run.instance), startedAt = finite(run.startedAt), token = text(run.token), rolls = rolls }
+  return { instance = text(run.instance), startedAt = finite(run.startedAt), token = text(run.token), gear = gear,
+    rolls = rolls }
+end
+
+-- A roll's players as a report reads them: each gear pointer replaced by its entry's fields. A copy saved before
+-- entries were kept once carries those fields on each player already, and its players pass through unchanged.
+local function playersOf(past, roll)
+  local gear = type(past.gear) == "table" and past.gear or {}
+  local out = {}
+  for i, p in ipairs(type(roll.players) == "table" and roll.players or {}) do
+    local e = type(p) == "table" and p.gearAt ~= nil and gear[p.gearAt] or nil
+    if type(e) == "table" then
+      local q = {}
+      for k, v in pairs(p) do q[k] = v end
+      q.gearAt = nil
+      for _, k in ipairs(GEAR_FIELDS) do q[k] = e[k] end
+      out[i] = q
+    else
+      out[i] = p
+    end
+  end
+  return out
 end
 
 local function versionText(context)
@@ -512,12 +563,13 @@ local function hasGear(p)
   return p.gear ~= nil or p.totals ~= nil
 end
 
--- The report for one roll, leaving out what `plan` says: plan.noGear[p]
--- (that player's gear and totals) and plan.noLine[p] (the whole player).
-local function compose(past, roll, context, reason, plan)
+-- The report for one roll, whose players (playersOf) are `players`, leaving out
+-- what `plan` says: plan.noGear[p] (that player's gear and totals) and
+-- plan.noLine[p] (the whole player).
+local function compose(past, roll, players, context, reason, plan)
   local lines = { "NeedSense said: " .. (roll.said or "no advice recorded") }
   local listed, left, gearLeft, won, gearRecorded = {}, 0, 0, false, false
-  for _, p in ipairs(bestFirst(roll.players)) do
+  for _, p in ipairs(bestFirst(players)) do
     won = won or p.won == true
     gearRecorded = gearRecorded or hasGear(p)
     if plan.noLine[p] then
@@ -560,7 +612,7 @@ end
 function Report.ForRoll(past, i, context, reason)
   local roll = past and past.rolls and past.rolls[i]
   if not roll then return nil end
-  return compose(past, roll, context or {}, reason, { noGear = {}, noLine = {} })
+  return compose(past, roll, playersOf(past, roll), context or {}, reason, { noGear = {}, noLine = {} })
 end
 
 function Report.ForProblem(context, reason)
@@ -592,13 +644,13 @@ function Report.Fit(past, i, context, reason)
   if not roll then return nil end
   context = context or {}
   local D = ns.Defaults
-  local plan = { noGear = {}, noLine = {} }
+  local plan, players = { noGear = {}, noLine = {} }, playersOf(past, roll)
   local function url()
-    local r = compose(past, roll, context, reason, plan)
+    local r = compose(past, roll, players, context, reason, plan)
     return Report.Url(GRADED, r.title, r.fields)
   end
   local u = url()
-  local order = bestFirst(roll.players)
+  local order = bestFirst(players)
   if #u <= D.reportUrlMax or #order == 0 then return u, 0 end
 
   local kept, safe = {}, { [order[1]] = true }

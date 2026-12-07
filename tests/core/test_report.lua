@@ -376,10 +376,12 @@ function TestReport:test_nameless_run_keeps_no_name_or_guid()
   lu.assertEquals({ p[1].n, p[1].class, p[1].specId, p[1].source, p[1].choice, p[1].roll, p[1].won },
     { 1, "MAGE", "MAGE_FROST", "declared", "need", 87, false })
   lu.assertAlmostEquals(p[1].gain, 22, 1e-6)
-  lu.assertEquals({ p[1].gear, p[1].totals, p[1].inspected, p[1].stale },
+  -- gear: each player points at the run's entry the roll saw (the copy keeps each entry once)
+  local g1 = past.gear[p[1].gearAt]
+  lu.assertEquals({ g1.gear, g1.totals, g1.inspected, g1.stale },
     { R().GearCode(worn(22, 1)), R().Totals(worn(22, 1)), true, false })
-  lu.assertEquals({ p[2].n, p[2].won, p[3].source, p[4].inspected }, { 2, true, "guess", false })
-  lu.assertEquals({ p[5].n, p[5].class, p[5].choice, p[5].gear }, { 5, "PRIEST", "pass", nil })
+  lu.assertEquals({ p[2].n, p[2].won, p[3].source, past.gear[p[4].gearAt].inspected }, { 2, true, "guess", false })
+  lu.assertEquals({ p[5].n, p[5].class, p[5].choice, p[5].gearAt }, { 5, "PRIEST", "pass", nil })
 end
 
 function TestReport:test_nameless_run_carries_each_players_level_from_its_gear_entry()
@@ -398,7 +400,7 @@ function TestReport:test_nameless_run_carries_each_players_level_from_its_gear_e
   local past = R().NamelessRun(run)
   local function levelOf(roll, n)
     for _, p in ipairs(past.rolls[roll].players) do
-      if p.n == n then return p.level end
+      if p.n == n then return past.gear[p.gearAt].level end
     end
   end
   lu.assertEquals(levelOf(1, 1), 57)
@@ -571,4 +573,130 @@ function TestReport:test_old_shared_open_and_all_passed_rolls_still_report()
     lu.assertNotNil(R().Decode(details:match("(NSR1![^\n]*)")), "roll " .. i)
   end
   lu.assertStrContains(urlDecode(R().Fit(past, 2, CONTEXT, ""):match("[?&]title=([^&]*)")), "(19019)")
+end
+
+-- Past copies keep each gear entry once (final review F1) --------------------------------------------------------
+-- The constraint: a report made from the copy gives, for the same roll, the data line it gave before gear entries
+-- were kept once per copy. The golden lines below were captured from the code at 21f2f13, before that change.
+
+-- Three rolls in which the first player's gear changes: roll 2 sees a new set (a new level, flagged stale), roll 3
+-- the first set again (a swap back, a third entry in the run with the first one's content). The other players keep
+-- one set throughout.
+local function gearChangeRun()
+  local run = { instance = "Scholomance", startedAt = 1000, token = "k7x2q9ab", rolls = {} }
+  local players = snapshot()
+  judgedRoll(run, players, robe(), { [ASH] = choice("Ash", "MAGE", "need", 87),
+    [ASHLEY] = choice("Ashley", "WARLOCK", "greed", 40) }, ASH)
+  judgedRoll(run, players, robe(), { [ASHLEY] = choice("Ashley", "WARLOCK", "need", 91),
+    [ZOR] = choice("Zorvek", "MAGE", "need", 12) }, ASHLEY)
+  judgedRoll(run, players, robe(), { [BRAM] = choice(BRAMWEN, "MAGE", "greed", 40) }, BRAM)
+  local swapped = worn(30, 9)
+  run.gear[ASH][2] = { code = R().GearCode(swapped), totals = R().Totals(swapped), inspected = true, stale = true,
+    level = 61 }
+  run.rolls[2].gearAt[ASH] = 2
+  run.gear[ASH][3] = F.clone(run.gear[ASH][1])
+  run.rolls[3].gearAt[ASH] = 3
+  return run
+end
+
+-- Captured from 21f2f13: each roll's data line, and its details after the "NeedSense said" line.
+local GEAR_CHANGE_LINES = {
+  "NSR1!0.2.0-dev!1.4!1.16.1%2062001!70013!CHEST!SPELL_DAMAGE~100!1!k7x2q9ab!"
+    .. "1,MAGE,60,MAGE_FROST,declared,22,22,1,0,need,87,1,1,0,"
+    .. "16914.e1506____9001.e1891______12011.s1185.u40001______,SPELL_DAMAGE~82;"
+    .. "2,WARLOCK,60,WARLOCK_AFFLICTION,talents,18,18,1,0,greed,40,0,1,0,"
+    .. "16914.e1506____9002.e1891______12011.s1185.u40002______,SPELL_DAMAGE~84.7;"
+    .. "3,MAGE,60,MAGE_FROST,guess,3,3,1,0,,,0,1,0,"
+    .. "16914.e1506____9003.e1891______12011.s1185.u40003______,SPELL_DAMAGE~97.1;"
+    .. "4,MAGE,60,,talents,,,1,0,,,0,0,0,"
+    .. "16914.e1506____9004.e1891______12011.s1185.u40004______,SPELL_DAMAGE~90.9!7xqu68",
+  "NSR1!0.2.0-dev!1.4!1.16.1%2062001!70013!CHEST!SPELL_DAMAGE~100!1!k7x2q9ab!"
+    .. "1,MAGE,61,MAGE_FROST,declared,22,22,1,0,,,0,1,1,"
+    .. "16914.e1506____9009.e1891______12011.s1185.u40009______,SPELL_DAMAGE~76.9;"
+    .. "2,WARLOCK,60,WARLOCK_AFFLICTION,talents,18,18,1,0,need,91,1,1,0,"
+    .. "16914.e1506____9002.e1891______12011.s1185.u40002______,SPELL_DAMAGE~84.7;"
+    .. "3,MAGE,60,MAGE_FROST,guess,3,3,1,0,,,0,1,0,"
+    .. "16914.e1506____9003.e1891______12011.s1185.u40003______,SPELL_DAMAGE~97.1;"
+    .. "4,MAGE,60,,talents,,,1,0,need,12,0,0,0,"
+    .. "16914.e1506____9004.e1891______12011.s1185.u40004______,SPELL_DAMAGE~90.9!nr6qja",
+  "NSR1!0.2.0-dev!1.4!1.16.1%2062001!70013!CHEST!SPELL_DAMAGE~100!1!k7x2q9ab!"
+    .. "1,MAGE,60,MAGE_FROST,declared,22,22,1,0,,,0,1,0,"
+    .. "16914.e1506____9001.e1891______12011.s1185.u40001______,SPELL_DAMAGE~82;"
+    .. "2,WARLOCK,60,WARLOCK_AFFLICTION,talents,18,18,1,0,,,0,1,0,"
+    .. "16914.e1506____9002.e1891______12011.s1185.u40002______,SPELL_DAMAGE~84.7;"
+    .. "3,MAGE,60,MAGE_FROST,guess,3,3,1,0,greed,40,1,1,0,"
+    .. "16914.e1506____9003.e1891______12011.s1185.u40003______,SPELL_DAMAGE~97.1;"
+    .. "4,MAGE,60,,talents,,,1,0,,,0,0,0,"
+    .. "16914.e1506____9004.e1891______12011.s1185.u40004______,SPELL_DAMAGE~90.9!pvecx0",
+}
+local GEAR_CHANGE_DETAILS = {
+  "Player 1: Mage, Frost, +22%, can use, Need 87, won\n"
+    .. "Player 2: Warlock, Affliction, +18%, can use, Greed 40\n"
+    .. "Player 3: Mage, Frost (guessed), +3%, can use\n"
+    .. "Player 4: Mage, can use, not inspected\n"
+    .. "Item as read: CHEST; SPELL_DAMAGE 100; 1 line not scored\n" .. GEAR_CHANGE_LINES[1],
+  "Player 1: Mage, Frost, +22%, can use, gear not current\n"
+    .. "Player 2: Warlock, Affliction, +18%, can use, Need 91, won\n"
+    .. "Player 3: Mage, Frost (guessed), +3%, can use\n"
+    .. "Player 4: Mage, can use, Need 12, not inspected\n"
+    .. "Item as read: CHEST; SPELL_DAMAGE 100; 1 line not scored\n" .. GEAR_CHANGE_LINES[2],
+  "Player 1: Mage, Frost, +22%, can use\n"
+    .. "Player 2: Warlock, Affliction, +18%, can use\n"
+    .. "Player 3: Mage, Frost (guessed), +3%, can use, Greed 40, won\n"
+    .. "Player 4: Mage, can use, not inspected\n"
+    .. "Item as read: CHEST; SPELL_DAMAGE 100; 1 line not scored\n" .. GEAR_CHANGE_LINES[3],
+}
+
+-- Captured from 21f2f13: Fit's trimmed URL for raidRun(40, 25) with no reason (length, players left out, check).
+local RAID_FIT = { 7373, 21, "3gubzz" }
+
+local function dataLine(details) return details:match("(NSR1![^\n]*)") end
+
+local function afterSaid(details) return (details:gsub("^[^\n]*\n", "")) end
+
+function TestReport:test_a_copy_reports_each_roll_as_before_gear_was_kept_once()
+  local run = gearChangeRun()
+  lu.assertNotEquals(run.gear[ASH][1].code, run.gear[ASH][2].code, "control: the gear changed")
+  local past = R().NamelessRun(run)
+  local lines, details = {}, {}
+  for i = 1, 3 do
+    local d = R().ForRoll(past, i, CONTEXT, "looks wrong").fields.details
+    lines[i], details[i] = dataLine(d), afterSaid(d)
+    lu.assertEquals(dataLine(detailsOf(R().Fit(past, i, CONTEXT, "looks wrong"))), lines[i], "Fit, roll " .. i)
+  end
+  lu.assertEquals(lines, GEAR_CHANGE_LINES)
+  lu.assertEquals(details, GEAR_CHANGE_DETAILS)
+end
+
+function TestReport:test_a_trimmed_raid_report_is_as_before_gear_was_kept_once()
+  local url, left = R().Fit(raidRun(40, 25), 1, CONTEXT, "")
+  lu.assertEquals({ #url, left, R().Check(url) }, RAID_FIT)
+end
+
+-- Each distinct gear entry (its code, its totals) is in the copy once, however many rolls saw it.
+function TestReport:test_a_copy_holds_each_gear_entry_once()
+  local function count(t, s)
+    local n = 0
+    for line in (serialize(t) .. "\n"):gmatch("([^\n]*)\n") do
+      if line == s then n = n + 1 end
+    end
+    return n
+  end
+  -- three rolls, gear unchanged: one entry per player
+  local steady = { instance = "Scholomance", startedAt = 1000, token = "k7x2q9ab", rolls = {} }
+  for _ = 1, 3 do judgedRoll(steady, snapshot(), robe(), {}, ASH) end
+  local past = R().NamelessRun(steady)
+  lu.assertEquals(#past.rolls[3].players, 4, "control: every roll lists the four players")
+  for _, guid in ipairs({ ASH, ASHLEY, BRAM, ZOR }) do
+    local entry = steady.gear[guid][1]
+    lu.assertEquals(count(past, entry.code), 1, guid)
+    lu.assertEquals(count(past, entry.totals), 1, guid)
+  end
+  -- the first player's gear changes and changes back: two entries for that player, the swap back shares the first
+  local run = gearChangeRun()
+  past = R().NamelessRun(run)
+  for _, e in ipairs({ run.gear[ASH][1], run.gear[ASH][2], run.gear[ASHLEY][1] }) do
+    lu.assertEquals(count(past, e.code), 1, e.code)
+    lu.assertEquals(count(past, e.totals), 1, e.totals)
+  end
 end

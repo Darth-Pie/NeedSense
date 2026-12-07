@@ -1350,6 +1350,117 @@ function TestLootLog:test_a_failed_copy_still_removes_the_runs()
   lu.assertEquals(#WOW.errors, 1)
 end
 
+-- Final review F1: a copy keeps each player's gear once, not once per roll (spec 1's storage rule, applied to the
+-- copy). Each roll still reports the gear it was judged with.
+
+local REPORT_CTX = { addon = "test", weights = "w", build = "b", locale = "enUS" }
+
+local function dataLineOf(ns, c, i)
+  return ns.Report.ForRoll(c, i, REPORT_CTX, "").fields.details:match("(NSR1![^\n]*)")
+end
+
+-- The lines of serialize(t) (every key and value, one per line) equal to s.
+local function occurrences(t, s)
+  local n = 0
+  local function walk(x)
+    if type(x) == "table" then
+      for k, v in pairs(x) do walk(k); walk(v) end
+    elseif x == s then
+      n = n + 1
+    end
+  end
+  walk(t)
+  return n
+end
+
+function TestLootLog:test_a_copy_keeps_each_gear_entry_once()
+  self.ns.Data = F.data
+  local function chest(id) return F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 90 }, link = apiLink(id, "Old chest") }) end
+  local zed = F.player({ guid = ZED, name = "Zed Ironfoot", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    equipped = { CHEST = chest(9100) } })
+  -- three rolls judged through the real callback; Kaelith's chest changes after the first and changes back
+  for i, id in ipairs({ 9001, 9002, 9001 }) do
+    open(i, 100 + i, PANTS_API)
+    local kae = F.player({ guid = KAE, name = "Kaelith", equipped = { CHEST = chest(id) } })
+    judgeWith(self.ns, 100 + i, robe(), { kae, zed })
+  end
+  local run = runs()[1]
+  lu.assertEquals(#run.gear[KAE], 3, "control: the live record keeps an entry for the swap back")
+  lu.assertEquals(#run.gear[ZED], 1, "control: one entry for unchanged gear")
+  WOW.fire("GROUP_LEFT")
+  local c = past()[1]
+  local codes = { kae1 = run.gear[KAE][1].code, kae2 = run.gear[KAE][2].code, zed = run.gear[ZED][1].code }
+  for what, code in pairs(codes) do lu.assertEquals(occurrences(c, code), 1, what) end
+  -- each roll reports the gear it saw
+  local saw = { codes.kae1, codes.kae2, codes.kae1 }
+  for i = 1, 3 do
+    local line = self.ns.Report.Decode(dataLineOf(self.ns, c, i))
+    local gearOf = {}
+    for _, p in ipairs(line.players) do gearOf[p.class] = p.gear end
+    lu.assertEquals({ gearOf.MAGE, gearOf.WARLOCK }, { saw[i], codes.zed }, "roll " .. i)
+  end
+  assertNoNames(past())
+  lu.assertEquals(WOW.errors, {})
+end
+
+-- A copy saved on this branch before F1, with each roll's players carrying their gear (captured from 21f2f13's
+-- Report.NamelessRun): it still loads and reads, and gives the data lines it gave then.
+local function oldShapeCopy()
+  return {
+    copiedAt = WOW.epoch, instance = "Maraudon", startedAt = 1796000000, token = "0ldc0py1",
+    rolls = {
+      { done = true, rolling = false, shared = false, said = "Player 1 is the best fit (+13%)",
+        item = "|cff0070dd|Hitem:70012::::::::60:::::|h[Band of Dim Embers]|h|r",
+        read = { slot = "FINGER", stats = { SPELL_DAMAGE = 12, STA = 9 }, unread = 0, unscored = false },
+        players = {
+          { n = 1, class = "MAGE", specId = "MAGE_FROST", source = "talents", gain = 12.5, buildGain = 13,
+            canUse = true, emptySlot = false, choice = "need", roll = 77, won = true, inspected = true, stale = false,
+            level = 58, gear = "16914.e1506____9001.e1891______12011.s1185.u40001______",
+            totals = "SPELL_DAMAGE~82_STA~12" },
+          { n = 2, class = "WARRIOR", specId = "WARRIOR_ARMS", source = "declared", gain = 4, canUse = true,
+            emptySlot = false, choice = "greed", roll = 5, won = false, inspected = false, stale = false, level = 60,
+            gear = "10001____10005_______________", totals = "STR~20" },
+        } },
+      { done = true, rolling = false, shared = false,
+        item = "|cff0070dd|Hitem:70013::::::::60:::::|h[Helm of the Deep]|h|r",
+        read = { slot = "HEAD", stats = { STR = 15 }, unread = 2, unscored = true },
+        players = {
+          { n = 1, class = "MAGE", specId = "MAGE_FROST", source = "talents", gain = 3, canUse = false,
+            emptySlot = false, won = false, inspected = true, stale = true, level = 59,
+            gear = "16914.e1506____9009.e1891______12011.s1185.u40009______", totals = "SPELL_DAMAGE~90_STA~12" },
+          { n = 2, class = "WARRIOR", specId = "WARRIOR_ARMS", source = "declared", canUse = true,
+            emptySlot = true, choice = "need", roll = 66, won = true, inspected = false, stale = false, level = 60,
+            gear = "10001____10005_______________", totals = "STR~20" },
+        } },
+    },
+  }
+end
+
+local OLD_COPY_LINES = { -- captured from 21f2f13 with REPORT_CTX and no reason
+  "NSR1!test!w!b!70012!FINGER!SPELL_DAMAGE~12_STA~9!0!0ldc0py1!"
+    .. "1,MAGE,58,MAGE_FROST,talents,12.5,13,1,0,need,77,1,1,0,16914.e1506____9001.e1891______12011.s1185.u40001______,"
+    .. "SPELL_DAMAGE~82_STA~12;2,WARRIOR,60,WARRIOR_ARMS,declared,4,,1,0,greed,5,0,0,0,10001____10005_______________,"
+    .. "STR~20!9sjz8",
+  "NSR1!test!w!b!70013!HEAD!STR~15!2!0ldc0py1!"
+    .. "2,WARRIOR,60,WARRIOR_ARMS,declared,,,1,1,need,66,1,0,0,10001____10005_______________,STR~20;"
+    .. "1,MAGE,59,MAGE_FROST,talents,3,,0,0,,,0,1,1,16914.e1506____9009.e1891______12011.s1185.u40009______,"
+    .. "SPELL_DAMAGE~90_STA~12!rxrbwk",
+}
+
+function TestLootLog:test_an_old_copy_with_gear_on_each_roll_still_reads()
+  local old = oldShapeCopy()
+  reboot(self, { loot = { runs = {}, members = {}, past = { old } } }, nil)
+  lu.assertEquals(past(), { oldShapeCopy() }, "kept at load, as it was")
+  for i, want in ipairs(OLD_COPY_LINES) do lu.assertEquals(dataLineOf(self.ns, past()[1], i), want, "roll " .. i) end
+  -- a run copied now sits beside it
+  join({ SELF, ZED, KAE })
+  open(1, 101, RING_API)
+  leaveByRoster()
+  lu.assertEquals(#past(), 2)
+  lu.assertIs(past()[1], old)
+  lu.assertEquals(WOW.errors, {})
+end
+
 -- OnChange ------------------------------------------------------------------------------------
 
 function TestLootLog:test_on_change_after_each_write_under_pcall()
