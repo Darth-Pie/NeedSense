@@ -243,14 +243,18 @@ end
 
 -- R31: under every combination of sources the top entry beats EVERY other
 -- listed entry by more than the base margin. The bounds are fit-adjusted
--- (R33). A source reading an empty slot is math.huge: huge minus a number
--- beats any margin, while huge minus huge is NaN, which never compares
--- greater (not dominated).
+-- (R33). A source reading an empty slot is math.huge: the top's huge low
+-- minus a number beats any margin, while another's huge high is never beaten
+-- (not dominated). That high is checked before subtracting, so huge minus
+-- huge (NaN) never reaches the comparison: LuaJIT, which runs the tests and
+-- the simulator, compiles a trace recorded on a NaN comparison with the guard
+-- of the opposite outcome, and every later call then said "not dominated".
 local function rangesDominate(list)
   local D = ns.Defaults
   local top = list[1]
   for i = 2, #list do
-    if not (top.gainLow - list[i].gainHigh > D.closeMarginPts + D.tolerance) then return false end
+    local high = list[i].gainHigh
+    if high == math.huge or top.gainLow - high <= D.closeMarginPts + D.tolerance then return false end
   end
   return true
 end

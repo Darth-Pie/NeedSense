@@ -650,6 +650,53 @@ function TestRank:test_range_dominance_covers_every_entry()
   lu.assertEquals(NS.Rank.Evaluate(sdChest(), { mageAt(30), lockAt(20) }, F.data).outcome, "clear")
 end
 
+function TestRank:test_range_dominance_holds_after_a_jit_trace_of_two_empty_slots()
+  -- R31 under LuaJIT (the test runner and the local simulator; the game's Lua has no JIT). The top's low and
+  -- another's high both read an empty slot (math.huge): not dominated. The check once got that from huge minus
+  -- huge being NaN, and LuaJIT 2.1 compiles a trace recorded on a NaN comparison with the guard of the opposite
+  -- outcome: once the check's own trace was recorded on that case, every later call said "not dominated" and
+  -- clear wins came out close. Which call got traced depended on the JIT's hot counters, which differ per
+  -- process: the occasional red runs. Here the check is entered straight from a function the JIT skips, so its
+  -- trace is recorded on the two empty slots every time; a clear win must stay clear afterwards. The trace
+  -- guards on the shape of the tables it was recorded on, so the empty slots are set on a real verdict's entries.
+  -- The check is local to Rank; it is reached through Evaluate's upvalue of the same name.
+  local rangesDominate
+  local i = 1
+  while true do
+    local name, value = debug.getupvalue(NS.Rank.Evaluate, i)
+    if name == nil then break end
+    if name == "rangesDominate" then rangesDominate = value end
+    i = i + 1
+  end
+  lu.assertEquals(type(rangesDominate), "function", "Rank.Evaluate has no upvalue named rangesDominate")
+  local jit = rawget(_G, "jit")
+  if jit then
+    jit.flush() -- no trace of the check left by earlier tests
+    jit.on(rangesDominate) -- nor a blacklisting
+  end
+  local v = NS.Rank.Evaluate(sdChest(), { mageAt(30), lockAt(20) }, F.data)
+  lu.assertEquals(v.outcome, "clear") -- +30 vs +20 under every guide
+  local top, other = v.bySpec[1], v.bySpec[2]
+  local low, high = top.gainLow, other.gainHigh
+  local dominated = 0
+  local function warm()
+    top.gainLow, other.gainHigh = HUGE, HUGE
+    for _ = 1, 300 do
+      if rangesDominate(v.bySpec) then dominated = dominated + 1 end
+    end
+    top.gainLow, other.gainHigh = low, high
+  end
+  if jit then jit.off(warm) end -- interpreted, so the check gets its own trace, recorded on the empty slots
+  local ok, err = pcall(function()
+    warm()
+    lu.assertEquals(dominated, 0)
+    lu.assertTrue(rangesDominate(v.bySpec)) -- the same entries, back to +30 vs +20
+    lu.assertEquals(NS.Rank.Evaluate(sdChest(), { mageAt(30), lockAt(20) }, F.data).outcome, "clear")
+  end)
+  if jit then jit.flush() end -- leave later tests no trace recorded here
+  if not ok then error(err, 0) end
+end
+
 -- ===== Task 18: stat fit (design 5.4, R33) =====
 
 -- The owner's example: a ring of stamina and bonus armor with a sliver of
