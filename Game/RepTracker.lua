@@ -97,6 +97,54 @@ function RepTracker.ConfirmClear()
   popup:Show()
 end
 
+-- Warnings (design 6.4). On every roster rebuild, with the tracker on: RepStore.Fade, then
+-- RepStore.Refresh with the roster's names (the only writes; the tracker off stops both, ruling 5), then one
+-- local ns.Print per member whose entry RepStore.ShouldWarn, once per member per group. `warned` is by GUID,
+-- lives in memory only and is emptied when Roster.Session().id changes (joining or leaving a group); a
+-- /reload warns again. The player is never warned. A member with no name (the roster's, else the store's) is
+-- skipped and not marked, so a later rebuild that has the name warns. Nothing here sends anything anywhere.
+local warned = {}
+local warnedSession
+
+local function dateText(t)
+  return date("%b ", t) .. tonumber(date("%d", t)) -- "Dec 2": no leading zero
+end
+
+local function onRosterChange()
+  local session = ns.Roster.Session().id
+  if session ~= warnedSession then
+    warned, warnedSession = {}, session
+  end
+  if not ns.Defaults.reputation then return end
+  local db, t = store(), now()
+  if not db or not t or type(date) ~= "function" then return end
+  local members = ns.Roster.Members()
+  ns.RepStore.Fade(db, t)
+  ns.RepStore.Refresh(db, members, t)
+  local own = UnitGUID("player")
+  local guids = {}
+  for guid in pairs(members) do guids[#guids + 1] = guid end
+  table.sort(guids)
+  for _, guid in ipairs(guids) do
+    if guid ~= own and not warned[guid] then
+      local entry = ns.RepStore.Entry(db, guid, t)
+      if entry and ns.RepStore.ShouldWarn(entry) then
+        local name = members[guid].name
+        if type(name) ~= "string" or name == "" then name = entry.name end
+        if type(name) == "string" and name ~= "" then
+          local text = ns.Format.Warning(name, entry, t, dateText)
+          if text then
+            ns.Print(text, "group")
+            warned[guid] = true
+          end
+        end
+      end
+    end
+  end
+end
+
+ns.Roster.OnChange(onRosterChange)
+
 ns.Addon.On("PLAYER_LOGIN", function() RepTracker.Notice() end)
 
 ns.Addon.On("ADDON_LOADED", function(name)

@@ -440,13 +440,15 @@ local function defineGlobals()
   local function sendChat(msg, chatType, _, target)
     WOW.sent[#WOW.sent + 1] = { msg = msg, chatType = chatType, target = target }
   end
+  local function sendAddon(prefix, msg, chatType, target)
+    WOW.addonSent[#WOW.addonSent + 1] = { prefix = prefix, msg = msg, chatType = chatType, target = target }
+    return 0
+  end
   SendChatMessage = sendChat
+  SendAddonMessage = sendAddon -- the global form: counted too, so no send form escapes the counters
   C_ChatInfo = {
     SendChatMessage = sendChat,
-    SendAddonMessage = function(prefix, msg, chatType, target)
-      WOW.addonSent[#WOW.addonSent + 1] = { prefix = prefix, msg = msg, chatType = chatType, target = target }
-      return 0
-    end,
+    SendAddonMessage = sendAddon,
     RegisterAddonMessagePrefix = function(prefix)
       WOW.addonPrefixes[#WOW.addonPrefixes + 1] = prefix
       return true

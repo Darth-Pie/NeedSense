@@ -525,3 +525,199 @@ function TestRepTracker:test_mark_and_store_agree()
   lu.assertAlmostEquals(o.best.gainPct, 22, 1e-6)
   lu.assertAlmostEquals(record(100).gains[1].gainPct, 30, 1e-6, "the gains line keeps the raw +30")
 end
+
+-- Private warnings on roster rebuilds (design 6.4) ----------------------------------------------
+
+-- A won offense is worth winWeight (1.0) points, a lost one lossWeight (0.5); warnPoints is 2.0.
+local function offense(won, at, itemName)
+  return { type = "BIGGER_UPGRADE", won = won, points = won and 1.0 or 0.5, time = at or WOW.epoch,
+    itemName = itemName or "Robe of Embers",
+    best = { name = "Zed Ironfoot", gainPct = 22 } }
+end
+
+-- Stores `wins` won and `losses` lost offenses for `guid` through the real gate.
+local function flag(ns, guid, name, class, wins, losses)
+  for _ = 1, wins do lu.assertTrue(ns.RepTracker.Recorded(guid, name, class, offense(true))) end
+  for _ = 1, losses or 0 do lu.assertTrue(ns.RepTracker.Recorded(guid, name, class, offense(false))) end
+end
+
+-- The warning lines the user saw, without the NeedSense tag.
+local function warnings()
+  local out = {}
+  for _, line in ipairs(WOW.printed) do
+    if line:find("past rolls:", 1, true) or line:find("your note:", 1, true) then
+      out[#out + 1] = (line:gsub("^.-|r ", ""))
+    end
+  end
+  return out
+end
+
+local function rebuild() WOW.fire("GROUP_ROSTER_UPDATE") end
+
+local function leave()
+  WOW.group = nil
+  rebuild()
+end
+
+local function copyOf(v)
+  if type(v) ~= "table" then return v end
+  local t = {}
+  for k, x in pairs(v) do t[k] = copyOf(x) end
+  return t
+end
+
+local KAE_WARNING = "Kae's past rolls: Needed Robe of Embers over an upgrade of at least +22% (Dec 2) and 1 other. /ns rep"
+
+-- Review Focus 5: a member whose unit has no GUID at the first rebuild is warned at the first rebuild that has
+-- it, once per group; leaving and rejoining is a new group.
+function TestRepTracker:test_warns_once_per_group()
+  leave()
+  flag(self.ns, KAE, "Kaelith", "MAGE", 2, 0)
+  local group = groupOf(EVERYONE)
+  group.members[3].guid = nil -- Kae's unit exists, the client has not given a GUID yet
+  WOW.group = group
+  rebuild()
+  lu.assertEquals(warnings(), {}, "no GUID, no warning")
+  group.members[3].guid = KAE
+  rebuild()
+  lu.assertEquals(warnings(), { KAE_WARNING })
+  rebuild()
+  rebuild()
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertEquals(#warnings(), 1, "more rebuilds in the same group, no repeat")
+  leave()
+  join(EVERYONE)
+  lu.assertEquals(warnings(), { KAE_WARNING, KAE_WARNING }, "a new group warns again")
+  rebuild()
+  lu.assertEquals(#warnings(), 2)
+  lu.assertEquals(WOW.errors, {})
+end
+
+function TestRepTracker:test_only_flagged_members_and_never_the_player()
+  flag(self.ns, KAE, "Kaelith", "MAGE", 2, 0)
+  flag(self.ns, ZED, "Zed Ironfoot", "WARLOCK", 2, 0)
+  -- the player's own entry cannot be recorded; put one in the store as a hand-edited file would
+  NeedSenseDB.reputation.players[SELF] = { name = "Leaf", class = "MAGE", lastSeen = WOW.epoch,
+    offenses = { offense(true), offense(true), offense(true) } }
+  NeedSenseDB.reputation.players[VEX] = { name = "Vexa", class = "PRIEST", lastSeen = WOW.epoch,
+    offenses = { offense(false) } }
+  rebuild()
+  local lines = warnings()
+  table.sort(lines)
+  lu.assertEquals(#lines, 2)
+  lu.assertStrContains(lines[1], "Kae's past rolls")
+  lu.assertStrContains(lines[2], "Zed Ironfoot's past rolls")
+  lu.assertEquals(WOW.errors, {})
+end
+
+function TestRepTracker:test_note_warns()
+  lu.assertTrue(self.ns.RepStore.AddNote(NeedSenseDB.reputation, ROOK, "Rook", "HUNTER", "ninja'd twice", WOW.epoch))
+  rebuild()
+  lu.assertEquals(warnings(), { "Rook: your note: \"ninja'd twice\". /ns rep" })
+end
+
+function TestRepTracker:test_below_limit_no_warning()
+  flag(self.ns, KAE, "Kaelith", "MAGE", 1, 1) -- 1.5 points
+  rebuild()
+  lu.assertEquals(warnings(), {})
+  lu.assertEquals(self.ns.RepStore.Entry(NeedSenseDB.reputation, KAE, WOW.epoch).points, 1.5)
+end
+
+-- Ruling 5: with the tracker off the rebuild neither refreshes the store nor warns. The store is set so that Fade
+-- and Refresh would both change it.
+function TestRepTracker:test_off_no_warning_no_refresh()
+  local day = 86400
+  NeedSenseDB.reputation.players[KAE] = { name = "Old Name", class = "PRIEST", lastSeen = WOW.epoch - 5 * day,
+    offenses = { offense(true, WOW.epoch - 100 * day), offense(true, WOW.epoch - day), offense(true, WOW.epoch) } }
+  lu.assertIs(self.ns.Settings.Set("reputation", false), true)
+  local before = copyOf(NeedSenseDB.reputation)
+  rebuild()
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertEquals(warnings(), {})
+  lu.assertEquals(NeedSenseDB.reputation, before)
+  -- control: on, the same rebuild fades, refreshes and warns
+  lu.assertIs(self.ns.Settings.Set("reputation", true), true)
+  rebuild()
+  lu.assertEquals(#NeedSenseDB.reputation.players[KAE].offenses, 2, "the 100-day-old offense faded")
+  lu.assertEquals(NeedSenseDB.reputation.players[KAE].name, "Kae")
+  lu.assertEquals(NeedSenseDB.reputation.players[KAE].class, "MAGE")
+  lu.assertEquals(NeedSenseDB.reputation.players[KAE].lastSeen, WOW.epoch)
+  lu.assertEquals(#warnings(), 1)
+end
+
+-- Turning the tracker on while already grouped warns at the next rebuild.
+function TestRepTracker:test_turned_on_mid_group_warns_at_next_rebuild()
+  flag(self.ns, KAE, "Kaelith", "MAGE", 2, 0)
+  lu.assertIs(self.ns.Settings.Set("reputation", false), true)
+  rebuild()
+  lu.assertEquals(warnings(), {})
+  lu.assertIs(self.ns.Settings.Set("reputation", true), true)
+  rebuild()
+  lu.assertEquals(#warnings(), 1)
+end
+
+-- A member whose name the roster does not know yet and the store holds none for: no error, no warning, and the
+-- later rebuild that has the name warns.
+function TestRepTracker:test_unknown_name_waits_for_the_name()
+  flag(self.ns, ROOK, "", "HUNTER", 2, 0)
+  lu.assertEquals(NeedSenseDB.reputation.players[ROOK].name, "")
+  local group = groupOf(EVERYONE)
+  group.members[5].first = nil
+  WOW.group = group
+  rebuild()
+  lu.assertEquals(warnings(), {})
+  lu.assertEquals(WOW.errors, {})
+  group.members[5].first = "Rook"
+  rebuild()
+  lu.assertEquals(#warnings(), 1)
+  lu.assertStrContains(warnings()[1], "Rook's past rolls")
+  lu.assertEquals(WOW.errors, {})
+end
+
+-- The stored name stands in when the roster has none.
+function TestRepTracker:test_stored_name_when_the_roster_has_none()
+  flag(self.ns, ROOK, "Rookwood", "HUNTER", 2, 0)
+  local group = groupOf(EVERYONE)
+  group.members[5].first = nil
+  WOW.group = group
+  rebuild()
+  lu.assertEquals(#warnings(), 1)
+  lu.assertStrContains(warnings()[1], "Rookwood's past rolls")
+end
+
+-- The warned list lives in memory only, so a /reload in the group warns again.
+function TestRepTracker:test_reload_warns_again()
+  flag(self.ns, KAE, "Kaelith", "MAGE", 2, 0)
+  rebuild()
+  lu.assertEquals(#warnings(), 1)
+  reboot(self, NeedSenseDB)
+  lu.assertEquals(warnings(), { KAE_WARNING })
+end
+
+-- The whole flow: record two Needs, the rebuild warns, /ns rep runs through the slash handler, clear. Nothing is
+-- sent to chat or to addons at any step.
+function TestRepTracker:test_nothing_sent_anywhere()
+  -- the group join in setUp sent NeedSense's own addon HELLO (not the tracker's); count from here
+  WOW.sent, WOW.addonSent = {}, {}
+  needAndJudge(self.ns, 1, 100)
+  won(100, "Kae", KAE)
+  needAndJudge(self.ns, 2, 101)
+  won(101, "Kae", KAE)
+  lu.assertEquals(points(KAE), { 1.0, 1.0 })
+  rebuild()
+  lu.assertEquals(#warnings(), 1, "control: the flow warned")
+  lu.assertTrue(WOW.slash("/ns rep"))
+  self.ns.RepTracker.ConfirmClear()
+  _G.NeedSenseConfirmClear.confirm:Click()
+  lu.assertEquals(players(), {}, "control: the clear ran")
+  lu.assertEquals(WOW.sent, {})
+  lu.assertEquals(WOW.addonSent, {})
+  lu.assertEquals(WOW.errors, {})
+  -- the counters count every send form
+  SendChatMessage("x", "PARTY")
+  C_ChatInfo.SendChatMessage("x", "PARTY")
+  SendAddonMessage("p", "x", "PARTY")
+  C_ChatInfo.SendAddonMessage("p", "x", "PARTY")
+  lu.assertEquals(#WOW.sent, 2)
+  lu.assertEquals(#WOW.addonSent, 2)
+end
