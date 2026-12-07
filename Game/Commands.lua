@@ -9,6 +9,11 @@ local _, ns = ...
 -- /ns announce [on|off]    turns posting in group chat on or off through ns.Settings.Set("announce", ...),
 --                          the same writer as the minimap menu's row, then prints the state. With no
 --                          word it only prints the state; any other word prints the usage and writes nothing.
+-- /ns rep [on|off|clear]   /ns rep opens the Reputation page, ns.Hub.Show("reputation") (the hub matches
+--                          the key without case; until the page exists it just shows the hub). on / off
+--                          write the "reputation" setting through ns.Settings.Set and print the state.
+--                          clear asks first: ns.RepTracker.ConfirmClear opens the popup and deletes only on
+--                          "Delete everything". Any other word prints the usage and writes nothing.
 -- Every local print goes through ns.Print (icon + NeedSense prefix), except the !ns help lines and reply()'s.
 -- /ns test <item link>     judges the item for the group (or just the player) and prints
 --                          the lines locally, then each tooltip line it couldn't score as
@@ -52,6 +57,7 @@ local L = {
     { "  /ns announce on (or off) - post advice in group chat under your name, or stop posting", "post" },
     { "  /ns minimap - show or hide the minimap button", "hide" },
     { "  /ns loot - open the loot recap", "loot" },
+    { "  /ns rep - the players NeedSense remembers (on, off, clear)", "loot" },
     { "  /ns help - show this list", "info" },
   },
   -- plain group-chat advice, printed as it is
@@ -64,6 +70,9 @@ local L = {
   usageAnnounce = "Usage: /ns announce on, or /ns announce off",
   announceOn = "Posting advice in group chat is on. To stop it: /ns announce off",
   announceOff = "Posting advice in group chat is off. To turn it on: /ns announce on",
+  usageRep = "Usage: /ns rep, /ns rep on, /ns rep off, or /ns rep clear",
+  repOn = "Tracking Need rolls is on. To stop it: /ns rep off",
+  repOff = "Tracking Need rolls is off. To turn it on: /ns rep on",
   judgeError = "NeedSense: couldn't judge that item",
   notGear = "NeedSense: that isn't equippable gear",
   unreadable = "NeedSense: couldn't read that item",
@@ -168,6 +177,20 @@ local function cmdAnnounce(rest)
   ns.Print(ns.Settings.Get("announce") and L.announceOn or L.announceOff, "post")
 end
 
+local function cmdRep(rest)
+  local word = trim(rest):lower()
+  if word == "" then
+    if ns.Hub and ns.Hub.Show then ns.Hub.Show("reputation") end
+  elseif word == "on" or word == "off" then
+    ns.Settings.Set("reputation", word == "on")
+    ns.Print(ns.Settings.Get("reputation") and L.repOn or L.repOff, "loot")
+  elseif word == "clear" then
+    ns.RepTracker.ConfirmClear()
+  else
+    ns.Print(L.usageRep, "loot")
+  end
+end
+
 local function onSlash(msg)
   msg = trim(msg or "")
   local cmd, rest = msg:match("^(%S+)%s*(.*)$")
@@ -181,6 +204,7 @@ local function onSlash(msg)
   elseif cmd == "announce" then cmdAnnounce(rest)
   elseif cmd == "minimap" and ns.Minimap then ns.Minimap.Toggle()
   elseif cmd == "loot" and ns.Hub then ns.Hub.Show("Loot")
+  elseif cmd == "rep" then cmdRep(rest)
   else printHelp() end
 end
 

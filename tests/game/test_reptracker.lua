@@ -321,6 +321,36 @@ function TestRepTracker:test_tracker_turned_off_before_roll_end_stores_nothing()
   lu.assertEquals(offenses(KAE)[1].time, WOW.epoch + 10)
 end
 
+-- Ruling 6: a clear also drops the offense of a Need judged before it whose roll ends after it.
+function TestRepTracker:test_clear_drops_offenses_judged_before_it()
+  WOW.advance(7)
+  needAndJudge(self.ns, 1, 100)
+  WOW.advance(5)
+  self.ns.RepTracker.ConfirmClear()
+  _G.NeedSenseConfirmClear.confirm:Click()
+  WOW.advance(5)
+  won(100, "Kae", KAE)
+  WOW.advance(self.settle)
+  lu.assertEquals(players(), {}, "the Need came before the clear")
+  lu.assertEquals(record(100).marks[KAE].type, "BIGGER_UPGRADE", "the Loot page's mark is not the store's")
+  -- contrast: a Need after the clear is stored
+  needAndJudge(self.ns, 2, 101)
+  won(101, "Kae", KAE)
+  lu.assertEquals(#offenses(KAE), 1)
+  lu.assertEquals(offenses(KAE)[1].time, WOW.epoch + 17 + self.settle)
+  lu.assertTrue(offenses(KAE)[1].time > WOW.epoch + 12, "after the clear at +12")
+end
+
+-- Cancel keeps clearedAt where it was: the same Need before the Cancel is stored.
+function TestRepTracker:test_cancelled_clear_changes_nothing()
+  needAndJudge(self.ns, 1, 100)
+  WOW.advance(5)
+  self.ns.RepTracker.ConfirmClear()
+  _G.NeedSenseConfirmClear.cancel:Click()
+  won(100, "Kae", KAE)
+  lu.assertEquals(#offenses(KAE), 1)
+end
+
 -- Leaving drops the pending offense with the log: a late winner line, even back in a group, records nothing.
 function TestRepTracker:test_leaving_group_mid_roll_stores_nothing()
   needAndJudge(self.ns, 1, 100)

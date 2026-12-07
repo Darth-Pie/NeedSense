@@ -270,8 +270,8 @@ local function count(kind)
   return n
 end
 
-local TAIL = { "Post advice in group chat", "Boss loot notice", "Leaving-instance notice", "Hide minimap button",
-  "About and help" }
+local TAIL = { "Post advice in group chat", "Boss loot notice", "Leaving-instance notice", "Track Need rolls",
+  "Hide minimap button", "About and help" }
 
 function TestMinimap:test_right_click_opens_menu_left_click_still_toggles()
   start()
@@ -298,15 +298,15 @@ function TestMinimap:test_menu_items_solo()
   local ns = start()
   local menu = ns.Minimap.OpenMenu()
   lu.assertEquals(labelsOf(menu), { "NeedSense 1.2.3", "Group", "Loot recap", "Test an item" .. ELLIPSIS,
-    TAIL[1], TAIL[2], TAIL[3], TAIL[4], TAIL[5] }) -- no "You roll for" section
+    TAIL[1], TAIL[2], TAIL[3], TAIL[4], TAIL[5], TAIL[6] }) -- no "You roll for" section
   lu.assertEquals(iconOf(menu.rows[1]), ICONS .. "die.tga")
   lu.assertEquals(iconOf(menu.rows[2]), ICONS .. "group.tga")
   lu.assertEquals(iconOf(menu.rows[3]), ICONS .. "loot.tga")
   lu.assertEquals(iconOf(menu.rows[4]), ICONS .. "test.tga")
   lu.assertEquals(menu.rows[4].hint:GetText(), "shift-click")
-  lu.assertEquals(iconOf(menu.rows[8]), ICONS .. "hide.tga")
-  lu.assertEquals(iconOf(menu.rows[9]), ICONS .. "info.tga")
-  for i = 5, 7 do
+  lu.assertEquals(iconOf(menu.rows[9]), ICONS .. "hide.tga")
+  lu.assertEquals(iconOf(menu.rows[10]), ICONS .. "info.tga")
+  for i = 5, 8 do
     lu.assertTrue(marked(menu.rows[i]), TAIL[i - 4] .. " is on by default")
     lu.assertNil(iconOf(menu.rows[i]), "checks draw no icon")
   end
@@ -319,7 +319,7 @@ function TestMinimap:test_menu_items_in_group()
   -- nothing says which spec Zed plays, so Auto lists the candidates and marks the guess with "?"
   lu.assertEquals(labelsOf(menu), { "NeedSense 1.2.3", "Group", "Loot recap", "Test an item" .. ELLIPSIS,
     "You roll for", "Auto (Ele/Enh/Resto?)", "Elemental", "Enhancement", "Restoration",
-    TAIL[1], TAIL[2], TAIL[3], TAIL[4], TAIL[5] })
+    TAIL[1], TAIL[2], TAIL[3], TAIL[4], TAIL[5], TAIL[6] })
   lu.assertTrue(marked(menu.rows[6]), "no declaration: Auto is the checked radio")
   for i = 7, 9 do
     lu.assertFalse(marked(menu.rows[i]))
@@ -427,6 +427,21 @@ function TestMinimap:test_toggle_notices_from_menu()
   end
   -- each toggle moved its own key only
   lu.assertTrue(marked(rowNamed(ns.Minimap.OpenMenu(), TAIL[1])))
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestMinimap:test_track_need_rolls_check_writes_reputation()
+  local ns = start()
+  lu.assertEquals(ns.Defaults.reputation, true)
+  lu.assertTrue(marked(rowNamed(ns.Minimap.OpenMenu(), TAIL[4])))
+  rowNamed(ns.Minimap.OpenMenu(), TAIL[4]):Click()
+  lu.assertEquals(NeedSenseDB.settings.reputation, false)
+  lu.assertEquals(ns.Defaults.reputation, false)
+  lu.assertFalse(marked(rowNamed(ns.Minimap.OpenMenu(), TAIL[4])))
+  rowNamed(ns.Minimap.OpenMenu(), TAIL[4]):Click()
+  lu.assertEquals(NeedSenseDB.settings.reputation, true)
+  lu.assertEquals(ns.Defaults.reputation, true)
+  lu.assertNil(NeedSenseDB.settings.announce, "the other settings were not written")
   lu.assertEquals(#WOW.errors, 0)
 end
 

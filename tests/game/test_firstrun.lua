@@ -71,6 +71,55 @@ function TestFirstRun:test_saved_data_from_an_older_version_still_gets_the_notic
   lu.assertNil(NeedSenseDB.settings.announce)
 end
 
+-- The reputation notice (reputation tracker design 6.5): once per saved file, after the posting notice.
+local REP_TEXT = "NeedSense keeps a private 90-day record of Need rolls it judges unfair, and warns only you when "
+  .. "one of those players groups with you. /ns rep off stops it; /ns rep clear deletes it."
+
+local function repNotices()
+  local out = {}
+  for i, line in ipairs(WOW.printed) do
+    if line:find("private 90-day record", 1, true) then out[#out + 1] = { index = i, line = line } end
+  end
+  return out
+end
+
+function TestFirstRun:test_fresh_file_gets_both_notices_in_order()
+  login(nil)
+  local rep, posting = repNotices(), notices()
+  lu.assertEquals(#rep, 1)
+  lu.assertEquals(#posting, 1)
+  -- ns.Print puts the "NeedSense" prefix on the line and drops a leading "NeedSense" of the text
+  lu.assertEquals("NeedSense " .. words(rep[1].line), REP_TEXT)
+  lu.assertEquals(#WOW.printed, 2)
+  lu.assertStrContains(WOW.printed[1], "group chat")
+  lu.assertEquals(rep[1].index, 2, "the reputation notice comes after the posting notice")
+  lu.assertEquals(NeedSenseDB.repNoticeSeen, true)
+  lu.assertEquals(#WOW.sent, 0)
+  lu.assertEquals(#WOW.addonSent, 0)
+end
+
+-- Review Focus 3: a file written by the build before the tracker, with the removed warnPublic setting in it.
+function TestFirstRun:test_old_file_with_warnpublic_gets_only_the_new_notice()
+  login({ noticeSeen = true, settings = { warnPublic = true } })
+  lu.assertEquals(#WOW.errors, 0)
+  lu.assertEquals(#notices(), 0)
+  lu.assertEquals(#repNotices(), 1)
+  lu.assertEquals(#WOW.printed, 1)
+  lu.assertEquals(NeedSenseDB.repNoticeSeen, true)
+  lu.assertEquals(NeedSenseDB.noticeSeen, true)
+  lu.assertEquals(NeedSenseDB.settings.warnPublic, true) -- nothing else in the saved table changes
+  lu.assertNil(NeedSenseDB.settings.reputation)
+end
+
+function TestFirstRun:test_the_second_login_gets_neither_notice()
+  login(nil)
+  local saved = NeedSenseDB
+  login(saved)
+  lu.assertEquals(#repNotices(), 0)
+  lu.assertEquals(#notices(), 0)
+  lu.assertEquals(#WOW.printed, 0)
+end
+
 function TestFirstRun:test_with_posting_off_it_says_how_to_turn_it_on()
   login({ settings = { announce = false } })
   local shown = notices()

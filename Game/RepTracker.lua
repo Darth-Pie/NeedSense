@@ -44,6 +44,61 @@ function RepTracker.Recorded(guid, name, class, offense)
   return ns.RepStore.Record(db, guid, name, class, offense, t)
 end
 
+-- Notice() -> bool. Once per saved-variables file (NeedSenseDB.repNoticeSeen; this is its only
+-- writer): one local line saying what the tracker keeps and how to stop it. Runs at PLAYER_LOGIN,
+-- after Announce.FirstRunNotice (TOC order), so a fresh file sees the posting notice first.
+local NOTICE = "NeedSense keeps a private 90-day record of Need rolls it judges unfair, and warns only you when "
+  .. "one of those players groups with you. /ns rep off stops it; /ns rep clear deletes it."
+
+function RepTracker.Notice()
+  if type(NeedSenseDB) ~= "table" then NeedSenseDB = {} end
+  if NeedSenseDB.repNoticeSeen == true then return false end
+  ns.Print(NOTICE, "info")
+  NeedSenseDB.repNoticeSeen = true
+  return true
+end
+
+-- ConfirmClear(): the popup for /ns rep clear (ruling 9: a NeedSense frame, no StaticPopup). Nothing is
+-- deleted until "Delete everything" is pressed; Cancel, the close button and Escape leave the store
+-- as it was. Confirming runs RepStore.Clear, sets clearedAt = time() (ruling 6: offenses of Needs
+-- judged before this moment are dropped when their rolls end) and redraws the hub.
+local POPUP_NAME = "NeedSenseConfirmClear"
+local popup
+
+local function clear()
+  local db = store()
+  if db then ns.RepStore.Clear(db) end
+  local t = now()
+  if t then clearedAt = t end
+  if ns.Hub and ns.Hub.Refresh then ns.Hub.Refresh() end
+end
+
+local function buildPopup()
+  local skin = ns.skin
+  local f = skin.window(POPUP_NAME, 360, 150, "NeedSense")
+  local text = skin.text(f.page, "normal", "text", 320)
+  text:SetPoint("TOPLEFT", f.page, "TOPLEFT", 16, -16)
+  text:SetWordWrap(true)
+  text:SetText("Delete every player NeedSense remembers? This cannot be undone.")
+  f.confirm = skin.button(f.page, "Delete everything", 140, 26)
+  f.confirm:SetPoint("BOTTOMLEFT", f.page, "BOTTOMLEFT", 16, 16)
+  f.confirm:SetScript("OnClick", function()
+    f:Hide()
+    clear()
+  end)
+  f.cancel = skin.button(f.page, "Cancel", 100, 26)
+  f.cancel:SetPoint("BOTTOMRIGHT", f.page, "BOTTOMRIGHT", -16, 16)
+  f.cancel:SetScript("OnClick", function() f:Hide() end)
+  return f
+end
+
+function RepTracker.ConfirmClear()
+  if not popup then popup = buildPopup() end
+  popup:Show()
+end
+
+ns.Addon.On("PLAYER_LOGIN", function() RepTracker.Notice() end)
+
 ns.Addon.On("ADDON_LOADED", function(name)
   if name ~= addonName then return end
   if type(NeedSenseDB) ~= "table" then NeedSenseDB = {} end

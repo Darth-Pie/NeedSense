@@ -154,6 +154,100 @@ function TestCommands:test_help_ends_with_weights_origin()
   lu.assertNil(WOW.printed[#WOW.printed]:find("Stat weights", 1, true))
 end
 
+-- /ns rep (reputation tracker design 6.4). The store is NeedSenseDB.reputation, the setting
+-- NeedSenseDB.settings.reputation; the clear popup is the NeedSense frame NeedSenseConfirmClear.
+local REP_GUID = "Player-1-0000C"
+
+local function loadStore(self)
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  local db = self.ns.RepTracker.Store()
+  lu.assertTrue(self.ns.RepStore.Record(db, REP_GUID, "Kaelith", "MAGE", { type = "BIGGER_UPGRADE",
+    itemName = "Test Blade", time = WOW.epoch, instance = "Testhold", won = true, rollerGain = 1, best = 25,
+    specSource = "every" }, WOW.epoch))
+  return db
+end
+
+local function popup() return _G.NeedSenseConfirmClear end
+
+local function lastPrinted() return WOW.printed[#WOW.printed] end
+
+function TestCommands:test_rep_on_and_off_write_the_setting_and_print_the_state()
+  WOW.slash("/ns rep off")
+  lu.assertEquals(NeedSenseDB.settings.reputation, false)
+  lu.assertEquals(self.ns.Defaults.reputation, false)
+  lu.assertStrContains(lastPrinted(), "/ns rep on")
+  WOW.slash("/ns rep on")
+  lu.assertEquals(NeedSenseDB.settings.reputation, true)
+  lu.assertEquals(self.ns.Defaults.reputation, true)
+  lu.assertStrContains(lastPrinted(), "/ns rep off")
+  WOW.slash("/ns REP Off")
+  lu.assertEquals(self.ns.Defaults.reputation, false)
+end
+
+function TestCommands:test_rep_unknown_word_prints_usage_and_writes_nothing()
+  loadStore(self)
+  WOW.printed = {}
+  WOW.slash("/ns rep maybe")
+  lu.assertEquals(WOW.printed, { iconned(self.ns,
+    "Usage: /ns rep, /ns rep on, /ns rep off, or /ns rep clear", "loot") })
+  lu.assertNil(NeedSenseDB.settings and NeedSenseDB.settings.reputation)
+  lu.assertEquals(self.ns.Defaults.reputation, true)
+  lu.assertTrue(popup() == nil or not popup():IsShown(), "no popup")
+  lu.assertNotNil(self.ns.RepTracker.Store().players[REP_GUID])
+end
+
+function TestCommands:test_rep_alone_opens_the_reputation_page()
+  local shown = {}
+  self.ns.Hub = { Show = function(name) shown[#shown + 1] = name end }
+  WOW.printed = {}
+  WOW.slash("/ns rep")
+  lu.assertEquals(shown, { "reputation" })
+  lu.assertEquals(#WOW.printed, 0)
+end
+
+function TestCommands:test_rep_clear_asks_first_cancel_keeps_confirm_empties()
+  local db = loadStore(self)
+  local refreshed = 0
+  self.ns.Hub.Refresh = function() refreshed = refreshed + 1 end
+  WOW.slash("/ns rep clear")
+  lu.assertNotNil(popup())
+  lu.assertTrue(popup():IsShown())
+  lu.assertEquals(popup().confirm:GetText(), "Delete everything")
+  lu.assertEquals(popup().cancel:GetText(), "Cancel")
+  lu.assertNotNil(db.players[REP_GUID], "asking deletes nothing")
+  popup().cancel:Click()
+  lu.assertFalse(popup():IsShown())
+  lu.assertNotNil(db.players[REP_GUID], "Cancel leaves the store unchanged")
+  lu.assertEquals(db.players[REP_GUID].offenses[1].itemName, "Test Blade")
+  lu.assertEquals(refreshed, 0)
+  WOW.slash("/ns rep clear")
+  lu.assertTrue(popup():IsShown())
+  popup().confirm:Click()
+  lu.assertFalse(popup():IsShown())
+  lu.assertEquals(NeedSenseDB.reputation, { version = 1, players = {} })
+  lu.assertIs(NeedSenseDB.reputation, db, "the store keeps its identity")
+  lu.assertEquals(refreshed, 1)
+  lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestCommands:test_rep_clear_works_with_the_tracker_off()
+  local db = loadStore(self)
+  WOW.slash("/ns rep off")
+  WOW.slash("/ns rep clear")
+  popup().confirm:Click()
+  lu.assertEquals(db.players, {})
+end
+
+function TestCommands:test_help_lists_rep()
+  WOW.printed = {}
+  WOW.slash("/ns help")
+  local found
+  for _, line in ipairs(WOW.printed) do
+    if line:find("  /ns rep - the players NeedSense remembers (on, off, clear)", 1, true) then found = true end
+  end
+  lu.assertTrue(found)
+end
+
 function TestCommands:test_no_args_toggles_hub()
   local toggled = 0
   self.ns.Hub = { Toggle = function() toggled = toggled + 1 end }

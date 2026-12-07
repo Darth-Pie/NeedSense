@@ -51,6 +51,7 @@ local L = {
   menuAnnounce = "Post advice in group chat",
   menuBoss = "Boss loot notice",
   menuLeave = "Leaving-instance notice",
+  menuRep = "Track Need rolls",
   menuHide = "Hide minimap button",
   menuAbout = "About and help",
   testChat = "/ns test ",
@@ -163,7 +164,7 @@ end
 
 -- The menu ---------------------------------------------------------------------------------------------------------
 
-local SETTINGS = { announce = true, recapBossNotice = true, recapLeaveNotice = true } -- the menu's check values
+local SETTINGS = { announce = true, recapBossNotice = true, recapLeaveNotice = true, reputation = true } -- the menu's check values
 
 function Button.MenuItems()
   local icons = ns.ICONS
@@ -191,6 +192,8 @@ function Button.MenuItems()
     checked = ns.Settings.Get("recapBossNotice") }
   items[#items + 1] = { label = L.menuLeave, value = "recapLeaveNotice", kind = "check",
     checked = ns.Settings.Get("recapLeaveNotice") }
+  items[#items + 1] = { label = L.menuRep, value = "reputation", kind = "check",
+    checked = ns.Settings.Get("reputation") }
   items[#items + 1] = { label = L.menuHide, value = "hide", icon = icons.hide }
   items[#items + 1] = { label = L.menuAbout, value = "about", icon = icons.info }
   return items
