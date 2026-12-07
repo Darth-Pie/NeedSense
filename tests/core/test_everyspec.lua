@@ -1045,6 +1045,43 @@ function TestEverySpec:test_raid_cost_with_rule2()
   lu.assertEquals(widest, 1)
 end
 
+-- Final review M6: EvaluateRoll's optional per-roll cache. The readings depend on the item and the group, not on the
+-- roller, so 15 Needs judged with one cache make them once: at most one one-player evaluation per spec per user in
+-- total. Each Need's offense, and the run's rule-2 state, are what they are without the cache.
+function TestEverySpec:test_raid_cost_of_15_needs_in_one_roll()
+  local neck, players, bound = raidNeck()
+  local plainRun, cachedRun = NS.EverySpec.NewRun(), NS.EverySpec.NewRun()
+  local plain, cached = {}, {}
+  for i = 1, 15 do plain[i] = NS.EverySpec.EvaluateRoll(plainRun, neck, players, "R" .. i, F.data, CTX) or false end
+  local calls = 0
+  local evaluate = NS.Rank.Evaluate
+  NS.Rank.Evaluate = function(item, list, data)
+    calls = calls + 1
+    return evaluate(item, list, data)
+  end
+  local cache = {}
+  for i = 1, 15 do
+    cached[i] = NS.EverySpec.EvaluateRoll(cachedRun, neck, players, "R" .. i, F.data, CTX, cache) or false
+  end
+  lu.assertTrue(calls > 0)
+  lu.assertTrue(calls <= bound, calls .. " calls for 15 Needs; one Need's bound is " .. bound)
+  lu.assertEquals(cached, plain)
+  lu.assertEquals(cachedRun.absorbed, plainRun.absorbed)
+  lu.assertEquals(cachedRun.charged, plainRun.charged)
+  local recorded = 0
+  for _, o in ipairs(plain) do
+    if o then recorded = recorded + 1 end
+  end
+  lu.assertTrue(recorded > 0, "control: some of the 15 Needs give an offense")
+  -- another group with the same cache is read afresh
+  local fewer = { players[1], players[2], players[3] }
+  calls = 0
+  local got = NS.EverySpec.EvaluateRoll(NS.EverySpec.NewRun(), neck, fewer, "R1", F.data, CTX, cache)
+  lu.assertTrue(calls > 0, "the readings were made again")
+  NS.Rank.Evaluate = evaluate
+  lu.assertEquals(got, NS.EverySpec.EvaluateRoll(NS.EverySpec.NewRun(), neck, fewer, "R1", F.data, CTX))
+end
+
 -- Rule 2's oracle on seeded runs (acceptance 1): 60 runs of 2 to 5 Needs by
 -- one player, among 2 or 3 players of the fixture's PRIEST, PALADIN, SHAMAN,
 -- DRUID and WARRIOR specs (O.runs). For each run: the oracle's fixed

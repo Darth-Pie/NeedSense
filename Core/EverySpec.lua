@@ -458,9 +458,22 @@ end
 -- Nothing is stored or judged when the verdict is incomplete in every
 -- assignment or the roller is not a user. The readings are made once and
 -- shared, so no step adds a Rank.Evaluate call.
-function EverySpec.EvaluateRoll(run, item, players, rollerGuid, data, ctx)
+-- cache (optional, final review M6): a table the caller keeps for one roll's
+-- verdict. The readings do not depend on the roller, so the first Need makes
+-- them and every later Need judged with the same cache, item, group and data
+-- reuses them; another item, group or data makes them afresh.
+local function readingsFor(cache, item, players, data)
+  if type(cache) ~= "table" then return EverySpec.Readings(item, players, data) end
+  if cache.readings == nil or cache.item ~= item or cache.players ~= players or cache.data ~= data then
+    cache.item, cache.players, cache.data = item, players, data
+    cache.readings = EverySpec.Readings(item, players, data)
+  end
+  return cache.readings
+end
+
+function EverySpec.EvaluateRoll(run, item, players, rollerGuid, data, ctx, cache)
   ctx = ctx or {}
-  local readings = EverySpec.Readings(item, players, data)
+  local readings = readingsFor(cache, item, players, data)
   if not readings.complete then return nil end
   local roller = userOf(readings, rollerGuid)
   if not roller then return nil end

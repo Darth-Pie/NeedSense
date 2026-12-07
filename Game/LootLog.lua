@@ -63,7 +63,8 @@ local addonName, ns = ...
 -- roll settles loses its pending offenses (ruling 3).
 --   Judge: once a player's Need choice and judged[k] both exist, on a record
 --     that isn't shared, the Need is judged once: EverySpec.EvaluateRoll on the
---     run's state, the snapshot, ns.Data, { time = now, instance = run name }.
+--     run's state, the snapshot, ns.Data, { time = now, instance = run name },
+--     and judged[k].cache, so the every-spec readings are made once per roll.
 --     An offense goes to pending. Judged judges the Need choices already there
 --     before it frees judged[k] on a done record.
 --   Settle: a winner line sets settled[k] (if not set yet). markDone starts a
@@ -115,7 +116,7 @@ local loaded = false   -- ADDON_LOADED seen: NeedSenseDB.loot is ours
 local checked = false  -- the load check decided (see loadDecision); the writers wait for it
 local graceArmed = false -- the solo grace timer is running or ran
 local listeners = {}
-local judged = {}      -- [handle] = { verdict, players }: memory only, never saved
+local judged = {}      -- [handle] = { verdict, players, cache }: memory only, never saved
 local forgotten = {}   -- [handle] = true: removed by Clear, leaving or a cap
 local bossNames = {}   -- [encounterID] = name, from ENCOUNTER_END
 local settleStamp = setmetatable({}, { __mode = "k" }) -- [run] = latest settle timer
@@ -380,7 +381,7 @@ local function judgeNeed(record, run, k, guid)
     runState[run] = state
   end
   local offense = ns.EverySpec.EvaluateRoll(state, j.verdict.item, j.players, guid, ns.Data,
-    { time = now(), instance = run.instance })
+    { time = now(), instance = run.instance }, j.cache)
   if offense then
     local p = snapshotOf(j.players, guid)
     pending[k] = pending[k] or {}
@@ -540,7 +541,7 @@ function LootLog.Judged(handle, verdict, players)
   if k then record, run = find(k) end
   if not record or record.shared then return end
   if type(verdict) ~= "table" or type(verdict.item) ~= "table" then return end
-  if not judged[k] then judged[k] = { verdict = verdict, players = players or {} } end
+  if not judged[k] then judged[k] = { verdict = verdict, players = players or {}, cache = {} } end
   local j = judged[k]
   if record.gains == nil then record.gains = ns.LootMarks.Gains(j.verdict.item, j.players, ns.Data) end
   if record.said == nil then record.said = saidOf(j.verdict) end

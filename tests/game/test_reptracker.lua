@@ -727,3 +727,46 @@ function TestRepTracker:test_nothing_sent_anywhere()
   lu.assertEquals(#WOW.sent, 2)
   lu.assertEquals(#WOW.addonSent, 2)
 end
+
+-- Final review M6: the every-spec readings depend on the item and the group, not on the roller, so the loot log makes
+-- them once per roll. A verdict that arrives after 15 Need choices makes as many one-player evaluations as a verdict
+-- for one Need: one per spec per user of the item (16 users: 6 warlocks and 5 mages with one spec each in F.data, 5
+-- priests with three).
+function TestRepTracker:test_readings_made_once_per_roll()
+  local classes = { "MAGE", "WARLOCK", "PRIEST" }
+  local specOf = { MAGE = "MAGE_FROST", WARLOCK = "WARLOCK_AFFLICTION", PRIEST = "PRIEST_HOLY" }
+  local members, snapshot, perUser = {}, {}, 0
+  for i = 1, 16 do
+    local guid, name, class = ("Player-1-%08d"):format(100 + i), ("Raider%02d"):format(i), classes[i % 3 + 1]
+    members[i] = { unit = i == 1 and "player" or ("raid" .. i), guid = guid, first = name, classToken = class,
+      level = 60 }
+    snapshot[i] = F.player({ guid = guid, name = name, class = class, lootSpec = specOf[class],
+      equipped = { CHEST = worn("CHEST", ROBE_STATS, (i * 7) % 30 - 5) } })
+    perUser = perUser + #self.ns.EverySpec.SpecsOf(class, F.data)
+  end
+  lu.assertEquals(perUser, 6 + 5 + 15)
+  WOW.group = { raid = true, members = members }
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  local calls = 0
+  local evaluate = self.ns.Rank.Evaluate
+  local function judged(handle)
+    local verdict = evaluate(robe(), snapshot, F.data)
+    calls = 0
+    self.ns.Rank.Evaluate = function(...)
+      calls = calls + 1
+      return evaluate(...)
+    end
+    self.ns.LootLog.Judged(handle, verdict, snapshot)
+    self.ns.Rank.Evaluate = evaluate
+    return calls
+  end
+  -- one Need
+  open(1, 200, ROBE_API)
+  chat(200, "Raider02 has selected Need for: " .. ROBE_CHAT, members[2].guid)
+  lu.assertEquals(judged(200), perUser)
+  -- 15 Needs, then the verdict
+  open(2, 201, ROBE_API)
+  for i = 2, 16 do chat(201, members[i].first .. " has selected Need for: " .. ROBE_CHAT, members[i].guid) end
+  lu.assertEquals(judged(201), perUser)
+  lu.assertEquals(WOW.errors, {})
+end
