@@ -299,8 +299,18 @@ function Format.Warning(name, entry, now, dateFn)
   local others = #entry.offenses - 1
   local item = latest.itemName
   local best = latest.best
-  local middle
-  if latest.type == "TWO_SPECS" then
+  local lead, middle = "'s past rolls: ", nil
+  if latest.asLooter then
+    -- master-loot design 6.7: the master looter of a bad award
+    lead = "'s past loot: "
+    if best and best.zeroCurrent then
+      middle = "as master looter, gave " .. item .. " away over someone's item with no useful stats"
+    elseif best and best.emptySlot then
+      middle = "as master looter, gave " .. item .. " away over someone's empty slot"
+    else
+      middle = "as master looter, gave " .. item .. " away over an upgrade of at least " .. pct(best and best.gainPct)
+    end
+  elseif latest.type == "TWO_SPECS" then
     middle = "Needed for two specs in one run"
   elseif latest.type == "NEED_ON_GREED" then
     middle = "Needed " .. item .. " when it was no upgrade for anyone"
@@ -311,7 +321,7 @@ function Format.Warning(name, entry, now, dateFn)
   else
     middle = "Needed " .. item .. " over an upgrade of at least " .. pct(best and best.gainPct)
   end
-  local s = name .. "'s past rolls: " .. middle .. " (" .. dateFn(latest.time) .. ")"
+  local s = name .. lead .. middle .. " (" .. dateFn(latest.time) .. ")"
   if others == 1 then
     s = s .. " and 1 other"
   elseif others > 1 then
@@ -320,9 +330,34 @@ function Format.Warning(name, entry, now, dateFn)
   return s .. ". /ns rep"
 end
 
--- The Loot page line for a mark { type, rollerGain, best, why }.
+-- The master looter's line for a bad award (asLooter; master-loot design 6.7).
+local function looterMarkText(mark)
+  local best = mark.best
+  local other = best and best.name or "someone"
+  local lead = "As master looter: "
+  if best and best.zeroCurrent then
+    return lead .. "gave it away over " .. other .. "'s item with no useful stats"
+  elseif best and best.emptySlot then
+    return lead .. "gave it away over " .. other .. "'s empty slot"
+  end
+  local gained = other .. " gained at least " .. pct(best and best.gainPct)
+  if mark.why == "unusable" then
+    return lead .. "gave it to a player who can't use it while " .. gained
+  elseif mark.why == "armor" then
+    return lead .. "gave lighter armor away while " .. other .. ", who wears it, gained at least "
+      .. pct(best and best.gainPct)
+  elseif mark.why == "fit" then
+    return lead .. "gave a poor fit for the receiver's class while " .. gained
+  elseif mark.rollerGain ~= nil then
+    return lead .. "gave it to a player gaining at most " .. pct(mark.rollerGain) .. " while " .. gained
+  end
+  return lead .. "gave it away while " .. gained
+end
+
+-- The Loot page line for a mark { type, rollerGain, best, why, asLooter }.
 function Format.MarkText(mark)
   local best = mark.best
+  if mark.asLooter then return looterMarkText(mark) end
   if mark.type == "TWO_SPECS" then
     return "Needed for two specs in one run"
   elseif mark.type == "NEED_ON_GREED" then
