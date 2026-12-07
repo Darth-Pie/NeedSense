@@ -1399,7 +1399,9 @@ end
 
 function TestLootLog:test_a_copy_keeps_each_gear_entry_once()
   self.ns.Data = F.data
-  local function chest(id) return F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 90 }, link = apiLink(id, "Old chest") }) end
+  local function chest(id)
+    return F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 90 }, link = apiLink(id, "Old chest") })
+  end
   local zed = F.player({ guid = ZED, name = "Zed Ironfoot", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
     equipped = { CHEST = chest(9100) } })
   -- three rolls judged through the real callback; Kaelith's chest changes after the first and changes back

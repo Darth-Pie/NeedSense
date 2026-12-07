@@ -4,8 +4,9 @@ local _, ns = ...
 -- for each player, from the loot log (Game/LootLog.lua). The page key is "loot": the recap notices and /ns loot open it
 -- with ns.Hub.Show("Loot").
 --
--- Model(fold) -> { title, summary, sections = { { key, kind = "boss"|"other"|"trash", name, folded, rolls = { roll, ... } }, ... },
---   olderRuns = n, older = { { key, title, summary, sections }, ... }, past = { { key, title, count, rolls }, ... } }
+-- Model(fold) -> { title, summary,
+--   sections = { { key, kind = "boss"|"other"|"trash", name, folded, rolls = { roll, ... } }, ... }, olderRuns = n,
+--   older = { { key, title, summary, sections }, ... }, past = { { key, title, count, rolls }, ... } }
 --   The newest run. title is "<instance> (<Mon d>)", summary "<n> rolls . <k> to you . cleared when you leave the group".
 --   Sections: one per boss, the one with the newest roll first, then "Other" (rolls not tied to an encounter yet), then
 --   "Trash" (folded). older: the earlier runs of this group, newest first (the page folds them). With no current run

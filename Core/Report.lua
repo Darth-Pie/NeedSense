@@ -259,9 +259,10 @@ end
 --   ... } }, the run's rolls index for index (open, shared and all-passed ones
 --   included), each roll = { item (the record's itemLink), bop (the record's
 --   bop, a boolean, or nil), read = { slot, stats, unread, unscored } or nil,
---   said, shared, done, rolling (= not done), players }. Players are numbered per run by first appearance across its
---   rolls; in a roll: the gains rows in order, then players found only in
---   choices (by GUID), then the winner if not listed yet. Each player is { n,
+--   said, shared, done, rolling (= not done), players }. Players are numbered
+--   per run by first appearance across its rolls; in a roll: the gains rows in
+--   order, then players found only in choices (by GUID), then the winner if
+--   not listed yet. Each player is { n,
 --   class, specId, source, gain, buildGain, canUse, emptySlot (from the gains
 --   row), choice, roll (from choices), won, gearAt }; a player only in choices
 --   has class, choice and roll; one only the winner has won. source is the
