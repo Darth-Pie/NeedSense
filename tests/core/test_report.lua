@@ -438,6 +438,28 @@ function TestReport:test_player_numbers_hold_across_a_run()
   lu.assertEquals(past.rolls[2].said, "1. Player 2 then Player 6 and Player 1")
 end
 
+-- Final review F10: the advice holds the item's link as the client wrote it; the
+-- nameless text has the bracketed name instead, with no escape code left.
+function TestReport:test_said_shows_an_item_link_as_its_bracketed_name()
+  local run = namedRun()
+  lu.assertStrContains(run.rolls[1].saidNameless, "|cffa335ee|Hitem:70013:") -- control: the advice carries the link
+  -- and a chat-style link (a named colour) in a second roll's advice
+  run.rolls[2].saidNameless = "|cnIQ4:|Hitem:19019::::::::60:1484::1:1:12731:::|h[Thunderfury]|h|r " .. "\226\134\146 "
+    .. R().TOKEN_OPEN .. ASH .. R().TOKEN_CLOSE .. " +9%"
+  local past = R().NamelessRun(run)
+  local head = "[Robe of Embers] \226\128\148 close call: 1. Player 1 "
+  lu.assertEquals(past.rolls[1].said:sub(1, #head), head)
+  lu.assertEquals(past.rolls[2].said, "[Thunderfury] \226\134\146 Player 1 +9%")
+  for i = 1, 2 do
+    local details = R().ForRoll(past, i, CONTEXT, "").fields.details
+    lu.assertStrContains(details, "NeedSense said: [")
+    for _, code in ipairs({ "|c", "|H", "|h", "|r", "|" }) do
+      lu.assertNotStrContains(past.rolls[i].said, code, false, "roll " .. i)
+      lu.assertNotStrContains(details, code, false, "roll " .. i)
+    end
+  end
+end
+
 -- A token cut short (no closing byte) never lets the rest of a GUID through.
 function TestReport:test_nameless_said_ends_at_a_token_cut_short()
   local O, C = R().TOKEN_OPEN, R().TOKEN_CLOSE

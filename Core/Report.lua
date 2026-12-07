@@ -275,9 +275,12 @@ end
 --   inspected, stale, level) in place of gearAt; a copy saved before entries
 --   were kept once has those fields on each player and no past.gear, and reads
 --   the same way.
---   said is saidNameless with each token made "Player N" (a GUID with no
---   number yet gets the next one); if a lone separator byte is left (a token
---   cut short), the text ends at it with "..."; nil without saidNameless.
+--   said is saidNameless with each item link written as its bracketed name
+--   ("[Name]", no "|" escape code of any kind left) and each token made
+--   "Player N" (a GUID with no number yet gets the next one); if a lone
+--   separator byte is left (a token cut short), the text ends at it with
+--   "..."; nil without saidNameless. Every later cut (the Loot page's, Fit's
+--   length budget) is made on this text.
 --
 -- ForRoll(past, i, context, reason) -> { title, fields = { reason, details,
 --   version } } for roll i (nil when there is none). context = { addon,
@@ -372,9 +375,16 @@ local function namelessRead(read)
   return { slot = text(read.slot), stats = stats, unread = finite(read.unread), unscored = flag(read.unscored) }
 end
 
+-- s with each link written as its bracketed name ("|cff..|Hitem:..|h[Name]|h|r" -> "[Name]", a named colour
+-- "|cnIQ4:" too) and any "|" left over removed, so no escape code of any kind remains.
+local function plainLinks(s)
+  s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:|]*:", ""):gsub("|H.-|h(.-)|h", "%1"):gsub("|r", "")
+  return (s:gsub("|", ""))
+end
+
 local function namelessSaid(s, numberOf)
   if type(s) ~= "string" then return nil end
-  local out = s:gsub(TOKEN, function(guid) return "Player " .. numberOf(guid) end)
+  local out = plainLinks(s):gsub(TOKEN, function(guid) return "Player " .. numberOf(guid) end)
   local stray = out:find(SEP, 1, true)
   if stray then out = out:sub(1, stray - 1) .. "..." end
   return out
