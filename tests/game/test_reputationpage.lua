@@ -367,6 +367,51 @@ function TestReputationPage:test_add_when_alone_says_so()
   lu.assertEquals(#WOW.printed, 1)
 end
 
+-- Final review M3 (a): a target outside the group is stored under its full name, joined the way Game/Roster.lua joins
+-- the client's two parts (an empty surname is none: no trailing space).
+function TestReputationPage:test_add_keeps_the_targets_surname()
+  setTarget({ guid = VEX, first = "Vexa", last = "Dawnfall", class = "PRIEST", player = true })
+  lu.assertTrue(self.page.Add("ninja'd"))
+  lu.assertEquals(db().players[VEX].name, "Vexa Dawnfall")
+  local BRIN = "Player-1-00000009"
+  setTarget({ guid = BRIN, first = "Brin", last = "", class = "ROGUE", player = true })
+  lu.assertTrue(self.page.Add("passed on everything"))
+  lu.assertEquals(db().players[BRIN].name, "Brin")
+end
+
+-- Final review M3 (b): this client hands out secret values in combat. When the target's GUID, name or class, or the
+-- user's own GUID it is compared with, is not readable, Add prints a local line and writes nothing (no dropdown).
+function TestReputationPage:test_add_with_a_target_it_cannot_read_writes_nothing()
+  local outside = { guid = VEX, first = "Vexa", last = "Dawnfall", class = "PRIEST", player = true }
+  local member = { guid = KAE, first = "Kae", class = "MAGE", player = true }
+  local cases = {
+    { "the target's GUID", outside, VEX },
+    { "a member's GUID", member, KAE },
+    { "the first name", outside, "Vexa" },
+    { "the surname", outside, "Dawnfall" },
+    { "the class", outside, "PRIEST" },
+    { "the user's own GUID", member, SELF },
+  }
+  for _, c in ipairs(cases) do
+    setTarget(c[2])
+    WOW.secrets = { [c[3]] = true }
+    WOW.printed = {}
+    lu.assertFalse(self.page.Add("a note"), c[1])
+    lu.assertEquals(db().players, {}, c[1] .. ": nothing written")
+    lu.assertEquals(#WOW.printed, 1, c[1])
+    lu.assertStrContains(WOW.printed[1], "Can't read your target", false, c[1])
+    lu.assertNil(openMenu(), c[1] .. ": no dropdown")
+  end
+  -- control: the same targets, readable, are written
+  WOW.secrets = {}
+  setTarget(outside)
+  lu.assertTrue(self.page.Add("a note"))
+  setTarget(member)
+  lu.assertTrue(self.page.Add("a note"))
+  lu.assertEquals(db().players[VEX].name, "Vexa Dawnfall")
+  lu.assertEquals(db().players[KAE].name, "Kae")
+end
+
 -- Ruling 5: the tracker off stops recording, not these.
 function TestReputationPage:test_pardon_and_add_work_with_the_tracker_off()
   record(self, ZED, "Zed Ironfoot", "WARLOCK", self.now - 20, true)

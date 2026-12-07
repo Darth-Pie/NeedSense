@@ -21,7 +21,8 @@ local _, ns = ...
 --   "Cancel" and Escape change nothing.
 -- Add(note) -> bool: RepStore.AddNote for the target when it is a group member or a player (never the user), else a
 --   dropdown of Roster.Members() asks whom the note is for and the note is stored when one is picked (returns false then).
---   True only when a note was written now.
+--   A target the client will not let NeedSense read (secret values, in combat) writes nothing and opens no dropdown: a
+--   local line says to add the note after the fight. True only when a note was written now.
 -- Clear goes through RepTracker.ConfirmClear.
 -- All four writers work with the tracker off (ruling 5): the setting only stops recording, the roster refresh and warnings.
 -- Build(parent) / Render(page): the hub page contract. Rows are pooled.
@@ -47,6 +48,7 @@ local L = {
   popupCancel = "Cancel",
   noNote = "Type a note first.",
   noMembers = "Target a player, or join a group, to add a note.",
+  secretTarget = "Can't read your target during combat. Add the note after the fight.",
 }
 
 local function now()
@@ -177,17 +179,26 @@ end
 
 local builtPage -- the page Build made
 
--- The target as { guid, name, class } when it is a group member or a player; never the user.
+-- nil or a string NeedSense may read: not a secret value (Game/Roster.lua's rule).
+local function usable(v) return v == nil or ns.Addon.Readable(v) end
+
+-- The target as guid, name, class when it is a group member or a player; never the user. false instead when the
+-- client hands out a secret value for the target's GUID, name or class, or for the user's own GUID it is compared
+-- with (in combat; final review M3): nothing about the target may be used then. The name is joined the way
+-- Game/Roster.lua joins it, so a surname is kept.
 local function targetPlayer()
   if type(UnitExists) ~= "function" or not UnitExists("target") then return nil end
-  local guid = UnitGUID("target")
-  if type(guid) ~= "string" or guid == "" or guid == UnitGUID("player") then return nil end
+  local guid, own = UnitGUID("target"), UnitGUID("player")
+  if not (usable(guid) and usable(own)) then return false end
+  if type(guid) ~= "string" or guid == "" or guid == own then return nil end
   local m = ns.Roster.Members()[guid]
   if m then return guid, m.name, m.class end
   if type(UnitIsPlayer) == "function" and UnitIsPlayer("target") then
-    local name = UnitName("target")
+    local first, last = UnitName("target")
     local _, token = UnitClass("target")
-    return guid, name, token
+    if not (usable(first) and usable(last) and usable(token)) then return false end
+    if last == "" then last = nil end -- an empty surname is none: no trailing space
+    return guid, (first and last) and (first .. " " .. last) or first, token
   end
 end
 
@@ -236,6 +247,10 @@ function ReputationPage.Add(note)
     return false
   end
   local guid, name, class = targetPlayer()
+  if guid == false then
+    ns.Print(L.secretTarget, "info")
+    return false
+  end
   if guid then return put(db, guid, name, class, note) end
   pickMember(db, note)
   return false
