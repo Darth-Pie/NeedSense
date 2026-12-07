@@ -15,10 +15,13 @@ local _, ns = ...
 --   at once with complete = false and its `items` fill in as ItemReader answers.
 -- Current(guid) -> bool: true only when the entry Get returns is complete, its
 --   gear is not known to have changed (UNIT_INVENTORY_CHANGED or the player's
---   equipment event not yet read back), no re-read of it is running, and it is
---   no older than inspectStaleSec. In each other case Get may still return a
---   complete entry (P21): good enough for advice, not for a lasting record
---   (final review C1; Players.Build's gearStale). Reads existing state only.
+--   equipment event not yet read back), no change seen in combat is held for
+--   the member's roster unit (while a change is held, a member whose unit
+--   cannot be found or read counts as changed), no re-read of it is running,
+--   and it is no older than inspectStaleSec. In each other case Get may still
+--   return a complete entry (P21): good enough for advice, not for a lasting
+--   record (final review C1 and final fix 2; Players.Build's gearStale). Reads
+--   existing state only.
 -- Pending(guid) -> bool: true while the GUID is queued, its NotifyInspect is in
 --   flight, or its item reads are running.
 -- OnUpdate(fn): fn() runs whenever a cache entry is added, replaced, completed or
@@ -308,10 +311,25 @@ end
 
 function Inspect.Get(guid) return cache[guid] end
 
+-- Units whose gear changed while their GUID was secret (in combat, run 4):
+-- handled once combat ends.
+local changedInCombat = {}
+
+-- True while a change held for combat's end may be this member's: its roster
+-- unit is held, or a change is held and its unit cannot be found or read.
+local function changeHeld(guid)
+  if next(changedInCombat) == nil then return false end
+  local m = ns.Roster.Members()[guid]
+  local unit = m and m.unit
+  if not ns.Addon.Readable(unit) then return true end
+  return changedInCombat[unit] == true
+end
+
 function Inspect.Current(guid)
   local e = cache[guid]
   if not e or e.complete ~= true or stale[guid] then return false end
   if reads[guid] then return false end -- a re-read is running: readItems has cleared `stale` meanwhile
+  if changeHeld(guid) then return false end -- seen in combat, flagged only when combat ends (final fix 2)
   return GetTime() - e.at <= ns.Defaults.inspectStaleSec
 end
 
@@ -392,10 +410,6 @@ local function invalidate(guid)
   enqueue(guid, 0)
   safePump()
 end
-
--- Units whose gear changed while their GUID was secret (in combat, run 4):
--- handled once combat ends.
-local changedInCombat = {}
 
 local function onInventoryChanged(unit)
   local guid = UnitGUID(unit)

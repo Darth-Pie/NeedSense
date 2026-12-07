@@ -823,6 +823,46 @@ function TestInspect:test_current_false_past_the_stale_limit()
   lu.assertFalse(I.Current("G-a"), "older than inspectStaleSec")
 end
 
+-- Final fix 2: a gear change the client reported in combat while the member's GUID was secret waits for combat to end
+-- (changedInCombat). Meanwhile Current is false for that member, and only for that member when the roster gives a
+-- readable unit for it; while a change waits and a member's unit cannot be found or read, false for that member.
+function TestInspect:test_current_false_while_a_combat_change_is_pending()
+  local I = inspect()
+  startGroup()
+  WOW.fire("INSPECT_READY", "G-a")
+  WOW.advance(self.ns.Defaults.inspectGapSec)
+  WOW.fire("INSPECT_READY", "G-b")
+  lu.assertTrue(I.Current("G-a"), "control")
+  lu.assertTrue(I.Current("G-b"), "control")
+  WOW.inCombat = true
+  WOW.secrets = { ["G-a"] = true }
+  WOW.fire("UNIT_INVENTORY_CHANGED", "party1")
+  WOW.secrets = {}
+  lu.assertEquals(#WOW.errors, 0)
+  lu.assertIs(I.Get("G-a").complete, true, "control: Get still gives the old entry")
+  lu.assertFalse(I.Current("G-a"), "a change waits for G-a")
+  lu.assertTrue(I.Current("G-b"), "G-b's unit is known and has no change")
+  WOW.secrets = { party2 = true }
+  lu.assertFalse(I.Current("G-b"), "G-b's unit cannot be read")
+  WOW.secrets = {}
+  local members = self.ns.Roster.Members
+  self.ns.Roster.Members = function() return {} end
+  lu.assertFalse(I.Current("G-b"), "G-b's unit cannot be found")
+  self.ns.Roster.Members = members
+  -- combat ends: the held change flags G-a as before and re-queues it
+  WOW.inCombat = false
+  WOW.fire("PLAYER_REGEN_ENABLED")
+  lu.assertFalse(I.Current("G-a"), "flagged")
+  lu.assertTrue(I.Current("G-b"))
+  self.ns.Roster.Members = function() return {} end
+  lu.assertTrue(I.Current("G-b"), "no change waits: an unknown unit no longer matters")
+  self.ns.Roster.Members = members
+  WOW.advance(self.ns.Defaults.inspectGapSec)
+  lu.assertEquals(WOW.inspects[#WOW.inspects].guid, "G-a")
+  WOW.fire("INSPECT_READY", "G-a")
+  lu.assertTrue(I.Current("G-a"), "read again")
+end
+
 function TestInspect:test_current_false_for_an_incomplete_first_read()
   local I = inspect()
   WOW.items[HELM].cached = false

@@ -230,6 +230,69 @@ function TestRepRealPath:test_entry_older_than_the_stale_limit_records_nothing()
   assertKaelithRule1(90)
 end
 
+-- Final fix 2: a gear change in combat. There the client can hand out the member's GUID as a secret value when
+-- UNIT_INVENTORY_CHANGED fires, and Inspect then holds the change until combat ends instead of flagging it.
+local function changeInCombat(guid, unit, link)
+  WOW.inCombat = true
+  WOW.inspectable[guid].slots[5] = link
+  WOW.secrets = { [guid] = true }
+  WOW.fire("UNIT_INVENTORY_CHANGED", unit)
+  WOW.secrets = {}
+end
+
+local function endCombat()
+  WOW.inCombat = false
+  WOW.fire("PLAYER_REGEN_ENABLED")
+end
+
+-- The out-of-combat control for the two tests below, as today: the same change with Zed's GUID readable is flagged at
+-- once, so the roll right after it records nothing.
+function TestRepRealPath:test_gear_changed_out_of_combat_is_flagged_at_once()
+  boot(self, { [SELF] = "sd92", [ZED] = "sd50", [KAE] = "sd98" })
+  WOW.inspectable[ZED].inRange = false
+  WOW.inspectable[ZED].slots[5] = self.links.sd100
+  WOW.fire("UNIT_INVENTORY_CHANGED", "party1")
+  lu.assertFalse(self.ns.Inspect.Current(ZED), "flagged at once")
+  roll(self, 100)
+  lu.assertEquals(stored(), {})
+end
+
+-- The re-review's case: in combat Zed changes chest while his GUID is secret. On the old chest, still cached and
+-- complete, Kaelith's Need is rule 1 over Zed at +100%, a false accusation; on his true chest no rule holds. A roll in
+-- that same combat records nothing; after combat Zed is read again and the true result, nothing, stands.
+function TestRepRealPath:test_gear_changed_in_combat_records_nothing_in_that_combat()
+  boot(self, { [SELF] = "sd92", [ZED] = "sd50", [KAE] = "sd98" })
+  changeInCombat(ZED, "party1", self.links.sd100)
+  WOW.advance(1)
+  lu.assertEquals(chestName(self, ZED), "Vest of Fifty", "control: the cache still shows the old chest")
+  lu.assertTrue(self.ns.Inspect.Get(ZED).complete, "control: and calls it complete")
+  roll(self, 100)
+  lu.assertEquals(stored(), {}, "nothing is recorded in the combat the gear changed in")
+  endCombat()
+  answerInspects(30)
+  lu.assertEquals(chestName(self, ZED), "Vest of One Hundred", "control: read again after combat")
+  roll(self, 101)
+  lu.assertEquals(stored(), {}, "the true result")
+  lu.assertEquals(WOW.errors, {})
+end
+
+-- The same where the true gear does give an offense: Zed's new chest is weaker, +150% on it. Nothing in that combat;
+-- after combat and the re-read, the true offense, its number from the new chest (not the cached +100%).
+function TestRepRealPath:test_gear_changed_in_combat_records_only_after_combat_and_the_reread()
+  boot(self, { [SELF] = "sd120", [ZED] = "sd50", [KAE] = "sd98" })
+  changeInCombat(ZED, "party1", self.links.sd40)
+  WOW.advance(1)
+  lu.assertEquals(chestName(self, ZED), "Vest of Fifty", "control: the cache still shows the old chest")
+  roll(self, 100)
+  lu.assertEquals(stored(), {}, "in that combat: nothing")
+  endCombat()
+  answerInspects(30)
+  lu.assertEquals(chestName(self, ZED), "Vest of Forty", "control: read again after combat")
+  roll(self, 101)
+  assertKaelithRule1(120)
+  lu.assertEquals(WOW.errors, {})
+end
+
 -- A user of the item not inspected yet: nothing; once he is, the offense.
 function TestRepRealPath:test_user_not_inspected_yet_records_nothing()
   boot(self, { [SELF] = "sd120", [ZED] = "sd50", [KAE] = "sd98" }, { [ZED] = true })
