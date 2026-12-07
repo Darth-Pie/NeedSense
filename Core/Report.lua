@@ -41,7 +41,8 @@ local _, ns = ...
 --   NSR1!addon!weights!build!item!slot!stats!unread!token!players!check
 -- "!" separates the line's fields; check is Check() of everything before the
 -- last "!" (so of "NSR1" through the players field). Field values:
---   addon, weights, build, item, slot, token: strings.
+--   addon, weights, build, item, slot, token: strings (item is the roll's ItemCode,
+--     id[.eN][.sN][.uN]).
 --   stats: the Totals text of r.stats (keys of letters, digits, underscores).
 --   unread: number.
 --   players: the players joined by ";"; each player's fields joined by ",":
@@ -315,6 +316,10 @@ end
 --   (5) the lines of kept players, not the safe ones. left counts the players
 --   left out. Steps 4 and 5 are only reached when the text outside the players
 --   (reason, said, item) is very long.
+--   Precondition: reason is already cut to Defaults.reportReasonMax characters
+--   (the report box cuts it). Fit never shortens the reason, said or item, so
+--   the budget holds only for a reason within that limit; past it, the URL can
+--   stay over reportUrlMax once every step is taken.
 local GRADED = "graded-wrong.yml"
 local SOMEONE = "a player"
 local SEP = string.char(31)
