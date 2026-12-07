@@ -55,7 +55,7 @@ local addonName, ns = ...
 --     player within mlReceivedSec, used up on arrival whatever the method), and
 --     the player's own line while their loot window is open unless they are the
 --     master looter. A failure judging or recording is reported and the record
---     stays. MasterLoot.NoteAdvised(itemID), when it exists, hears of each award.
+--     stays. MasterLoot.NoteAdvised(itemID) hears of each award.
 --   LootLog.Judged (the judge callback), LOOT_ROLLS_COMPLETE, ENCOUNTER_END
 --     (guarded, P47): update a record or run that exists, never create one.
 --   The settle (winner line or settle timer, below): sets marks on a record
@@ -790,11 +790,8 @@ local function recordAward(state, link, guid, name, class, item)
   end
   capture(record, "read", readOf, item)
   capture(record, "gearAt", keepGear, run, players)
-  local note = ns.MasterLoot.NoteAdvised
-  if type(note) == "function" then
-    local noted, err = pcall(note, itemIdOf(link))
-    if not noted then report(err) end
-  end
+  local noted, err = pcall(ns.MasterLoot.NoteAdvised, itemIdOf(link))
+  if not noted then report(err) end
   changed()
 end
 

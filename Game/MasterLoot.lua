@@ -32,6 +32,29 @@ local _, ns = ...
 --   player is kept when UnitIsConnected is missing, and so is one the roster
 --   does not hold.
 --
+-- Advice (design 6.3). Under master loot NeedSense still says who gains, by two
+-- paths. Both read the item, go on only when it Counts and was not advised in the
+-- last Defaults.mlAdviceRepeatSec, judge it with Rolls.Judge for Present(the
+-- group's snapshot), and post non-empty lines that pass Rolls.WorthPosting; a
+-- Bind-on-Equip item's advice only when someone gains (outcome not "none").
+--   The looter's own copy: on LOOT_OPENED, when the state is master and the
+--     looter is the player, each slot 1..GetNumLootItems() with a link, under
+--     pcall, through Announce.PostOwn(lines, link). A send notes the item advised.
+--   The others: a group chat line (party, raid, raid warning or instance chat,
+--     leader forms too) that is readable, from a readable sender GUID (arg 12)
+--     that is the master looter's, and does not start "[NeedSense": its first
+--     Defaults.mlLinksPerLine item links, each with its colour wrapper when it
+--     has one, through Announce.Post(lines, link, GetTime() +
+--     Defaults.announceSeenSec - 1): the election decides who posts, and a
+--     backup never posts once the seen-line window has passed (Review Focus 2).
+--     The item is noted advised when Post sends, schedules or finds it said,
+--     that is when posting is on and there is a group channel.
+-- NoteAdvised(itemID): notes the item advised now. The list is emptied when
+--   Roster.Session().id changes. LootLog calls it for each award; an
+--   Announce.OnSeen line (another sender's "[NeedSense]" line) under master loot
+--   notes every "item:<id>:" it holds, so the looter's own advice stops the
+--   others' link advice past the seen-line window (Review Focus 1).
+--
 -- Not seen on this client yet: the shape of C_PartyInfo.GetLootMethod's
 -- returns under master loot, and whether GetLootThreshold exists. With either
 -- unreadable, master loot is not detected, or the looter or threshold is nil
@@ -96,12 +119,6 @@ function MasterLoot.Counts(item, state)
   return type(state.threshold) == "number" and type(item.quality) == "number" and item.quality >= state.threshold
 end
 
-local windowOpen = false
-ns.Addon.On("LOOT_OPENED", function() windowOpen = true end)
-ns.Addon.On("LOOT_CLOSED", function() windowOpen = false end)
-
-function MasterLoot.LootWindowOpen() return windowOpen end
-
 function MasterLoot.Present(players)
   local out = {}
   local members = ns.Roster.Members()
@@ -112,3 +129,121 @@ function MasterLoot.Present(players)
   end
   return out
 end
+
+-- Advice --------------------------------------------------------------------------
+
+local function report(err) geterrorhandler()(err) end
+
+local advised = {} -- [itemID] = GetTime() of the advice
+local advisedSession = ns.Roster.Session().id
+
+local function syncAdvised()
+  local id = ns.Roster.Session().id
+  if id ~= advisedSession then
+    advisedSession = id
+    advised = {}
+  end
+end
+
+function MasterLoot.NoteAdvised(itemID)
+  itemID = tonumber(itemID)
+  if not itemID then return end
+  syncAdvised()
+  advised[itemID] = GetTime()
+end
+
+local function isAdvised(itemID)
+  syncAdvised()
+  local at = advised[itemID]
+  return at ~= nil and GetTime() - at < ns.Defaults.mlAdviceRepeatSec
+end
+
+-- Reads `link`; when it counts under `state` and was not advised lately, judges it for the members online and hands
+-- lines worth saying to post(lines, link) -> bool (true: the item is advised).
+local function advise(link, state, post)
+  ns.ItemReader.Read(link, function(item)
+    if not item or not MasterLoot.Counts(item, state) then return end
+    local id = tonumber(link:match("item:(%d+)"))
+    if not id or isAdvised(id) then return end
+    local players = MasterLoot.Present(ns.Players.Snapshot())
+    ns.Rolls.Judge(link, players, function(lines, verdict)
+      if type(verdict) ~= "table" or type(lines) ~= "table" or #lines == 0 then return end
+      if not ns.Rolls.WorthPosting(verdict, #players) then return end
+      if not item.bop and verdict.outcome == "none" then return end -- Bind on Equip: only when someone gains
+      if post(lines, link) then MasterLoot.NoteAdvised(id) end
+    end)
+  end)
+end
+
+local function isLooter(state, guid)
+  return state.master and state.looter ~= nil and guid == state.looter
+end
+
+local windowOpen = false
+
+ns.Addon.On("LOOT_OPENED", function()
+  windowOpen = true
+  local state = MasterLoot.State()
+  if not isLooter(state, UnitGUID("player")) or type(GetLootSlotLink) ~= "function" then return end
+  local ok, n = pcall(GetNumLootItems)
+  if not ok or type(n) ~= "number" then return end
+  for i = 1, n do
+    local done, err = pcall(function()
+      local link = GetLootSlotLink(i)
+      if type(link) == "string" and ns.Addon.Readable(link) then advise(link, state, ns.Announce.PostOwn) end
+    end)
+    if not done then report(err) end
+  end
+end)
+ns.Addon.On("LOOT_CLOSED", function() windowOpen = false end)
+
+function MasterLoot.LootWindowOpen() return windowOpen end
+
+-- The first `max` item links in `text`, each with its colour wrapper ("|c" and 8 hex digits, or "|cn...:", before
+-- it and "|r" after it) when it has one.
+local function linksIn(text, max)
+  local out, pos = {}, 1
+  while #out < max do
+    local s, e = text:find("|Hitem:[^|]*|h%[.-%]|h", pos)
+    if not s then break end
+    local link, before = text:sub(s, e), text:sub(1, s - 1)
+    local colour = before:match("(|c%x%x%x%x%x%x%x%x)$") or before:match("(|cn[^|:]*:)$")
+    if colour and text:sub(e + 1, e + 2) == "|r" then
+      link = colour .. link .. "|r"
+      e = e + 2
+    end
+    out[#out + 1] = link
+    pos = e + 1
+  end
+  return out
+end
+
+-- Post for the others' copies: the election decides who posts, and a backup's deadline ends inside the seen-line
+-- window. true when posting is on and there is a channel (Post sent, scheduled, or found the item said).
+local function postLinked(lines, link)
+  local sent = ns.Announce.Post(lines, link, GetTime() + ns.Defaults.announceSeenSec - 1)
+  return sent or (ns.Defaults.announce and ns.Announce.Channel() ~= nil) or false
+end
+
+local function onGroupChat(text, ...)
+  if type(text) ~= "string" or not ns.Addon.Readable(text) then return end
+  local sender = select(11, ...) -- the event's 12th argument
+  if sender == nil or not ns.Addon.Readable(sender) then return end
+  if text:sub(1, 10) == "[NeedSense" then return end
+  local state = MasterLoot.State()
+  if not isLooter(state, sender) then return end
+  for _, link in ipairs(linksIn(text, ns.Defaults.mlLinksPerLine)) do
+    local ok, err = pcall(advise, link, state, postLinked)
+    if not ok then report(err) end
+  end
+end
+
+for _, event in ipairs({ "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER",
+  "CHAT_MSG_RAID_WARNING", "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER" }) do
+  ns.Addon.On(event, onGroupChat) -- a client may not know every chat event (P47: no raise)
+end
+
+ns.Announce.OnSeen(function(text)
+  if not MasterLoot.State().master then return end
+  for id in text:gmatch("item:(%d+):") do MasterLoot.NoteAdvised(id) end
+end)

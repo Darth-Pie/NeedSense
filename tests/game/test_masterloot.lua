@@ -215,6 +215,8 @@ local function makeItems()
   return {
     robe = cloth(71001, "Robe of Embers", 100), -- the drop
     boe = cloth(71011, "Tunic of Embers", 100, 2), -- the robe's twin, Bind on Equip
+    boeNone = cloth(71012, "Tunic of Fifty", 50, 2), -- Bind on Equip; no one gains
+    boe61 = cloth(71013, "Tunic of Sixty One", 61, 2), -- Bind on Equip; Zed +22%
     sd40 = cloth(71008, "Vest of Forty", 40),
     sd50 = cloth(71003, "Vest of Fifty", 50),
     sd98 = cloth(71002, "Vest of Ninety Eight", 98),
@@ -651,4 +653,243 @@ function TestMasterLootAwards:test_start_loot_roll_under_master_still_creates()
   lu.assertEquals(#all, 1)
   lu.assertEquals(all[1].handle, 600)
   lu.assertNil(all[1].master)
+end
+
+-- Advice under master loot (master-loot design 6.3): Leaf is the user, posting is on, and every assertion reads
+-- what was sent to group chat.
+TestMasterLootAdvice = {}
+
+local function idOf(it) return it.chat:match("item:(%d+):") end
+
+-- The NeedSense lines sent for item `it`.
+local function posts(it)
+  local n, needle = 0, "item:" .. idOf(it) .. ":"
+  for _, s in ipairs(WOW.sent) do
+    if s.msg:sub(1, 11) == "[NeedSense]" and s.msg:find(needle, 1, true) then n = n + 1 end
+  end
+  return n
+end
+
+-- This client's loot window opens on items `keys`.
+local function openLoot(self, keys)
+  local slots = {}
+  for i, key in ipairs(keys) do slots[i] = self.items[key].chat end
+  WOW.lootSlots = slots
+  WOW.fire("LOOT_OPENED")
+  WOW.advance(0.1)
+end
+
+local function closeLoot()
+  WOW.lootSlots = {}
+  WOW.fire("LOOT_CLOSED")
+end
+
+-- `who` says `text` in group chat (`event`, CHAT_MSG_PARTY by default); arg 12 is their GUID.
+local function say(who, text, event)
+  WOW.fire(event or "CHAT_MSG_PARTY", text, (FIRST[who] or "Raider") .. "-Realm", "", "", "", "", 0, 0, "", 0, 1, who)
+  WOW.advance(0.1)
+end
+
+-- A raid of 20 NeedSense users with no leader: Leaf (GUID `leaf`, a mage in sd50) and "Player-1-000000NN" for NN
+-- 01-16 and 18-20, raid1..raid19 in that order, all mages in sd50 but NN 20, a warrior in plate50. Leaf is raid20.
+-- NN 01 announces; the master looter is raid3 (NN 03). Returns the 19 other GUIDs in order.
+local function raidBoot(self, leaf)
+  answered = 0
+  local others = {}
+  for n = 1, 20 do
+    if n ~= 17 then others[#others + 1] = ("Player-1-%08d"):format(n) end
+  end
+  self.ns = WOW.boot(function()
+    self.items = makeItems()
+    WOW.defaultPlayer = { unit = "player", guid = leaf, first = "Leaf", classToken = "MAGE", level = 60 }
+    WOW.inspectable[leaf] = { slots = { [5] = self.items.sd50.api } }
+    for i, guid in ipairs(others) do
+      WOW.inspectable[guid] = { slots = { [5] = self.items[i == #others and "plate50" or "sd50"].api } }
+    end
+  end)
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  WOW.fire("PLAYER_LOGIN")
+  WOW.zone.instance, WOW.zone.name = "Maraudon", "Maraudon"
+  local members = {}
+  for i, guid in ipairs(others) do
+    members[i] = { unit = "raid" .. i, guid = guid, first = "Raider" .. i,
+      classToken = i == #others and "WARRIOR" or "MAGE", level = 60 }
+  end
+  members[20] = { unit = "raid20", guid = leaf, first = "Leaf", classToken = "MAGE", level = 60 }
+  WOW.group = { raid = true, members = members }
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  for _, guid in ipairs(others) do
+    WOW.fire("CHAT_MSG_ADDON", "NeedSense", "HELLO 0.2.0 " .. guid, "RAID", "Raider-Realm")
+  end
+  answerInspects(80)
+  lu.assertEquals(#self.ns.Announce.Users(), 20, "control: 20 known users")
+  lu.assertEquals(self.ns.Announce.Users()[1], others[1], "control: NN 01 announces")
+  WOW.lootMethod = { method = 2, raid = 3 }
+  lu.assertEquals(self.ns.MasterLoot.State().looter, others[3], "control: NN 03 loots")
+  WOW.sent = {}
+  return others
+end
+
+function TestMasterLootAdvice:test_loot_opened_by_looter_posts_once_per_item()
+  boot(self, BAD)
+  WOW.sent = {}
+  master(SELF)
+  openLoot(self, { "robe", "plate65", "boeNone" })
+  local it = self.items
+  lu.assertEquals({ posts(it.robe), posts(it.plate65), posts(it.boeNone) }, { 1, 1, 0 })
+  lu.assertEquals(#WOW.sent, 2)
+  closeLoot()
+  openLoot(self, { "robe", "plate65", "boeNone" })
+  lu.assertEquals(#WOW.sent, 2, "nothing new")
+  lu.assertEquals(WOW.errors, {})
+end
+
+function TestMasterLootAdvice:test_loot_opened_by_someone_else_posts_nothing()
+  boot(self, BAD)
+  WOW.sent = {}
+  openLoot(self, { "robe" }) -- group loot
+  closeLoot()
+  master(ZED)
+  openLoot(self, { "robe" })
+  closeLoot()
+  lu.assertEquals(WOW.sent, {})
+  master(SELF)
+  openLoot(self, { "robe" })
+  lu.assertEquals(posts(self.items.robe), 1, "control: Leaf the looter")
+end
+
+function TestMasterLootAdvice:test_looter_link_posts_through_election()
+  boot(self, BAD)
+  WOW.sent = {}
+  master(ZED)
+  local it = self.items
+  say(KAE, "who wants " .. it.robe.chat .. "?", "CHAT_MSG_RAID") -- not the looter
+  local secret = "roll for " .. it.robe.chat
+  WOW.secrets[secret] = true
+  say(ZED, secret, "CHAT_MSG_RAID")
+  say(ZED, "[NeedSense] " .. it.plate65.chat .. " -> Rook (Warrior) +30%", "CHAT_MSG_RAID") -- not a link line
+  lu.assertEquals(WOW.sent, {})
+  say(ZED, "who wants " .. it.robe.chat .. "?", "CHAT_MSG_RAID")
+  lu.assertEquals(posts(it.robe), 1)
+  lu.assertEquals(#WOW.sent, 1)
+  lu.assertEquals(WOW.errors, {})
+end
+
+function TestMasterLootAdvice:test_looter_link_in_each_group_chat_event()
+  boot(self, BAD)
+  WOW.sent = {}
+  master(ZED)
+  local it = self.items
+  say(ZED, it.boe61.chat, "CHAT_MSG_SAY") -- not group chat
+  lu.assertEquals(WOW.sent, {})
+  local events = { CHAT_MSG_PARTY = "robe", CHAT_MSG_PARTY_LEADER = "boe", CHAT_MSG_RAID = "plate65",
+    CHAT_MSG_RAID_LEADER = "sd98", CHAT_MSG_RAID_WARNING = "sd120", CHAT_MSG_INSTANCE_CHAT = "sd50",
+    CHAT_MSG_INSTANCE_CHAT_LEADER = "sd40" }
+  for event, key in pairs(events) do
+    say(ZED, it[key].chat, event)
+    lu.assertEquals(posts(it[key]), 1, event)
+  end
+end
+
+function TestMasterLootAdvice:test_link_once_per_600s_and_not_after_award()
+  boot(self, BAD)
+  WOW.sent = {}
+  master(ZED)
+  local it = self.items
+  say(ZED, it.robe.chat)
+  lu.assertEquals(posts(it.robe), 1)
+  answerInspects(597.5)
+  WOW.advance(1.4) -- 599 s after the post
+  say(ZED, it.robe.chat)
+  lu.assertEquals(posts(it.robe), 1, "within the repeat window")
+  answerInspects(2.5) -- 601.6 s
+  say(ZED, it.robe.chat)
+  lu.assertEquals(posts(it.robe), 2, "the window is over")
+  award(ZED, KAE, it.plate65)
+  say(ZED, it.plate65.chat)
+  lu.assertEquals(posts(it.plate65), 0, "already given out")
+  say(ZED, it.sd98.chat)
+  lu.assertEquals(posts(it.sd98), 1, "control: an item not given out")
+end
+
+function TestMasterLootAdvice:test_at_most_four_links_per_line()
+  boot(self, BAD)
+  WOW.sent = {}
+  master(ZED)
+  local it = self.items
+  say(ZED, it.robe.chat .. it.boe.chat .. " " .. it.plate65.chat .. ", " .. it.sd98.chat .. " and " .. it.sd120.chat)
+  lu.assertEquals({ posts(it.robe), posts(it.boe), posts(it.plate65), posts(it.sd98), posts(it.sd120) },
+    { 1, 1, 1, 1, 0 })
+end
+
+-- Review Focus 1: the looter's own NeedSense advised the robe and the vest as it opened the loot.
+function TestMasterLootAdvice:test_peer_postown_line_stops_link_advice()
+  boot(self, BAD)
+  WOW.sent = {}
+  master(ZED)
+  local it = self.items
+  say(ZED, "[NeedSense] " .. it.robe.chat .. " -> Zed (Warlock) +100%")
+  say(ZED, "[NeedSense] " .. it.sd120.chat .. " -> Zed (Warlock) +140%")
+  say(ZED, it.robe.chat)
+  lu.assertEquals(posts(it.robe), 0)
+  WOW.advance(60) -- past the seen-line window
+  say(ZED, it.sd120.chat)
+  lu.assertEquals(posts(it.sd120), 0)
+  say(ZED, it.sd98.chat)
+  lu.assertEquals(posts(it.sd98), 1, "control: an item no one advised")
+end
+
+function TestMasterLootAdvice:test_postown_respects_announce_off()
+  boot(self, BAD)
+  WOW.sent = {}
+  self.ns.Settings.Set("announce", false)
+  master(SELF)
+  openLoot(self, { "robe" })
+  lu.assertEquals(WOW.sent, {})
+  closeLoot()
+  self.ns.Settings.Set("announce", true)
+  openLoot(self, { "robe" })
+  lu.assertEquals(posts(self.items.robe), 1, "control: posting on")
+end
+
+-- Review Focus 2: a backup's link advice never comes after the seen-line window, when the announcer's line no
+-- longer holds it back.
+function TestMasterLootAdvice:test_link_backup_never_posts_after_seen_window()
+  local others = raidBoot(self, "Player-1-00000017") -- the 16th of 19 backups: a 32 s wait
+  say(others[3], self.items.plate65.chat, "CHAT_MSG_RAID")
+  say(others[1], "[NeedSense] " .. self.items.plate65.chat .. " -> Raider19 (Warrior) +30%", "CHAT_MSG_RAID")
+  WOW.advance(60)
+  lu.assertEquals(posts(self.items.plate65), 0)
+  others = raidBoot(self, "Player-1-000000025") -- between NN 02 and NN 03: the 2nd backup, a 4 s wait
+  say(others[3], self.items.plate65.chat, "CHAT_MSG_RAID")
+  WOW.advance(3.8)
+  lu.assertEquals(posts(self.items.plate65), 0, "3.9 s")
+  WOW.advance(0.2)
+  lu.assertEquals(posts(self.items.plate65), 1, "4.1 s: no announcer line was seen")
+  lu.assertEquals(WOW.errors, {})
+end
+
+function TestMasterLootAdvice:test_advice_leaves_out_offline_members()
+  boot(self, BAD)
+  WOW.sent = {}
+  WOW.group.members[2].connected = false -- Zed, the only one who gains 15% or more
+  master(SELF)
+  openLoot(self, { "robe" })
+  lu.assertEquals(posts(self.items.robe), 1)
+  lu.assertNil(WOW.sent[1].msg:find("Zed", 1, true))
+  boot(self, BAD)
+  WOW.sent = {}
+  master(SELF)
+  openLoot(self, { "robe" })
+  lu.assertNotNil(WOW.sent[1].msg:find("Zed", 1, true), "control: Zed online")
+end
+
+function TestMasterLootAdvice:test_boe_advice_only_when_someone_gains()
+  boot(self, BAD)
+  WOW.sent = {}
+  master(SELF)
+  openLoot(self, { "boeNone", "boe61", "sd50" })
+  local it = self.items
+  lu.assertEquals({ posts(it.boeNone), posts(it.boe61), posts(it.sd50) }, { 0, 1, 1 })
 end
