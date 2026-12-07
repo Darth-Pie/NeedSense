@@ -417,6 +417,92 @@ function TestReportBox:test_box_keeps_its_roll_when_the_group_breaks_up()
   lu.assertEquals(WOW.errors, {})
 end
 
+-- A log whose load check kept the saved runs (a saved member is in the group), so its writers act: the roster, the
+-- client's loot lines and GROUP_LEFT reach the runs.
+local function keptLog()
+  local ns = WOW.boot(function()
+    WOW.group = groupOf(SELF)
+    NeedSenseDB = { loot = { runs = { oldRun(), namedRun() }, members = { ZED, KAE } } }
+  end)
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  lu.assertEquals(#NeedSenseDB.loot.runs, 2, "control: the load check kept the runs")
+  return ns
+end
+
+-- The client's "won" line for a roll (handle) of `item`.
+local function wonLine(handle, name, item, guid)
+  WOW.fire("CHAT_MSG_LOOT", "|HlootHistory:" .. handle .. "|h[Loot]|h: " .. name .. " won: " .. item, "", "", "", "",
+    "", 0, 0, "", 0, 7, guid)
+end
+
+local function dataLine(url) return field(url, "details"):match("(NSR1![^\n]*)") end
+
+-- Final review F3: a run saved before tokens existed gets its token when its roll is reported, the one its copy
+-- carries later (LootLog.Token keeps it), so a report made before the group leaves and one made after name one run.
+function TestReportBox:test_a_run_saved_without_a_token_reports_the_token_its_copy_gets()
+  self.ns = keptLog()
+  lu.assertNil(NeedSenseDB.loot.runs[1].token, "control: Zul'Farrak was saved without a token")
+  reportRow(self.ns, SANDALS)
+  local token = self.ns.Report.Decode(dataLine(makeLink())).token
+  lu.assertNotNil(token)
+  WOW.fire("GROUP_LEFT")
+  lu.assertEquals(NeedSenseDB.loot.past[1].instance, "Zul'Farrak")
+  lu.assertEquals(NeedSenseDB.loot.past[1].token, token)
+  -- the same roll reported from Past runs
+  openAll(self.ns)
+  rowsOf(SANDALS)[1].report:Click()
+  lu.assertEquals(self.ns.Report.Decode(dataLine(makeLink())).token, token)
+  lu.assertEquals(WOW.errors, {})
+end
+
+-- Final review F4: the box keeps the roll's record and reads it again on Make link, so a roll that finishes while
+-- the box is open is reported with its winner.
+function TestReportBox:test_a_roll_that_finishes_with_the_box_open_reports_its_winner()
+  self.ns = keptLog()
+  reportRow(self.ns, RING) -- still rolling
+  wonLine(102, "Kaelith", RING, KAE)
+  local record = NeedSenseDB.loot.runs[2].rolls[3]
+  lu.assertEquals({ record.itemLink, record.winner, record.done }, { RING, KAE, true }, "control: the log has it")
+  local url = makeLink()
+  lu.assertNotStrContains(field(url, "details"), "still rolling")
+  local won = {}
+  for _, p in ipairs(self.ns.Report.Decode(dataLine(url)).players) do
+    if p.won then won[#won + 1] = p.n end
+  end
+  lu.assertEquals(#won, 1, "the winner is in the line")
+  lu.assertStrContains(field(url, "details"), "Player " .. won[1] .. ": Mage")
+  lu.assertEquals(WOW.errors, {})
+end
+
+-- The run leaves the log with the box open (the group leaves and the run is copied): Make link still makes the link,
+-- from the last state of the roll the box saw, the one the copy holds too.
+function TestReportBox:test_a_box_left_open_when_the_group_leaves_still_makes_a_link()
+  self.ns = keptLog()
+  reportRow(self.ns, RIPPER)
+  WOW.fire("GROUP_LEFT")
+  lu.assertEquals(NeedSenseDB.loot.runs, {})
+  lu.assertEquals(#NeedSenseDB.loot.past, 2, "control: both runs were copied")
+  typeReason("same text")
+  local url = makeLink()
+  lu.assertEquals(url:sub(1, #GRADED_URL), GRADED_URL)
+  openAll(self.ns)
+  rowsOf(RIPPER)[1].report:Click()
+  typeReason("same text")
+  lu.assertEquals(makeLink(), url)
+  -- a roll that finished after the box opened, the link made, then the group left: still the finished roll's link
+  self.ns = keptLog()
+  reportRow(self.ns, RING)
+  typeReason("same text")
+  wonLine(102, "Kaelith", RING, KAE)
+  local finished = makeLink()
+  lu.assertNotStrContains(field(finished, "details"), "still rolling")
+  WOW.fire("GROUP_LEFT")
+  lu.assertEquals(makeLink(), finished)
+  lu.assertEquals(NeedSenseDB.reportDay[SELF], { day = TODAY, count = 1 }, "the same link counts once")
+  lu.assertEquals(WOW.errors, {})
+end
+
 -- Alt+Z hides the whole interface: the client runs the open box's OnHide with UIParent's, and shows the box again when
 -- the interface comes back. The box still makes the link for the roll it was opened on.
 function TestReportBox:test_box_keeps_its_roll_through_a_hidden_interface()

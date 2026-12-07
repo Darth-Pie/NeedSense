@@ -6,8 +6,14 @@ local _, ns = ...
 -- most Defaults.reportReasonMax characters), a Make link button, a read-only box that shows the link selected, the
 -- note, and Close. No link is built until Make link is pressed (Report.Fit takes about 30 ms on a raid roll).
 --
--- OpenRoll(past, i): titled "Report this grading". past is a nameless run (Report.NamelessRun(run) for a current
---   run, or one of LootLog.Past()'s copies), i its roll. Make link shows Report.Fit(past, i, context, reason).
+-- OpenRoll(past, i): titled "Report this grading". past is a nameless run (one of LootLog.Past()'s copies), i its
+--   roll. Make link shows Report.Fit(past, i, context, reason).
+-- OpenRecord(record) -> bool: the same box for a record of the current runs (a Loot page row's Report link). The
+--   record is found by identity in LootLog.Runs() (false, and nothing opens, when it has left the log); its run gets
+--   its token first (LootLog.Token, the token the run's copy will carry), then Report.NamelessRun(run) and the
+--   record's index are what Make link reports. The box keeps the record and finds it again on each Make link, so a
+--   roll that finished with the box open is reported finished; once the record has left the log (the group left, a
+--   trim), Make link reports the last state it found.
 -- OpenProblem(): titled "Report a problem". Make link shows the bug form's link (Report.ForProblem, Report.Url).
 -- Each open starts with an empty reason and no link. Typing in the reason box after a link was made clears the link,
 -- which would no longer say what the box says. The reason is cut to reportReasonMax characters (UTF-8) even if the
@@ -117,12 +123,32 @@ local function context()
   }
 end
 
--- The URL for the open box, or nil (no such roll). Report is read at call time.
+-- The current run holding `record` (found by identity), made nameless, and the record's index in it; nil when the
+-- record has left the log. The run gets its token first, the one its copy will carry (a run saved before tokens
+-- existed has none until asked; final review F3).
+local function currentRoll(record)
+  for _, run in ipairs(ns.LootLog.Runs()) do
+    for i, r in ipairs(run.rolls) do
+      if r == record then
+        ns.LootLog.Token(run)
+        return ns.Report.NamelessRun(run), i
+      end
+    end
+  end
+end
+
+-- The URL for the open box, or nil (no such roll). Report is read at call time. A box opened on a current record
+-- reads it again (final review F4: the roll may have finished since), keeping that state as the one to fall back to
+-- once the record has left the log.
 local function buildLink(f, reason)
   local R = ns.Report
   if f.kind == "problem" then
     local r = R.ForProblem(context(), reason)
     return R.Url(BUG_FORM, r.title, r.fields)
+  end
+  if f.record then
+    local past, i = currentRoll(f.record)
+    if past then f.past, f.index = past, i end
   end
   return (R.Fit(f.past, f.index, context(), reason))
 end
@@ -231,9 +257,9 @@ local function build()
   return f
 end
 
-local function open(kind, title, past, index)
+local function open(kind, title, past, index, record)
   local f = frame or build()
-  f.kind, f.past, f.index = kind, past, index
+  f.kind, f.past, f.index, f.record = kind, past, index, record
   f.title:SetText(title)
   f.reason:SetText("")
   setLink(f, nil)
@@ -243,7 +269,14 @@ local function open(kind, title, past, index)
 end
 
 function ReportBox.OpenRoll(past, i)
-  open("roll", L.titleRoll, past, i)
+  open("roll", L.titleRoll, past, i, nil)
+end
+
+function ReportBox.OpenRecord(record)
+  local past, i = currentRoll(record)
+  if not past then return false end
+  open("roll", L.titleRoll, past, i, record)
+  return true
 end
 
 function ReportBox.OpenProblem()
