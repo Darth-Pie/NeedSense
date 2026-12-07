@@ -1,4 +1,5 @@
 local lu = require("luaunit")
+local F = require("fixtures")
 
 -- The report box (UI/ReportBox.lua): the box a Loot page row's Report link opens, the one /ns report opens, and the
 -- daily cap.
@@ -430,11 +431,14 @@ local function keptLog()
   return ns
 end
 
--- The client's "won" line for a roll (handle) of `item`.
-local function wonLine(handle, name, item, guid)
-  WOW.fire("CHAT_MSG_LOOT", "|HlootHistory:" .. handle .. "|h[Loot]|h: " .. name .. " won: " .. item, "", "", "", "",
-    "", 0, 0, "", 0, 7, guid)
+-- One of the client's loot lines for a roll (handle): the history link, ": ", the text; the GUID is arg 12.
+local function lootLine(handle, body, guid)
+  WOW.fire("CHAT_MSG_LOOT", "|HlootHistory:" .. handle .. "|h[Loot]|h: " .. body, "", "", "", "", "", 0, 0, "", 0, 7,
+    guid)
 end
+
+-- The client's "won" line for a roll (handle) of `item`.
+local function wonLine(handle, name, item, guid) lootLine(handle, name .. " won: " .. item, guid) end
 
 local function dataLine(url) return field(url, "details"):match("(NSR1![^\n]*)") end
 
@@ -500,6 +504,78 @@ function TestReportBox:test_a_box_left_open_when_the_group_leaves_still_makes_a_
   WOW.fire("GROUP_LEFT")
   lu.assertEquals(makeLink(), finished)
   lu.assertEquals(NeedSenseDB.reportDay[SELF], { day = TODAY, count = 1 }, "the same link counts once")
+  lu.assertEquals(WOW.errors, {})
+end
+
+-- Final review F7: from the judge to the decoded line. A roll judged through the real LootLog.Judged in a group with
+-- names and GUIDs, and a roller who left known by his chat name with its realm, is reported from its Loot page row
+-- with Make link: the URL carries none of them, and its data line decodes, the check holding, to the winner by number
+-- with his level, gear and totals.
+local ROBE = link(70021, "Robe of Embers")
+
+-- A chest with an enchant, worth 100 / (1 + gain / 100) spell damage: the robe is `gain` percent better.
+local function oldChest(id, gain)
+  return F.item({ slot = "CHEST", stats = { SPELL_DAMAGE = 100 / (1 + gain / 100), STA = 7 }, name = "Old chest",
+    link = "|cff0070dd|Hitem:" .. id .. ":1891:::::::60:::::|h[Old chest]|h|r" })
+end
+
+function TestReportBox:test_a_judged_roll_reaches_the_decoded_line_by_number_only()
+  local group = groupOf(SELF)
+  group.members[2].classToken, group.members[2].level = "WARLOCK", 57
+  group.members[3].level = 54
+  local ns = WOW.boot(function() WOW.group = group end)
+  local R = ns.Report
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  WOW.zone.instance, WOW.zone.name = "Maraudon", "Maraudon"
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  WOW.rolls[1] = { link = ROBE, name = "item", quality = 3, bop = true }
+  WOW.fire("START_LOOT_ROLL", 1, 60000, 100)
+  ns.Data = F.data
+  local zed = F.player({ guid = ZED, name = "Zedrik", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION", level = 57,
+    equipped = { CHEST = oldChest(9002, 9) } })
+  local kae = F.player({ guid = KAE, name = "Kaelith", level = 54, equipped = { CHEST = oldChest(9001, 22) } })
+  local robe = F.item({ slot = "CHEST", armorType = "CLOTH", stats = { SPELL_DAMAGE = 100 }, name = "Robe",
+    link = ROBE })
+  ns.LootLog.Judged(100, ns.Rank.Evaluate(robe, { kae, zed }, F.data), { kae, zed })
+  lootLine(100, "Zedrik has selected Need for: " .. ROBE, ZED)
+  lootLine(100, "Grokmar-Quel'Thalas has selected Greed for: " .. ROBE, GRO) -- not in the group
+  wonLine(100, "Zedrik", ROBE, ZED)
+  local record = NeedSenseDB.loot.runs[1].rolls[1]
+  lu.assertEquals({ record.winner, record.choices[GRO].name }, { ZED, "Grokmar-Quel'Thalas" },
+    "control: the log holds the winner and the realm")
+  lu.assertStrContains(record.said, "Kaelith", false, "control: the advice names a player")
+
+  openAll(ns)
+  local row = rowsOf(ROBE)[1]
+  lu.assertStrContains(row.winner:GetText(), "Zedrik", false, "control: the page shows the names")
+  row.report:Click()
+  typeReason("looks wrong")
+  local url = makeLink()
+  lu.assertEquals(url:sub(1, #GRADED_URL), GRADED_URL)
+  for _, name in ipairs(NAMES) do
+    for _, form in ipairs({ name, R.Encode(name), R.Encode(R.Encode(name)) }) do
+      lu.assertNil(url:find(form, 1, true), "the URL carries " .. form)
+    end
+  end
+
+  local data = dataLine(url)
+  lu.assertEquals(data:match("!(%w+)$"), R.Check(data:match("^(.*)!")), "the check value holds")
+  local line, err = R.Decode(data)
+  lu.assertNotNil(line, err)
+  local won = {}
+  for _, p in ipairs(line.players) do
+    if p.won then won[#won + 1] = p end
+  end
+  lu.assertEquals(#won, 1, "the winner is in the line")
+  local w = won[1]
+  lu.assertEquals({ w.class, w.level, w.gear, w.totals },
+    { "WARLOCK", 57, R.GearCode(zed.equipped), R.Totals(zed.equipped) })
+  lu.assertStrContains(w.gear, "9002.e1891")
+  lu.assertStrContains(w.totals, "SPELL_DAMAGE~91.7")
+  local readable = field(url, "details"):match("(Player " .. w.n .. ": [^\n]*)")
+  lu.assertNotNil(readable, "the winner's readable line")
+  lu.assertStrContains(readable, "Warlock")
+  lu.assertStrContains(readable, ", won")
   lu.assertEquals(WOW.errors, {})
 end
 
