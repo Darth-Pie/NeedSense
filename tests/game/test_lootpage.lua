@@ -37,13 +37,13 @@ local function fixtureRuns()
         said = "Kaelith is the best fit (+22%) / then Grok (+19%)",
         gains = { row(ZED, "Zed", "WARRIOR", 2), row(KAE, "Kaelith", "MAGE", 22), row(GRO, "Grok", "SHAMAN", 19),
           row(SELF, "Leaf", "DRUID", nil) },
-        marks = { [ZED] = { kind = "bigger", guess = false, best = { guid = KAE, name = "Kaelith", gainPct = 22 } } } },
+        marks = { [ZED] = { type = "BIGGER_UPGRADE", rollerGain = 2, best = { guid = KAE, name = "Kaelith", gainPct = 22 } } } },
       { handle = 101, itemLink = PANTS, bop = false, encounterID = 425, openedAt = WOW.epoch, done = true, winner = SELF,
         choices = { [ZED] = choice("Zed", "WARRIOR", "need", 40), [SELF] = choice("Leaf", "DRUID", "greed", 55) },
         said = "nobody gains from this",
         gains = { row(ZED, "Zed", "WARRIOR", -4), row(KAE, "Kaelith", "MAGE", nil, { emptySlot = true }),
           row(SELF, "Leaf", "DRUID", nil) },
-        marks = { [ZED] = { kind = "greed", guess = false } } },
+        marks = { [ZED] = { type = "NEED_ON_GREED" } } },
       { handle = 102, itemLink = CLOAK, bop = true, encounterID = 0, openedAt = WOW.epoch, done = true, winner = KAE,
         choices = { [KAE] = choice("Kaelith", "MAGE", "greed", 30) },
         gains = { row(KAE, "Kaelith", "MAGE", 5) } },
@@ -105,7 +105,7 @@ function TestLootPage:test_model_roll_rows()
   lu.assertEquals(ripper.said, "NeedSense: Kaelith is the best fit (+22%)") -- the first line, labelled
   lu.assertEquals(ripper.winner, { name = "Zed", choice = "need", roll = 46, gainText = "+2%" })
   lu.assertEquals(#ripper.marks, 1)
-  lu.assertEquals(ripper.marks[1].text, "Needed at +2% while Kaelith gained +22%")
+  lu.assertEquals(ripper.marks[1].text, "Needed at most +2% while Kaelith gained at least +22%")
   lu.assertEquals(ripper.marks[1].name, "Zed")
   -- every other player, with the choice when known (a fair Need has no mark); unchecked player: "?"
   lu.assertEquals(ripper.others, "Kaelith +22% (Greed), Grok +19%, Leaf ? (Pass)")
@@ -142,28 +142,51 @@ function TestLootPage:test_names_prefer_roster_then_stored_then_unknown()
   lu.assertStrContains(self.ns.LootPage.CopyText(), "- Thornweave Cloak: Bram (Need 61, ?). ? ? (Greed).")
 end
 
-function TestLootPage:test_model_mark_uses_the_marks_own_numbers_and_guess()
+-- Task 8: the page words each mark from the offense the log recorded (Format.MarkText), one record per type and why.
+-- The Gains row disagrees with every mark on purpose (the roller's stored row says +2%): the page never reads it.
+function TestLootPage:test_mark_texts_follow_the_offense()
+  local Format = self.ns.Format
   local rolls = newest().rolls
-  rolls[1].marks[ZED].guess = true
-  rolls[1].marks[ZED].best.gainPct = 17 -- the mark's own value, not the Gains row's 22
-  local text = self.ns.LootPage.Model().sections[2].rolls[1].marks[1].text
-  lu.assertEquals(text, "Needed at +2%? while Kaelith gained +17%")
-  rolls[1].gains[1].gainPct = nil -- the roller went unchecked
-  text = self.ns.LootPage.Model().sections[2].rolls[1].marks[1].text
-  lu.assertEquals(text, "Needed at ? while Kaelith gained +17%")
+  local cases = {
+    { { type = "BIGGER_UPGRADE", rollerGain = 0, best = { guid = KAE, name = "Kaelith", gainPct = 22 } },
+      "Needed at most +0% while Kaelith gained at least +22%" },
+    { { type = "BIGGER_UPGRADE", best = { guid = KAE, name = "Kaelith", gainPct = 22 } },
+      "Needed while Kaelith gained at least +22%" },
+    { { type = "BIGGER_UPGRADE", why = "armor", best = { guid = KAE, name = "Kaelith", gainPct = 22 } },
+      "Needed lighter armor while Kaelith, who wears it, gained at least +22%" },
+    { { type = "BIGGER_UPGRADE", why = "fit", rollerGain = 0, best = { guid = KAE, name = "Kaelith", gainPct = 22 } },
+      "Needed a poor fit for their class while Kaelith gained at least +22%" },
+    { { type = "BIGGER_UPGRADE", best = { guid = KAE, name = "Kaelith", emptySlot = true } },
+      "Needed over Kaelith's empty slot" },
+    { { type = "BIGGER_UPGRADE", best = { guid = KAE, name = "Kaelith", zeroCurrent = true } },
+      "Needed over Kaelith's item with no useful stats" },
+    { { type = "NEED_ON_GREED" }, "Needed when it was no upgrade for anyone" },
+    { { type = "TWO_SPECS" }, "Needed for two specs in one run" },
+  }
+  for i, case in ipairs(cases) do
+    local mark, want = case[1], case[2]
+    rolls[1].marks = { [ZED] = mark }
+    local marks = self.ns.LootPage.Model().sections[2].rolls[1].marks
+    lu.assertEquals(#marks, 1, "case " .. i)
+    lu.assertEquals(marks[1].text, Format.MarkText(mark), "case " .. i)
+    lu.assertEquals(marks[1].text, want, "case " .. i)
+  end
 end
 
--- Final review 4: a mark judged under a poor stat fit says so next to the roller's shown gain.
-function TestLootPage:test_model_mark_names_a_poor_fit()
-  local rolls = newest().rolls
-  rolls[1].gains[1].gainPct = 30 -- the roller's raw gain: above rollerMaxPct, yet marked
-  rolls[1].marks[ZED].value, rolls[1].marks[ZED].poorFit = 0, true
-  local function text() return self.ns.LootPage.Model().sections[2].rolls[1].marks[1].text end
-  lu.assertEquals(text(), "Needed at +30% (stats a poor fit) while Kaelith gained +22%")
-  rolls[1].marks[ZED].guess = true
-  lu.assertEquals(text(), "Needed at +30%? (stats a poor fit) while Kaelith gained +22%")
-  rolls[1].marks[ZED].guess, rolls[1].marks[ZED].poorFit = false, false
-  lu.assertEquals(text(), "Needed at +30% while Kaelith gained +22%", "control: no poor fit, no clause")
+-- Pardoning an offense deletes it from the reputation store only: the Loot page keeps the mark (design: the page is
+-- the record of that roll, not of the tracker).
+function TestLootPage:test_mark_stays_after_pardon()
+  local store = self.ns.RepTracker.Store()
+  local mark = newest().rolls[1].marks[ZED]
+  lu.assertTrue(self.ns.RepStore.Record(store, ZED, "Zed", "WARRIOR",
+    { type = mark.type, itemName = "Gutgore Ripper", best = mark.best, won = true }, WOW.epoch))
+  lu.assertEquals(#store.players[ZED].offenses, 1)
+  lu.assertTrue(self.ns.RepStore.Pardon(store, ZED, 1))
+  lu.assertNil(store.players[ZED], "pardoned out of the store")
+  local marks = self.ns.LootPage.Model().sections[2].rolls[1].marks
+  lu.assertEquals(#marks, 1)
+  lu.assertEquals(marks[1].text, "Needed at most +2% while Kaelith gained at least +22%")
+  lu.assertEquals(newest().rolls[1].marks[ZED], mark, "the log's mark is untouched")
 end
 
 -- Final review 3: a player who can't use the item but chose (a losing Need) still shows, with their choice; one who
@@ -178,14 +201,6 @@ function TestLootPage:test_others_show_a_chooser_who_cannot_use_the_item()
   lu.assertEquals(m.sections[1].rolls[1].others, "Kaelith +7%, Zed ? (Pass)")
   lu.assertStrContains(self.ns.LootPage.CopyText(), "Grok can't use (Need)")
   for _, line in ipairs(self.ns.LootPage.PostLines()) do lu.assertNil(line:find("Grok", 1, true), "never in Post") end
-end
-
-function TestLootPage:test_model_best_with_empty_slot()
-  local rolls = newest().rolls
-  rolls[1].marks[ZED].best.gainPct = nil
-  rolls[1].gains[2].gainPct, rolls[1].gains[2].emptySlot = nil, true
-  lu.assertEquals(self.ns.LootPage.Model().sections[2].rolls[1].marks[1].text,
-    "Needed at +2% while Kaelith had an empty slot")
 end
 
 function TestLootPage:test_model_unassigned_rolls_sit_before_trash()
@@ -440,7 +455,7 @@ function TestLootPage:test_page_draws_rows_marks_and_folds()
   lu.assertEquals(ripper.item:GetText(), RIPPER)
   lu.assertEquals(ripper.said:GetText(), "NeedSense: Kaelith is the best fit (+22%)")
   lu.assertEquals(ripper.winner:GetText(), "Zed " .. DOT .. " Need 46 " .. DOT .. " +2%")
-  lu.assertEquals(ripper.marks[1]:GetText(), "Zed: Needed at +2% while Kaelith gained +22%")
+  lu.assertEquals(ripper.marks[1]:GetText(), "Zed: Needed at most +2% while Kaelith gained at least +22%")
   lu.assertEquals(WOW.state(ripper.marks[1]).textColor, { self.ns.skin.color("warning") })
   lu.assertEquals(ripper.others:GetText(), "Kaelith +22% (Greed), Grok +19%, Leaf ? (Pass)")
   lu.assertEquals(WOW.state(ripper.others).textColor, { self.ns.skin.color("dim") })

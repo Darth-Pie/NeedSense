@@ -444,6 +444,15 @@ function TestLootLog:test_mark_stores_judged_value_and_poor_fit()
   local m = rec.marks[ZED]
   lu.assertEquals({ m.type, m.rollerGain, m.why, m.best.name }, { "BIGGER_UPGRADE", 0, "fit", "Kaelith" })
   lu.assertAlmostEquals(m.best.gainPct, 22, 1e-6)
+  -- Task 8 (ruling P2): the page's text for the mark the flow made is Format.MarkText of that mark.
+  local texts = {}
+  for _, s in ipairs(self.ns.LootPage.Model().sections) do
+    for _, r in ipairs(s.rolls) do
+      for _, mk in ipairs(r.marks) do texts[#texts + 1] = mk.text end
+    end
+  end
+  lu.assertEquals(texts, { self.ns.Format.MarkText(m) })
+  lu.assertEquals(texts[1], "Needed a poor fit for their class while Kaelith gained at least +22%")
 end
 
 function TestLootLog:test_judged_sets_gains_and_marks()

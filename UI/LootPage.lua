@@ -14,12 +14,11 @@ local _, ns = ...
 --   said: "NeedSense: <the advice's first line, shortened>", never worded as if it was said in chat (the log keeps the
 --   advice even when it was not posted); "BoE . not announced" for a BoE item; nil without advice.
 --   gainText: "+22%", "empty slot", "can't use" or "?" (went unchecked, or no snapshot: a merged record).
---   marks (display only, design 4: never posted, copied or shared): "Needed at +2% while Kaelith gained +22%" ("+2%?" when
---   the judgement guessed a spec) or "Needed when it was no upgrade for anyone". The roller's number is the roll's own Gains
---   row, the better player's number is the mark's own best.gainPct (what the rule judged), so a mark never contradicts
---   itself. When the rule judged the roller below that shown gain for a poor stat fit (the mark's poorFit, final review
---   4), the roller's number says so: "Needed at +30% (stats a poor fit) while Kaelith gained +22%". others: every
---   other player's gain and choice, best first ("Kaelith +22% (Need)"), wrapped on the page.
+--   marks (display only, design 4: never posted, copied or shared): the text is Format.MarkText of the mark the loot log
+--   recorded when the offense settled ({ type, rollerGain, best, why }), e.g. "Needed at most +2% while Kaelith gained at
+--   least +22%" or "Needed when it was no upgrade for anyone". The Gains rows are not read, so a mark never contradicts
+--   the offense it records; a pardon in the reputation store does not remove it. others: every other player's gain and
+--   choice, best first ("Kaelith +22% (Need)"), wrapped on the page.
 -- PostLines() -> { line, ... }: "[NeedSense recap] <boss>: [item] -> <winner>, ..." per section of the newest run, oldest
 --   boss first, Trash last; each under 255 bytes (what doesn't fit becomes "+N more"), at most 6 lines: past that the
 --   oldest sections are left out and the first line says how many entries ("+N earlier"). No marks, no gains. Boss
@@ -55,10 +54,6 @@ local L = {
   cannotUse = "can't use",
   more = "+%d more",
   earlier = "+%d earlier",
-  needAt = "Needed at %s while %s gained %s",
-  needAtEmpty = "Needed at %s while %s had an empty slot",
-  needNoUpgrade = "Needed when it was no upgrade for anyone",
-  poorFit = " (stats a poor fit)",
   markFor = "%s: %s",
   choice = { need = "Need", greed = "Greed", pass = "Pass" },
   post = "Post",
@@ -186,25 +181,16 @@ local function othersOf(record, by)
   return table.concat(parts, ", ")
 end
 
-local function markText(mark, guid, by)
-  if mark.kind ~= "bigger" then return L.needNoUpgrade end
-  local mine = gainText(by[guid])
-  if mark.guess and number((by[guid] or {}).gainPct) then mine = mine .. "?" end
-  if mark.poorFit == true then mine = mine .. L.poorFit end
-  local best = type(mark.best) == "table" and mark.best or {}
-  local name = readable(best.name) and best.name or "?"
-  local value = number(best.gainPct)
-  if value then return L.needAt:format(mine, name, pct(value)) end
-  local theirs = best.guid and by[best.guid]
-  if theirs and theirs.emptySlot then return L.needAtEmpty:format(mine, name) end
-  return L.needAt:format(mine, name, L.unchecked)
+-- The mark words itself from the offense it recorded (Format.MarkText); the Gains rows are not read.
+local function markText(mark)
+  return ns.Format.MarkText(mark)
 end
 
 local function marksOf(record, by)
   local list = {}
   for guid, mark in pairs(type(record.marks) == "table" and record.marks or {}) do
     local name = nameOf(record, guid, by)
-    list[#list + 1] = { name = name, text = markText(mark, guid, by) }
+    list[#list + 1] = { name = name, text = markText(mark) }
   end
   table.sort(list, function(a, b)
     if a.name ~= b.name then return a.name < b.name end

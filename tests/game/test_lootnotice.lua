@@ -186,7 +186,7 @@ end
 function TestLootNotice:test_leave_instance_notice()
   WOW.fire("PLAYER_ENTERING_WORLD") -- inside
   threeRolls()
-  NeedSenseDB.loot.runs[1].rolls[2].marks = { [ZED] = { kind = "bigger" } }
+  NeedSenseDB.loot.runs[1].rolls[2].marks = { [ZED] = { type = "BIGGER_UPGRADE", rollerGain = 2, best = { name = "Kaelith", gainPct = 30 } } }
   WOW.printed = {}
   WOW.zone.instance, WOW.zone.name = nil, "Desolace"
   WOW.fire("PLAYER_ENTERING_WORLD")
@@ -208,7 +208,8 @@ end
 function TestLootNotice:test_leave_notice_plural_marks()
   WOW.fire("PLAYER_ENTERING_WORLD")
   threeRolls()
-  NeedSenseDB.loot.runs[1].rolls[2].marks = { [ZED] = { kind = "bigger" }, [KAE] = { kind = "greed" } }
+  NeedSenseDB.loot.runs[1].rolls[2].marks = { [ZED] = { type = "BIGGER_UPGRADE", rollerGain = 2, best = { name = "Kaelith", gainPct = 30 } },
+    [KAE] = { type = "NEED_ON_GREED" } }
   WOW.zone.instance, WOW.zone.name = nil, "Desolace"
   WOW.printed = {}
   WOW.fire("PLAYER_ENTERING_WORLD")
