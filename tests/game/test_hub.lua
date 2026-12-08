@@ -173,13 +173,65 @@ function TestHub:test_bang_ns_refreshes_the_open_page()
   lu.assertEquals(self.renders, n + 1)
 end
 
--- Report link design 8: one line pointing at /ns report, and the issues page in a box the player can copy from.
+-- The header's "Report a problem" link (owner request 2026-12-07): on every page, it opens the box /ns report opens,
+-- through the real box.
+function TestHub:test_header_report_link_opens_the_problem_box()
+  local ns = self.ns
+  ns.Hub.Show("Loot")
+  local f = hub()
+  local link = f.reportLink
+  lu.assertNotNil(link)
+  lu.assertEquals(link:GetText(), "Report a problem")
+  lu.assertIs(link:GetParent(), f.header)
+  lu.assertTrue(link:IsVisible())
+  ns.Hub.Show("About")
+  lu.assertTrue(link:IsVisible())
+  link:Click()
+  local box = _G.NeedSenseReport
+  lu.assertNotNil(box)
+  lu.assertTrue(box:IsShown())
+  lu.assertEquals(box.title:GetText(), "Report a problem")
+  lu.assertNil(type(NeedSenseDB) == "table" and NeedSenseDB.reportDay or nil) -- opening counts nothing
+  lu.assertEquals(WOW.errors, {})
+end
+
+-- The link sits just left of the X, clear of it, and the window's one width (it has no resize) leaves it far right of
+-- the title and version at the header's left.
+function TestHub:test_header_report_link_sits_left_of_the_close_button()
+  local ns = self.ns
+  ns.Hub.Show()
+  local f = hub()
+  local link = f.reportLink
+  local point = WOW.state(link).point
+  lu.assertEquals(point[1], "RIGHT")
+  lu.assertIs(point[2], f.close)
+  lu.assertEquals(point[3], "LEFT")
+  lu.assertEquals(point[5], 0)
+  local gap = -point[4]
+  lu.assertTrue(gap >= 8) -- clear of the X
+  local closePoint = WOW.state(f.close).point -- the X: RIGHT of the header, 8 in
+  lu.assertIs(closePoint[2], f.header)
+  lu.assertEquals(closePoint[3], "RIGHT")
+  -- the link's left edge in the header (the window's width less its two border pixels): "NeedSense" in the large font
+  -- from 12 in, then the version in the small font, end before 250 even for a long development version
+  local left = (f:GetWidth() - 2) + closePoint[4] - f.close:GetWidth() - gap - link:GetWidth()
+  lu.assertTrue(left > 250)
+  lu.assertTrue(link:GetWidth() >= 6 * #"Report a problem") -- the label fits (6 px a character, as the fake counts)
+end
+
+-- Report link design 8, with the header link (owner request 2026-12-07): the line points at the header's Report a
+-- problem link and at /ns report, and the issues page sits in a box the player can copy from, under the line however
+-- many lines it takes.
 function TestHub:test_about_shows_the_work_in_progress_line_and_issues_link()
   local ns = self.ns
   ns.Hub.Show("About")
   local about = hub().pages.about
-  lu.assertEquals(about.wip:GetText(), "NeedSense is a work in progress. Found a problem? /ns report")
+  lu.assertEquals(about.wip:GetText(), "NeedSense is a work in progress. Found a problem? Use Report a problem at "
+    .. "the top, or /ns report")
   lu.assertTrue(about.wip:IsShown())
+  lu.assertIs(WOW.state(about.issues).point[2], about.wip)
+  lu.assertEquals(WOW.state(about.issues).point[3], "BOTTOMLEFT")
+  lu.assertIs(WOW.state(about.rejected).point[2], about.issues)
   local box = about.issues
   lu.assertEquals(box:GetText(), "https://github.com/Darth-Pie/NeedSense/issues")
   lu.assertEquals(box:GetText(), ns.Report.REPO .. "/issues")

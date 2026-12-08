@@ -168,8 +168,9 @@ are how it gets better, and they take a minute:
   current run and on the past runs below it. Click it, type a few words about what looks wrong,
   press **Make link**, copy the link (Ctrl+C) and paste it into your browser. It opens a GitHub
   issue form already filled in with a short summary of the roll and the data needed to check it.
-- **Anything else.** `/ns report` opens the same box for a general problem; the link it makes
-  carries your NeedSense settings and the versions in use. The About page shows the issues page
+- **Anything else.** Click **Report a problem** at the top right of the NeedSense window (or type
+  `/ns report`): it opens the same box for a general problem, and the link it makes carries your
+  NeedSense settings and the versions in use. The About page shows the issues page
   too: `https://github.com/Darth-Pie/NeedSense/issues`.
 
 Opening the form needs a free GitHub account. NeedSense adds no player names to the link (players

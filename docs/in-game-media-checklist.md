@@ -89,8 +89,9 @@ Whoever crops, scales and blurs the shots, check the result for missed names bef
 
 ### 7. The Report box
 
-- [ ] Setup: `/ns report`. Type a short reason (for example "the item read as no upgrade") and press
-      **Make link**.
+- [ ] Setup: click **Report a problem** at the top right of the NeedSense window, just left of the X
+      (or type `/ns report`). Type a short reason (for example "the item read as no upgrade") and
+      press **Make link**.
 - [ ] Crop: the Report box only.
 - [ ] Blur: nothing expected; the link carries no player names. Check the text box anyway.
 - [ ] Caption: "Report a problem: NeedSense makes a link to a filled-in report form. Nothing is sent

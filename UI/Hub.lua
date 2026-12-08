@@ -3,7 +3,8 @@ local _, ns = ...
 -- The hub window (design section 5.9): one flat window, "NeedSense" in the accent colour with the version beside it, a
 -- page list at the left (the current page is a filled bar with an accent edge) and the page area. It drags by the header
 -- and closes with Escape (skin.window). Laid out like ForeverSettings' hub: the page list is 150 wide with a one-pixel
--- rule at its right, and the page area starts 16 px after the rule.
+-- rule at its right, and the page area starts 16 px after the rule. The header carries a "Report a problem" link just
+-- left of the X (owner request 2026-12-07), on every page; it opens the box /ns report opens (ReportBox.OpenProblem).
 --
 -- Show(pageName): builds the window on first use, switches to the named page ("Group"/"Loot"/"Reputation"/"About", any case; an unknown or
 --   missing name keeps the current page, Group at first), shows the window and draws the page.
@@ -11,8 +12,8 @@ local _, ns = ...
 -- Refresh(): redraws the current page, only while the window is shown. Roster.OnChange and Inspect.OnUpdate call it, and
 --   so does a loot-spec change (Commands.SetLootSpec, the Group page's "Auto").
 -- Hiding the window closes an open dropdown menu.
--- For tests and later pages the window frame (global NeedSenseHub) carries .nav (the page list items, in order) and
--- .pages[key] (each page's frame).
+-- For tests and later pages the window frame (global NeedSenseHub) carries .nav (the page list items, in order),
+-- .pages[key] (each page's frame) and .reportLink (the header link).
 local Hub = {}
 ns.Hub = Hub
 
@@ -29,7 +30,8 @@ local L = {
   aboutLinks = "Source and documentation: " .. ns.Report.REPO .. "\n"
     .. "README.md: installing and using NeedSense\n"
     .. "docs/updating-weights.md: updating the stat weights",
-  aboutWip = "NeedSense is a work in progress. Found a problem? /ns report",
+  aboutWip = "NeedSense is a work in progress. Found a problem? Use Report a problem at the top, or /ns report",
+  reportProblem = "Report a problem",
   aboutRejected = "Not available on this client: %s", -- events the client refused (P47)
 }
 
@@ -41,13 +43,15 @@ local PAD, TOP, TITLE_H, BOTTOM = 16, 8, 26, 12
 local AREA_X = NAV_WIDTH + 1 + PAD                   -- 167: where the page area starts inside the page frame
 local AREA_W = WIDTH - 2 - AREA_X - PAD              -- 535
 local AREA_H = PAGE_H - TOP - BOTTOM                 -- 382
+local LINK_W, LINK_H, LINK_GAP = 110, 24, 12         -- the header's Report a problem link, and its room before the X
 
 local frame
 local current = "group"
 
 -- The About page: the version, what NeedSense does, where to read more (plain text: the client can't open links), the
--- work-in-progress line pointing at /ns report with the issues page (Report.REPO .. "/issues") in a read-only box the
--- player can copy from, and the events this client refused to register (ns.Addon.Rejected, P47), when there are any.
+-- work-in-progress line pointing at the header's Report a problem link and /ns report, with the issues page
+-- (Report.REPO .. "/issues") under it in a read-only box the player can copy from, and the events this client refused to
+-- register (ns.Addon.Rejected, P47), when there are any.
 local About = {}
 
 -- The issues link in a one-line box: focusing it selects the link for Ctrl+C, typing puts it back, Escape lets go.
@@ -56,7 +60,6 @@ local function issuesBox(page)
   local url = ns.Report.REPO .. "/issues"
   local box = CreateFrame("EditBox", nil, page)
   box:SetSize(360, 22)
-  box:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -182)
   box.frame = skin.box(box, skin.RADIUS.control, "fill", "control")
   box:SetAutoFocus(false)
   box:SetTextInsets(6, 6, 0, 0)
@@ -91,8 +94,9 @@ function About.Build(parent)
   page.wip:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -160)
   page.wip:SetText(L.aboutWip)
   page.issues = issuesBox(page)
+  page.issues:SetPoint("TOPLEFT", page.wip, "BOTTOMLEFT", 0, -8) -- under the line, however many lines it wraps to
   page.rejected = skin.text(page, "small", "dim", AREA_W)
-  page.rejected:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -216)
+  page.rejected:SetPoint("TOPLEFT", page.issues, "BOTTOMLEFT", 0, -12)
   page.rejected:Hide()
   return page
 end
@@ -130,6 +134,20 @@ local function build()
   local skin = ns.skin
   local f = skin.window(FRAME_NAME, WIDTH, HEIGHT, L.title)
   f.versionText:SetText(ns.Addon.Version())
+
+  local link = CreateFrame("Button", nil, f.header)
+  link:SetSize(LINK_W, LINK_H)
+  link:SetPoint("RIGHT", f.close, "LEFT", -LINK_GAP, 0)
+  link.label = skin.text(link, "small", "accent")
+  link.label:SetPoint("RIGHT", link, "RIGHT", 0, 0)
+  link.label:SetJustifyH("RIGHT")
+  link:SetFontString(link.label)
+  link:SetText(L.reportProblem)
+  link:SetScript("OnEnter", function(self) self.label:SetTextColor(skin.color("accentLight")) end)
+  link:SetScript("OnLeave", function(self) self.label:SetTextColor(skin.color("accent")) end)
+  link:SetScript("OnClick", function() ns.ReportBox.OpenProblem() end)
+  f.reportLink = link
+
   local page = f.page
 
   f.nav = {}
