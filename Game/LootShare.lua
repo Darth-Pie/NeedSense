@@ -50,6 +50,9 @@ local _, ns = ...
 -- through one client-wide queue: BURST messages at once after a quiet spell, then
 -- one a second, across every answer; a send the client refuses is retried next tick.
 --
+-- Announce's sender check comes first: a LOOTREQ or LOOT reaches these handlers only from
+-- the character the roster lists for the GUID it names, so a member can't answer as
+-- another, or as a GUID nobody in the group holds (review 03, issue 8).
 -- Receiving: only the client that sent reqId merges (pending requests of this
 -- group session, dropped by leaving the group, by a LootLog.Clear() since the
 -- request went out, or by announcing switched off, which also drops their buffered

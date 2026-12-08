@@ -179,8 +179,21 @@ first thing dropped when a line is too long.
 
 When several group members run NeedSense, one copy posts. That is the group leader's copy if the
 leader runs NeedSense, otherwise the copy with the lowest player ID. The others are backups. Each
-waits 2 seconds times its rank and posts only if no NeedSense line for that roll was seen in the
-last 30 seconds.
+waits 2 seconds times its rank and posts only if no other NeedSense user's line for that roll was
+seen in the last 30 seconds.
+
+The hidden messages between copies (the hello, the goodbye and the shared recap) carry the
+sender's player ID in their text, so each copy checks it against the sender name the game gives:
+a message counts only when the group roster lists that ID under that name. One member cannot speak
+for another's copy, so they cannot make a player who doesn't run NeedSense the poster, silence the
+real poster's place in the election, or write rolls into your recap. A hello that arrives before
+the roster lists its sender counts once the roster lists that ID under the same name.
+
+Anyone can type a line that starts with `[NeedSense]`, so a line in group chat counts only from a
+member whose copy has said hello. A line from anyone else does not hold back advice, mark the
+greeting as given, or make its sender a NeedSense user. A hello can be lost, though, so such a line
+from a group member makes the copies ask the group for one fresh hello, at most once every 30
+seconds: a real copy answers it, and a typist cannot.
 
 ### Other lines
 
@@ -542,6 +555,11 @@ the group or press Clear. Past runs keep no names.
 - **No ceiling on gains** over very weak worn items.
 - **Players are named in public** advice lines, including players NeedSense could not check or left
   out for poor stat fit.
+- **A member can still misbehave under their own name.** A modified copy that says hello and then
+  stays silent can be elected (as leader, or with the lowest player ID). The backups cover roll
+  advice, but not the greeting, the spec lines or `!ns` replies. And a member whose copy has said
+  hello can post a line that starts with `[NeedSense]` and holds an item link: every copy takes
+  that item as advised and stays quiet about it for 30 seconds.
 - **Large groups of NeedSense users.** With 16 or more copies in one group, a backup's wait (2
   seconds times its rank) reaches the 30-second window, so a verdict can be posted again about 30
   seconds later.

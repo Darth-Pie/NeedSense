@@ -16,6 +16,7 @@ ns.Defaults = {
   reputation = true, repMaxPlayers = 500, repMaxOffenses = 20, -- the reputation tracker (design 6.3, 6.6)
   announceSeenSec = 30, introDelaySec = 3, -- Game/Announce.lua: seen-line window, intro delay
   announceBackupSec = 2, -- Game/Announce.lua: backup poster's wait per rank (P30)
+  healHelloStepSec = 0.5, -- Game/Announce.lua: a repair HELLO's wait per place (review 03, issue 5)
   helpReplySec = 10, -- Game/Commands.lua: at most one !ns whisper per member in this window
   recapBossNotice = true, recapLeaveNotice = true, -- the loot recap's chat notices (design 6.4)
   recapSettleSec = 3, recapPostCooldownSec = 60, recapMaxRuns = 10, recapMaxRolls = 200,

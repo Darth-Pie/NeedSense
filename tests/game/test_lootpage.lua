@@ -290,13 +290,14 @@ function TestLootPage:test_recap_prefix_is_not_the_peer_prefix()
   end
 end
 
--- What another client's Announce does with a line from a roster member: a "[NeedSense]" line makes the sender a
--- peer (we answer with a HELLO), a recap line must not.
+-- What another client's Announce does with a line from a roster member not known as a user: a "[NeedSense]" line
+-- asks the group for a HELLO (P44, after a short wait), a recap line must not.
 local function helloAfter(ns, text)
   WOW.fire("GROUP_ROSTER_UPDATE")
   WOW.advance(60)
   WOW.addonSent = {}
   WOW.fire("CHAT_MSG_PARTY", text, "Kaelith", "", "", "", "", 0, 0, "", 0, 1, KAE)
+  WOW.advance(5) -- past any repair HELLO's wait
   local hellos = 0
   for _, m in ipairs(WOW.addonSent) do
     if m.msg:find("^HELLO") then hellos = hellos + 1 end

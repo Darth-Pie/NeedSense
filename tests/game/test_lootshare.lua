@@ -66,9 +66,13 @@ local function chat(handle, body, guid)
 end
 
 -- Another NeedSense user's addon message, as the client delivers it.
+-- The sender (arg 4) is the character holding the GUID the text names, as the client gives it.
+local function senderOf(text)
+  return WOW.senderName(text:match("^%u+ %S+ (%S+)")) or "Some Stranger"
+end
 local function peerSays(kind, guid, tail, channel)
   local text = kind .. " 0.2.0 " .. guid .. (tail and (" " .. tail) or "")
-  WOW.fire("CHAT_MSG_ADDON", "NeedSense", text, channel or "PARTY", "Peer-Realm")
+  WOW.fire("CHAT_MSG_ADDON", "NeedSense", text, channel or "PARTY", senderOf(text))
 end
 local function hello(guid) peerSays("HELLO", guid) end
 local function request(from, reqId, run, count) peerSays("LOOTREQ", from, reqId .. " " .. run .. " " .. count) end
@@ -603,6 +607,23 @@ function TestLootShare:test_only_requester_merges()
   lu.assertEquals(runs()[1].rolls[1].handle, 101)
 end
 
+-- Sender check (review 03, issue 8): an answer counts only from the character the roster
+-- lists for the GUID it names, so another member can't write rolls into our recap.
+function TestLootShare:test_answer_naming_another_member_or_an_unlisted_guid_is_dropped()
+  local reqId = requesterReady(self)
+  WOW.advance(1)
+  local before = copy(NeedSenseDB.loot)
+  local function forged(claimed, sender)
+    local text = "LOOT 0.2.0 " .. claimed .. " " .. reqId .. " 1/1 " .. ANSWER_2
+    WOW.fire("CHAT_MSG_ADDON", "NeedSense", text, "PARTY", sender)
+  end
+  forged(ZED, "Grok") -- GROK's client claims to be ZED
+  forged("Player-1-0000FFFF", "Grok") -- a GUID nobody in the group holds
+  lu.assertEquals(NeedSenseDB.loot, before)
+  loot(ZED, reqId, 1, 1, ANSWER_2) -- control: ZED's own answer merges
+  lu.assertEquals(#runs()[1].rolls, 1)
+end
+
 function TestLootShare:test_merge_adds_missing_keeps_own()
   local reqId = requesterReady(self, true)
   local own = copy(runs()[1].rolls[1])
@@ -875,7 +896,7 @@ local function replay(guids, raid, texts, upTo)
   local reqId = ourRequest()
   for i = 1, upTo or #texts do
     local text = texts[i]:gsub(" abc123 ", " " .. reqId .. " ", 1)
-    WOW.fire("CHAT_MSG_ADDON", "NeedSense", text, raid and "RAID" or "PARTY", "Peer-Realm")
+    WOW.fire("CHAT_MSG_ADDON", "NeedSense", text, raid and "RAID" or "PARTY", senderOf(text))
   end
   return ns
 end
@@ -1060,7 +1081,8 @@ function TestLootShare:test_run_name_escaped_in_request()
 end
 
 -- Review Focus 3 (with Task 7's BoE gate): a "[NeedSense recap]" line another player
--- posted neither makes them a peer (P44) nor holds back advice on an item it names.
+-- posted neither asks for a repair HELLO (P44) nor holds back advice on an item it names,
+-- even from a known user.
 function TestLootShare:test_recap_line_from_other_player_not_a_peer_nor_seen_guard()
   self.ns = boot({ SELF, ZED, KAE })
   local A = self.ns.Announce
@@ -1069,13 +1091,14 @@ function TestLootShare:test_recap_line_from_other_player_not_a_peer_nor_seen_gua
   end
   WOW.addonSent = {}
   line("[NeedSense recap] Celebras the Cursed: " .. PANTS_API .. " " .. ARROW .. " Zed Ironfoot", ZED)
+  WOW.advance(5) -- past any repair HELLO's wait
   lu.assertEquals(A.Users(), { SELF }, "ZED (a lower GUID) didn't become a peer")
-  lu.assertEquals(WOW.addonSent, {}, "and no healing HELLO went out")
+  lu.assertEquals(comms("HELLO"), {}, "and no healing HELLO went out")
+  peerSays("HERE", KAE) -- KAE runs NeedSense: a known user
+  line("[NeedSense recap] Celebras the Cursed: " .. PANTS_API .. " " .. ARROW .. " Zed Ironfoot", KAE)
   lu.assertTrue(A.Post({ "[NeedSense] Willow Pants: Kaelith" }, PANTS_API), "advice on the item still posts")
-  -- control: a "[NeedSense]" line does both
+  -- control: a "[NeedSense]" line from KAE holds it back
   line("[NeedSense] Willow Pants: Zed " .. PANTS_API, KAE)
-  lu.assertEquals(A.Users(), { SELF, KAE })
-  lu.assertEquals(#comms("HELLO"), 1)
   lu.assertFalse(A.Post({ "[NeedSense] Willow Pants: Kaelith" }, PANTS_API))
 end
 

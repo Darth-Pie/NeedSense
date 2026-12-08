@@ -24,6 +24,12 @@
 --                          C_Timer.After callback in due order (ties: queue order)
 --                          with GetTime() equal to its due time. Timers queued by a
 --                          callback run too if due. WOW.advance(0) runs After(0, fn).
+--   WOW.senderName(guid)   The character name the client gives as a chat or addon-message
+--                          sender for that GUID: "First Last" (one space; the first name
+--                          alone when last is nil or ""), as the Forever client sends it
+--                          (probe log 2026-12: CHAT_MSG_ADDON arg 4 "Pie Mange", no realm).
+--                          Looks in WOW.group.members, then WOW.defaultPlayer; nil when
+--                          neither holds the GUID.
 --   WOW.now                The fake clock (seconds), what GetTime() returns.
 --   WOW.slash(text) -> bool  Dispatches "/cmd rest" as the client does: skips
 --                          leading whitespace, finds the SLASH_<NAME><n> global equal
@@ -745,6 +751,17 @@ function WOW.fire(event, ...)
     local onEvent = st.scripts.OnEvent
     if st.events[event] and onEvent then onEvent(f, event, ...) end
   end
+end
+
+function WOW.senderName(guid)
+  local found
+  for _, m in ipairs(WOW.group and WOW.group.members or {}) do
+    if m.guid == guid then found = m end
+  end
+  if not found and WOW.defaultPlayer and WOW.defaultPlayer.guid == guid then found = WOW.defaultPlayer end
+  if not found then return nil end
+  if found.last and found.last ~= "" then return found.first .. " " .. found.last end
+  return found.first
 end
 
 -- The earliest timer due by `limit` (ties: queue order), removed from the queue.

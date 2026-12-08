@@ -476,7 +476,7 @@ function TestRolls:test_not_announcer_posts_nothing()
   WOW.group.members[1].leader = false
   WOW.group.members[2].leader = true
   WOW.fire("GROUP_ROSTER_UPDATE")
-  WOW.fire("CHAT_MSG_ADDON", "NeedSense", "HELLO 0.2.0 " .. SHAM, "PARTY", "Sham")
+  WOW.fire("CHAT_MSG_ADDON", "NeedSense", "HELLO 0.2.0 " .. SHAM, "PARTY", WOW.senderName(SHAM))
   lu.assertFalse(ns.Announce.IsAnnouncer())
   local lines = expectedLines(ns, link)
   openRoll(1, link)
@@ -773,7 +773,7 @@ local function shamAnnounces(ns)
   WOW.group.members[1].leader = false
   WOW.group.members[2].leader = true
   WOW.fire("GROUP_ROSTER_UPDATE")
-  WOW.fire("CHAT_MSG_ADDON", "NeedSense", "HELLO 0.2.0 " .. SHAM, "PARTY", "Sham")
+  WOW.fire("CHAT_MSG_ADDON", "NeedSense", "HELLO 0.2.0 " .. SHAM, "PARTY", WOW.senderName(SHAM))
   lu.assertFalse(ns.Announce.IsAnnouncer())
 end
 

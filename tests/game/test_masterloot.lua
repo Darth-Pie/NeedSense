@@ -836,7 +836,7 @@ local function raidBoot(self, leaf)
   WOW.fire("GROUP_ROSTER_UPDATE")
   WOW.fire("PLAYER_ENTERING_WORLD")
   for _, guid in ipairs(others) do
-    WOW.fire("CHAT_MSG_ADDON", "NeedSense", "HELLO 0.2.0 " .. guid, "RAID", "Raider-Realm")
+    WOW.fire("CHAT_MSG_ADDON", "NeedSense", "HELLO 0.2.0 " .. guid, "RAID", WOW.senderName(guid))
   end
   answerInspects(80)
   lu.assertEquals(#self.ns.Announce.Users(), 20, "control: 20 known users")
@@ -944,6 +944,8 @@ function TestMasterLootAdvice:test_peer_postown_line_stops_link_advice()
   boot(self, BAD)
   WOW.sent = {}
   master(ZED)
+  -- Zed's NeedSense said HELLO: a known user, whose lines count (a typed line wouldn't)
+  WOW.fire("CHAT_MSG_ADDON", "NeedSense", "HELLO 0.2.0 " .. ZED, "PARTY", WOW.senderName(ZED))
   local it = self.items
   say(ZED, "[NeedSense] " .. it.robe.chat .. " -> Zed (Warlock) +100%")
   say(ZED, "[NeedSense] " .. it.sd120.chat .. " -> Zed (Warlock) +140%")

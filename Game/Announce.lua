@@ -6,11 +6,11 @@ local _, ns = ...
 -- Channel() -> "INSTANCE_CHAT"|"RAID"|"PARTY"|nil, in that order (P45: the instance
 --   group first, when LE_PARTY_CATEGORY_INSTANCE exists; nil when not in a group).
 -- IsAnnouncer() -> bool. The known NeedSense users are the player (always, P13)
---   plus peers heard this session (HELLO or HERE) that the roster lists now and
---   that are connected (P26, P28, P31). The group leader announces if it is a
---   known user; otherwise the lowest GUID string does.
+--   plus peers heard this session (HELLO or HERE) that the roster lists now, under
+--   the sender name the peer spoke from, and that are connected (P26, P28, P31). The
+--   group leader announces if it is a known user; otherwise the lowest GUID string does.
 -- Post(lines, key, deadline) -> bool. Needs Defaults.announce on and a group channel.
---   As the announcer: sends every line now, unless another sender's
+--   As the announcer: sends every line now, unless a known user's
 --   "[NeedSense]" line containing key (plain find) was seen in the last
 --   Defaults.announceSeenSec (no check when key is nil).
 --   An item-link key matches by item identity, not the whole link (P33): a seen
@@ -20,27 +20,32 @@ local _, ns = ...
 --   Otherwise, with a key (P30): a backup. After Defaults.announceBackupSec x
 --   rank (the player's 1-based place by GUID among the known users minus the
 --   announcer) it sends every line, unless the session changed, announce went
---   off, there's no channel, another sender's line with key was seen, or the
+--   off, there's no channel, a known user's line with key was seen, or the
 --   optional `deadline` (a GetTime() value: the roll's end, P49) has passed.
 --   With key nil and not the announcer: nothing. true only if sent in the call.
 --   Each line is sent under pcall; an error doesn't stop the other lines.
 -- PostOwn(lines, key) -> bool (master-loot design 6.3): the master looter's own
 --   advice as its loot window opens. Needs Defaults.announce on, a group channel
---   and lines; false when another sender's line holding key was seen (the same
+--   and lines; false when a known user's line holding key was seen (the same
 --   match as Post); else sends every line now: no election, no backup.
 -- IntroIfNeeded() -> bool. Posts Format.Intro() once per session (key nil)
 --   when Defaults.introLine is on; marks Session().introDone only when sent.
 --
--- Seen-line guard (P29): "[NeedSense]" lines in group chat from other senders
--- (chat event arg 12, the sender GUID, isn't the player's; no GUID counts as
--- someone else). Our own lines never suppress our own posts. Another sender's
--- Format.Intro() line marks our session's intro done, so our HERE says 1.
+-- Seen-line guard (P29; review 03, issue 8): a "[NeedSense]" line in group chat counts
+-- only from a known user other than the player: chat event arg 12, the client's GUID for
+-- the sender, names a peer the roster lists under the name it spoke from. Anyone can type
+-- the tag, so a line from anyone else, or with no GUID, suppresses nothing, marks no
+-- intro and reaches no OnSeen handler. Our own lines never suppress our own posts. A
+-- known user's Format.Intro() line marks our session's intro done, so our HERE says 1.
 -- A name needle under 3 bytes ("[]") is never used.
 -- OnSeen(fn): fn(text) for each line the guard records, under pcall (an error goes
 -- to the error handler). Game/MasterLoot.lua notes the items such a line holds.
--- Healing (P44): such a line from a roster GUID that isn't a known peer makes it a
--- peer (subject to MAX_PEERS) and re-sends HELLO, at most once per announceSeenSec,
--- so a lost HELLO/HERE costs one double post, not a split election for the run.
+-- Healing (P44; review 03, issues 3 and 5): a line from a roster member who isn't a known
+-- user, and hasn't said BYE this session, makes no peer. It asks the group for one HELLO,
+-- so a lost HELLO/HERE costs one double post, not a split election for the run: each copy
+-- waits Defaults.healHelloStepSec x its place among the known users by GUID and sends
+-- HELLO only if no other copy's HELLO came meanwhile; at most one per announceSeenSec in a
+-- group session. A real copy answers with HERE (the sender check applies); a typist can't.
 --
 -- Hidden comms (P27, P28, P32), prefix "NeedSense", accepted only on PARTY,
 -- RAID and INSTANCE_CHAT:
@@ -58,13 +63,26 @@ local _, ns = ...
 -- Defaults.announce off nothing is sent (P31): a silent client is invisible to
 -- the others' election, so it can't be elected and then stay quiet.
 --
+-- Sender check (review 03, issue 8). The GUID in a message is only what its text claims;
+-- CHAT_MSG_ADDON's 4th argument is the sending character's name, given by the client
+-- ("First Last" on Forever, the roster's form, no server suffix: probe log, client notes #9).
+-- Every kind, HELLO, HERE, BYE and the OnComm kinds alike, is dropped when that name is
+-- missing or unreadable, or when the roster lists the GUID under another name. A GUID the
+-- roster doesn't list yet (or lists only as UNKNOWNOBJECT, "Unknown", a name not loaded):
+--   HELLO, HERE: the peer is kept with the sender name; the election counts it only once
+--     the roster lists the GUID under that name.
+--   BYE: acts only when it comes from the name kept with that peer.
+--   OnComm kinds: dropped (nothing to check them against).
+-- A group-chat line never makes a peer (healing, above): only a HELLO or HERE does.
+--
 -- Other kinds (Task 11: LOOTREQ and LOOT, Game/LootShare.lua) ride the same channel:
 -- CommHead(kind) -> "<kind> <version> <guid>", or nil without our GUID.
 -- SendComm(kind, tail) -> bool: sends "<head> <tail>" (just the head when tail is
 --   nil) on Channel(); nothing with Defaults.announce off (P31) or out of a group.
 --   false also when the client's result says it refused the message (a throttle).
 -- OnComm(kind, fn): fn(guid, tail, version) for each message of that kind from
---   another GUID on a group channel while in a group; tail is the text after the
+--   another GUID on a group channel while in a group, sent by the character the
+--   roster lists for that GUID (the sender check above); tail is the text after the
 --   GUID ("" when none), version the sender's. One handler per kind (the last
 --   wins), run under pcall. HELLO, HERE and BYE can't be taken over. The sender
 --   doesn't become a peer.
@@ -82,16 +100,17 @@ local CHAT_EVENTS = {
   "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER",
 }
 
-local peers = {}    -- [guid] = true: heard this session (in the roster or not)
+local peers = {}    -- [guid] = the sender name its HELLO or HERE came from, this session
 local peerCount = 0
-local byed = {}     -- [guid] = true: said BYE this session; a late group line must not re-add it
+local byed = {}     -- [guid] = true: said BYE this session; a late group line asks no HELLO for it
 local byedCount = 0
-local seen = {}     -- { { text=, at= }, ... } other senders' lines, oldest first
+local seen = {}     -- { { text=, at= }, ... } known users' lines, oldest first
 local sessionId = ns.Roster.Session().id -- the session peers belong to
 local loadSessionId = sessionId          -- a session already running at load wasn't "joined"
 local joinedSessionId                     -- the session the prefix/intro were set up for
 local helloSessionId                      -- the session our HELLO went out in
-local healHelloAt                          -- GetTime() of the last HELLO re-sent on evidence (P44)
+local healHelloAt                          -- GetTime() of the last repair HELLO scheduled (P44)
+local heardHelloAt                         -- GetTime() of the last HELLO heard from another copy
 
 local function myGuid() return UnitGUID("player") end
 
@@ -102,6 +121,7 @@ local function syncSession()
     sessionId = id
     peers, peerCount = {}, 0
     byed, byedCount = {}, 0
+    healHelloAt, heardHelloAt = nil, nil -- a repair HELLO's window belongs to one group
   end
 end
 
@@ -174,9 +194,10 @@ local function election()
   local members = ns.Roster.Members()
   local users = {}
   if me then users[1] = me end
-  for guid in pairs(peers) do
+  for guid, name in pairs(peers) do
     local m = members[guid]
-    if guid ~= me and m and isConnected(m) then users[#users + 1] = guid end
+    -- counted only once the roster lists the GUID under the name the peer spoke from
+    if guid ~= me and m and m.name == name and isConnected(m) then users[#users + 1] = guid end
   end
   table.sort(users)
   local announcer = users[1]
@@ -355,30 +376,51 @@ local function parseComm(text)
   return nil
 end
 
--- Remembers `guid` as a NeedSense user of this session (at most MAX_PEERS).
-local function addPeer(guid)
-  if peers[guid] then return true end
+-- Remembers `guid` as a NeedSense user of this session (at most MAX_PEERS), with the
+-- sender name it spoke from (the latest one, for a GUID already known).
+local function addPeer(guid, name)
+  if peers[guid] then
+    peers[guid] = name
+    return true
+  end
   if peerCount >= MAX_PEERS then return false end
-  peers[guid] = true
+  peers[guid] = name
   peerCount = peerCount + 1
   return true
 end
 
-local function onAddonMessage(prefix, text, channel)
+-- The name the roster lists for `guid`, or nil when it lists none: not listed, or only the
+-- client's stand-in for a name it hasn't loaded (UNKNOWNOBJECT, "Unknown"; Roster.lua).
+local function rosterName(guid)
+  local m = ns.Roster.Members()[guid]
+  local name = m and m.name
+  if type(name) ~= "string" or name == "" or not ns.Addon.Readable(name) then return nil end
+  local unknown = type(UNKNOWNOBJECT) == "string" and UNKNOWNOBJECT or "Unknown"
+  if name == unknown then return nil end
+  return name
+end
+
+local function onAddonMessage(prefix, text, channel, sender)
   -- addon messages may be locked during a boss fight like group chat (run 2): skip them
   if not ns.Addon.Readable(prefix) or not ns.Addon.Readable(text) then return end
   if prefix ~= PREFIX or not GROUP_CHANNELS[channel] then return end
   local kind, guid, intro, version, tail = parseComm(text)
   if not kind or guid == myGuid() then return end
+  -- the sender check (review 03, issue 8): the GUID is only what the text claims; the
+  -- client's sender name must be the one the roster lists for it
+  if not ns.Addon.Readable(sender) or sender == "" then return end
+  local listed = rosterName(guid)
+  if listed and listed ~= sender then return end
   syncSession()
   local handler = not BUILT_IN[kind] and commHandlers[kind]
   if handler then
-    if not Announce.Channel() then return end
+    if not listed or not Announce.Channel() then return end -- an unlisted GUID can't be checked
     local ok, err = pcall(handler, guid, tail, version)
     if not ok then geterrorhandler()(err) end
     return
   end
   if kind == "BYE" then -- the sender stopped announcing: it can't be elected (P31)
+    if not listed and peers[guid] ~= sender then return end -- only from the name its HELLO came from
     if peers[guid] then
       peers[guid] = nil
       peerCount = peerCount - 1
@@ -390,40 +432,69 @@ local function onAddonMessage(prefix, text, channel)
     return
   end
   if not Announce.Channel() then return end
-  if not addPeer(guid) then return end
+  if not addPeer(guid, sender) then return end
   if byed[guid] then -- it announces again: HELLO or HERE clears its BYE
     byed[guid] = nil
     byedCount = byedCount - 1
   end
   if intro then ns.Roster.Session().introDone = true end
-  if kind == "HELLO" then sendComm("HERE", ns.Roster.Session().introDone and "1" or "0") end
+  if kind == "HELLO" then
+    heardHelloAt = GetTime() -- a repair HELLO of ours waiting now isn't needed
+    sendComm("HERE", ns.Roster.Session().introDone and "1" or "0")
+  end
+end
+
+-- A known NeedSense user: a peer the roster lists under the name it spoke from, as the
+-- election counts it (the connection aside: a member who just posted is there).
+local function knownUser(guid)
+  local name = peers[guid]
+  local m = ns.Roster.Members()[guid]
+  return name ~= nil and m ~= nil and m.name == name
+end
+
+-- One repair HELLO for the whole group (review 03, issue 5): each copy waits
+-- healHelloStepSec x its place among the known users by GUID and asks only if no copy
+-- said HELLO meanwhile. At most one per announceSeenSec, counted from the line.
+local function scheduleHealHello(now)
+  if healHelloAt ~= nil and now - healHelloAt < ns.Defaults.announceSeenSec then return end
+  healHelloAt = now
+  local me, place = myGuid(), 1
+  for i, guid in ipairs((election())) do
+    if guid == me then place = i end
+  end
+  local id = sessionId
+  C_Timer.After(ns.Defaults.healHelloStepSec * place, function()
+    if ns.Roster.Session().id ~= id then return end
+    if heardHelloAt ~= nil and heardHelloAt >= now then return end -- another copy asked
+    sendComm("HELLO")
+  end)
 end
 
 local function onGroupChat(text, ...)
   -- a locked line (boss fight) can't be read at all: skip it, sender included
   if not ns.Addon.Readable(text) or text:sub(1, #LINE_PREFIX) ~= LINE_PREFIX then return end
-  local senderGuid = select(11, ...) -- the event's 12th argument
-  if senderGuid ~= nil and not ns.Addon.Readable(senderGuid) then return end
-  if senderGuid ~= nil and senderGuid == myGuid() then return end -- our own line
-  if text == ns.Format.Intro() then ns.Roster.Session().introDone = true end
-  local now = GetTime()
-  pruneSeen(now)
-  seen[#seen + 1] = { text = text, at = now }
-  for _, fn in ipairs(seenHandlers) do
-    local ok, err = pcall(fn, text)
-    if not ok then geterrorhandler()(err) end
-  end
-  -- P44: a roster member we didn't know runs NeedSense: a HELLO or HERE was lost.
-  -- Count them, and say HELLO again (at most once per announceSeenSec) so their
-  -- client learns of us too; its HERE answer is ignored as usual.
-  if senderGuid == nil then return end
+  -- the event's 12th argument, the client's GUID for the sender: a line without one, or
+  -- with a locked one, can't be placed, and our own line never suppresses our posts
+  local senderGuid = select(11, ...)
+  if not ns.Addon.Readable(senderGuid) or senderGuid == myGuid() then return end
   syncSession()
-  if peers[senderGuid] or byed[senderGuid] or not ns.Roster.Members()[senderGuid] or not Announce.Channel() then return end
-  if not addPeer(senderGuid) then return end
-  if healHelloAt == nil or now - healHelloAt >= ns.Defaults.announceSeenSec then
-    healHelloAt = now
-    sendComm("HELLO")
+  if knownUser(senderGuid) then
+    if text == ns.Format.Intro() then ns.Roster.Session().introDone = true end
+    local now = GetTime()
+    pruneSeen(now)
+    seen[#seen + 1] = { text = text, at = now }
+    for _, fn in ipairs(seenHandlers) do
+      local ok, err = pcall(fn, text)
+      if not ok then geterrorhandler()(err) end
+    end
+    return
   end
+  -- P44, review 03 issues 3 and 5: anyone can type the tag, so a member not known as a user
+  -- is never counted from a line. Their HELLO or HERE may have been lost, though: ask the
+  -- group for one HELLO. A real copy answers it with HERE (the sender check applies); a
+  -- typist doesn't.
+  if byed[senderGuid] or not ns.Roster.Members()[senderGuid] or not Announce.Channel() then return end
+  scheduleHealHello(GetTime())
 end
 
 -- SetAnnounce(on): flips Defaults.announce with the election's side effects (design

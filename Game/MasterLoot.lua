@@ -58,7 +58,7 @@ local _, ns = ...
 --     that is when posting is on and there is a group channel.
 -- NoteAdvised(itemID): notes the item advised now. The list is emptied when
 --   Roster.Session().id changes. LootLog calls it for each award; an
---   Announce.OnSeen line (another sender's "[NeedSense]" line) under master loot
+--   Announce.OnSeen line (a known NeedSense user's "[NeedSense]" line) under master loot
 --   notes every "item:<id>:" it holds, so the looter's own advice stops the
 --   others' link advice past the seen-line window (Review Focus 1).
 --

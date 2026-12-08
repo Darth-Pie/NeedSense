@@ -8,7 +8,10 @@ that looks graded wrong.
 - Loot advice for group rolls on gear, Bind-on-Pickup and Bind-on-Equip alike: who the item suits
   best, "close call" when two players are too close to call, or no clear upgrade (never posted for
   a Bind-on-Equip item). It is posted in party, raid or instance chat
-  under your name. When several group members run NeedSense, one copy posts.
+  under your name. When several group members run NeedSense, one copy posts. The copies' hidden
+  messages are accepted only from the group member they name, so one player cannot speak for
+  another's copy or write rolls into your loot recap. A typed line that starts with `[NeedSense]`
+  counts only from a member whose copy has said hello, so it cannot silence advice.
 - A notice in your own chat, the first time you log in, that NeedSense posts in group chat and how
   to stop it. `/ns announce off` and `/ns announce on` turn posting off and on, and so does the
   minimap button's menu.
