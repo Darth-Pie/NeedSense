@@ -109,8 +109,8 @@ function TestLootPage:test_model_roll_rows()
   lu.assertEquals(ripper.marks[1].name, "Zed")
   -- every other player, with the choice when known (a fair Need has no mark); unchecked player: "?"
   lu.assertEquals(ripper.others, "Kaelith +22% (Greed), Grok +19%, Leaf ? (Pass)")
-  -- BoE: never announced, whatever advice was stored
-  lu.assertEquals(pants.said, "BoE " .. DOT .. " not announced")
+  -- BoE: its advice shows like any other roll's (owner decision 2026-12-07)
+  lu.assertEquals(pants.said, "NeedSense: nobody gains from this")
   lu.assertEquals(pants.winner.gainText, "?") -- Leaf, unchecked
   lu.assertEquals(pants.marks[1].text, "Needed when it was no upgrade for anyone")
   lu.assertEquals(pants.others, "Kaelith empty slot, Zed -4% (Need)") -- an empty slot is not "?"
@@ -681,13 +681,14 @@ function TestLootPage:test_past_runs_show_player_numbers_and_no_marks()
   lu.assertEquals(WOW.errors, {})
 end
 
--- Final review F6: the copy keeps whether the item binds on pickup (a boolean, not a name), so a BoE roll says so
--- under Past runs as it does under the current run; a BoP roll there shows its advice, as the reader sees it.
-function TestLootPage:test_a_boe_roll_says_so_under_past_runs()
+-- Owner decision 2026-12-07: a BoE roll shows its advice under Past runs as under the current run, like a BoP roll,
+-- as the reader sees it.
+function TestLootPage:test_a_boe_roll_shows_its_advice_under_past_runs()
   local R = self.ns.Report
   local runs = fixtureRuns()
   runs[2].rolls[1].saidNameless = RIPPER .. " " .. string.char(226, 134, 146) .. " " .. R.TOKEN_OPEN .. KAE
     .. R.TOKEN_CLOSE .. " (Mage-Frost) +22%"
+  runs[2].rolls[2].saidNameless = "nobody gains from this"
   NeedSenseDB.loot.past = { pastCopy(self.ns, runs[2]) }
   self.ns.Hub.Show("Loot")
   unfoldAll()
@@ -698,7 +699,7 @@ function TestLootPage:test_a_boe_roll_says_so_under_past_runs()
     end
     return out
   end
-  lu.assertEquals(saids(PANTS), { "BoE " .. DOT .. " not announced", "BoE " .. DOT .. " not announced" })
+  lu.assertEquals(saids(PANTS), { "NeedSense: nobody gains from this", "NeedSense: nobody gains from this" })
   lu.assertEquals(saids(RIPPER), { "NeedSense: Kaelith is the best fit (+22%)",
     "NeedSense: [Gutgore Ripper] " .. string.char(226, 134, 146) .. " Player 2 (Mage-Frost) +22%" })
   lu.assertEquals(WOW.errors, {})

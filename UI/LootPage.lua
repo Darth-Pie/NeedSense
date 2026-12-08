@@ -18,7 +18,7 @@ local _, ns = ...
 --   per copy: a copy never changes after it is written, and a copy that replaces it is another table (final review
 --   F2: rebuilding every past roll on each redraw cost 18 ms a call at 5 x 50 rolls x 40 players). A past roll is
 --   drawn like a current one with "Player N" for every name and no marks (a copy has none, and no boss either, so its
---   rolls are not split into sections); the copy's bop gives it the same BoE text.
+--   rolls are not split into sections).
 --   roll = { item = link, itemName, said, winner = { name, choice, roll, gainText } | nil, result, done, marks = { { name,
 --   text } }, others, report }. report = { record } for a current-run roll (the Report link gives the record to
 --   ReportBox.OpenRecord, which finds it in LootLog.Runs() and reports Report.NamelessRun(its run)'s roll at its index,
@@ -26,7 +26,8 @@ local _, ns = ...
 --   index } for a past one (reported while the copy is still in LootLog.Past()). A roll or copy that has left the log
 --   by the click opens nothing.
 --   said: "NeedSense: <the advice's first line, shortened>", never worded as if it was said in chat (the log keeps the
---   advice even when it was not posted); "BoE . not announced" for a BoE item; nil without advice.
+--   advice even when it was not posted), for a BoE item as for a BoP one (owner decision 2026-12-07); nil without
+--   advice.
 --   gainText: "+22%", "empty slot", "can't use" or "?" (went unchecked, or no snapshot: a merged record).
 --   marks (display only, design 4: never posted, copied or shared): the text is Format.MarkText of the mark the loot log
 --   recorded when the offense settled ({ type, rollerGain, best, why }), e.g. "Needed at most +2% while Kaelith gained at
@@ -62,7 +63,6 @@ local L = {
   rolls = "%d rolls",
   summary = "%s \194\183 %d to you \194\183 cleared when you leave the group",
   said = "NeedSense: %s",
-  boe = "BoE \194\183 not announced",
   passed = "Everyone passed",
   passedLower = "everyone passed",
   rolling = "Rolling",
@@ -221,7 +221,6 @@ local function marksOf(record, by)
 end
 
 local function saidOf(record)
-  if record.bop == false then return L.boe end
   if not readable(record.said) then return nil end
   local first = record.said:match("^(.-) / ") or record.said
   return L.said:format(shorten(first, SAID_MAX))

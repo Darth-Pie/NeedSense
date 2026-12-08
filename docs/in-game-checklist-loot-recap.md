@@ -79,7 +79,7 @@ Open it from the minimap menu (**Loot recap**), `/ns loot`, or the link.
 - [ ] One section per boss, newest first, with the boss's real name, then a folded **Trash** section. Click a section
       heading: it folds and unfolds.
 - [ ] Each row: the item link in its quality colour, `NeedSense: <first line of its verdict>` (a green or blue item
-      you couldn't win still gets one; a Bind-on-Equip row says `BoE · not announced`), the winner with their choice,
+      you couldn't win still gets one, and so does a Bind-on-Equip item), the winner with their choice,
       roll and gain (for example `Zed Need 46 +2%`), and the other players' gains in dim text. 📸
 - [ ] Hover an item link: the item tooltip shows, and goes away when you move off.
 - [ ] Rows do not overlap and nothing is cut off at the right edge. A row with many players wraps onto more lines and

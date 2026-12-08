@@ -18,9 +18,9 @@ local _, ns = ...
 -- not (GetLootRollItemInfo's 5th return, kept as roll.bop), has the group
 -- snapshotted at once (Players.Snapshot, Review Focus 3) and is queued with the
 -- loot handle. Every roll is judged and its verdict goes to LootLog.Judged for
--- the loot recap; only a Bind-on-Pickup roll's advice is posted to the group
--- (a BoE roll is never posted, takes no part in the announcer election or the
--- backup timers, and costs the queue one frame). Every rule stays in Core.
+-- the loot recap. Its advice is posted to the group under the rules below,
+-- Bind-on-Pickup or not, except that a Bind-on-Equip roll's "none" verdict is
+-- never posted (owner decision 2026-12-07). Every rule stays in Core.
 --
 -- Queue (Review Focus 2, P34): one roll judged per frame (C_Timer.After(0)) in
 -- rollID order. A roll whose item is still loading doesn't hold up later rolls:
@@ -72,8 +72,10 @@ local function judge(roll)
       local ok, err = pcall(ns.LootLog.Judged, roll.handle, verdict, roll.players)
       if not ok then report(err) end
     end
-    if not roll.bop then return end -- only Bind-on-Pickup advice goes to the group
     if not lines or #lines == 0 then return end
+    -- Owner decision 2026-12-07: every drop's advice goes to the group, except a Bind-on-Equip
+    -- roll's "no clear upgrade" (trash greens nobody gains from stay quiet).
+    if not roll.bop and verdict.outcome == "none" then return end
     if not worthPosting(verdict, #roll.players) then return end
     if GetTime() > roll.deadline then return end -- the roll is over
     ns.Announce.Post(lines, roll.link, roll.deadline) -- a backup can't post after the roll (P49)

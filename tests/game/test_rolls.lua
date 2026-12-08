@@ -215,23 +215,21 @@ local function boeHelm(cached)
     stats = { AGI = 20, STR = 12, STA = 10 }, bindType = 2, cached = cached })
 end
 
--- Review Focus 3: a Bind-on-Equip roll is judged for the recap, never posted.
-function TestRolls:test_boe_roll_judged_not_posted()
+-- Owner decision 2026-12-07: every drop is evaluated, and a Bind-on-Equip roll is posted like a
+-- Bind-on-Pickup one, except a "no clear upgrade" verdict (trash BoE greens stay quiet).
+function TestRolls:test_boe_roll_with_an_upgrade_posts()
   local ns = self.ns
   logOn()
-  local posted = 0
-  local post = ns.Announce.Post
-  ns.Announce.Post = function(...) posted = posted + 1; return post(...) end
   local link = boeHelm()
-  local lines = expectedLines(ns, link)
-  lu.assertTrue(#lines > 0) -- there is advice to withhold
+  local lines, v = expectedLines(ns, link)
+  lu.assertEquals(v.outcome, "clear") -- someone gains: there is advice to post
   openRoll(1, link, false)
   local record = savedRolls()[1]
   lu.assertNil(record.gains) -- not judged yet
   WOW.advance(0)
+  lu.assertEquals(WOW.sent, party(lines))
   WOW.advance(200)
-  lu.assertEquals(WOW.sent, {})
-  lu.assertEquals(posted, 0)
+  lu.assertEquals(WOW.sent, party(lines)) -- once, no backup repeat
   lu.assertEquals(WOW.errors, {})
   lu.assertFalse(record.bop)
   lu.assertEquals(#record.gains, 5)
@@ -260,10 +258,34 @@ function TestRolls:test_bop_roll_saves_said_and_posts()
   lu.assertEquals(#record.gains, 5)
 end
 
-function TestRolls:test_boe_and_bop_together_post_bop()
+-- A BoE mail helm worth less than what the two mail wearers have: "none", so not posted.
+function TestRolls:test_boe_roll_with_no_clear_upgrade_not_posted()
   local ns = self.ns
   logOn()
-  local boe, bop = clothHelm(), helm()
+  local link = makeItem({ name = "Scaled Coif", equipLoc = "INVTYPE_HEAD", armor = "MAIL", stats = { STA = 4 },
+    bindType = 2 })
+  local lines, v = expectedLines(ns, link)
+  lu.assertEquals(v.outcome, "none")
+  lu.assertEquals(v.unchecked, {})
+  lu.assertTrue(#lines > 0) -- a BoP roll would post this "greed away" line
+  openRoll(1, link, false)
+  WOW.advance(0)
+  WOW.advance(200)
+  lu.assertEquals(WOW.sent, {})
+  lu.assertEquals(WOW.errors, {})
+  local record = savedRolls()[1]
+  lu.assertFalse(record.bop)
+  lu.assertNotNil(record.gains) -- still evaluated for the Loot page
+  lu.assertEquals(record.said, (table.concat(lines, " / "):gsub("^%[NeedSense%] ", "")))
+end
+
+-- The reported case: one boss drops a BoE and a BoP item with upgrades; both are posted, in roll order.
+function TestRolls:test_boe_and_bop_together_both_post()
+  local ns = self.ns
+  logOn()
+  local boe, bop = leatherHelm(), helm()
+  local boeLines, boeVerdict = expectedLines(ns, boe)
+  lu.assertNotEquals(boeVerdict.outcome, "none")
   local bopLines = expectedLines(ns, bop)
   local posted = {}
   local post = ns.Announce.Post
@@ -271,7 +293,6 @@ function TestRolls:test_boe_and_bop_together_post_bop()
     posted[#posted + 1] = key
     return post(lines, key, deadline)
   end
-  -- the BoE's rollID is the lower one, so it is judged first
   local frames = {}
   local after = C_Timer.After
   C_Timer.After = function(sec, fn)
@@ -280,14 +301,13 @@ function TestRolls:test_boe_and_bop_together_post_bop()
   openRoll(1, boe, false, 2000)
   openRoll(2, bop, true, 2000)
   table.remove(frames, 1)() -- the BoE's frame
-  lu.assertEquals(WOW.sent, {})
-  lu.assertEquals(#frames, 1)
-  table.remove(frames, 1)() -- the BoP's frame, no time has passed: well before its 2 s deadline
+  lu.assertEquals(WOW.sent, party(boeLines))
+  table.remove(frames, 1)() -- the BoP's frame
   C_Timer.After = after
-  lu.assertEquals(WOW.sent, party(bopLines))
+  lu.assertEquals(WOW.sent, party(concat(boeLines, bopLines)))
   WOW.advance(200)
-  lu.assertEquals(WOW.sent, party(bopLines)) -- no backup, no BoE line later
-  lu.assertEquals(posted, { bop })
+  lu.assertEquals(WOW.sent, party(concat(boeLines, bopLines))) -- no backup repeats
+  lu.assertEquals(posted, { boe, bop })
   lu.assertEquals(WOW.errors, {})
   local rolls = savedRolls()
   lu.assertEquals(#rolls, 2)
@@ -340,7 +360,8 @@ function TestRolls:test_judged_called_with_snapshot_taken_at_open()
     if row.guid == SHAM then sham = row end
   end
   lu.assertTrue(sham ~= nil and sham.gainPct ~= nil and sham.gainPct > 0)
-  lu.assertEquals(WOW.sent, {})
+  -- a BoE roll with an upgrade is posted (owner decision 2026-12-07), from the snapshot taken at open
+  lu.assertEquals(WOW.sent, party(ns.Format.Verdict(ns.Rank.Evaluate(read, atOpen, ns.Data), ns.Data)))
 end
 
 function TestRolls:test_bop_non_gear_roll_ignored()
@@ -797,10 +818,12 @@ function TestRolls:test_seen_mark_expires_after_deadline()
   openRoll(7, link, true, 3000)
   WOW.advance(0)
   lu.assertEquals(WOW.sent, party(concat(lines, lines)))
-  -- a BoE roll's mark expires too
+  -- a BoE roll's mark expires too (with an upgrade, the BoE roll is posted as well)
   openRoll(8, link, false, 3000)
+  WOW.advance(0)
+  lu.assertEquals(#WOW.sent, 3 * #lines)
   WOW.advance(4)
   openRoll(8, link, true, 3000)
   WOW.advance(0)
-  lu.assertEquals(#WOW.sent, 3 * #lines)
+  lu.assertEquals(#WOW.sent, 4 * #lines)
 end
