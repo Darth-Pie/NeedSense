@@ -281,6 +281,33 @@ function TestAnnounce:test_seen_line_suppresses_duplicate()
   lu.assertTrue(self.A.Post({ "[NeedSense] " .. LINK .. " -> Self" }, LINK))
 end
 
+-- PostOwn (master-loot design 6.3): the master looter's own copy posts at once, with no election and no
+-- backup, unless another sender's line held the item in the seen window.
+function TestAnnounce:test_postown_seen_guard()
+  self.ns.Defaults.introLine = false
+  join(party({ LOW }))
+  hello(LOW) -- LOW is the lower GUID, so LOW announces
+  lu.assertFalse(self.A.IsAnnouncer())
+  lu.assertTrue(self.A.PostOwn({ "[NeedSense] other" }, "[Other Item]"))
+  lu.assertEquals(#WOW.sent, 1, "no election")
+  WOW.sent = {}
+  chat("[NeedSense] " .. LINK .. " -> Grom (Shaman-Enh) +14%")
+  lu.assertFalse(self.A.PostOwn({ "[NeedSense] " .. LINK .. " -> Self" }, LINK))
+  lu.assertEquals(WOW.sent, {})
+  WOW.advance(self.ns.Defaults.announceSeenSec) -- expired
+  lu.assertTrue(self.A.PostOwn({ "[NeedSense] " .. LINK .. " -> Self" }, LINK))
+  lu.assertEquals(#WOW.sent, 1)
+  WOW.advance(60)
+  lu.assertEquals(#WOW.sent, 1, "no backup")
+  lu.assertFalse(self.A.PostOwn({}, "[Empty]"))
+  self.ns.Defaults.announce = false
+  lu.assertFalse(self.A.PostOwn({ "[NeedSense] off" }, "[Off]"))
+  self.ns.Defaults.announce = true
+  leave()
+  lu.assertFalse(self.A.PostOwn({ "[NeedSense] solo" }, "[Solo]"))
+  lu.assertEquals(#WOW.sent, 1)
+end
+
 function TestAnnounce:test_seen_line_events_and_own_lines()
   self.ns.Defaults.introLine = false
   join(party({ LOW }, SELF))

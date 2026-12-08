@@ -930,3 +930,101 @@ function TestLootPage:test_stale_past_rows_after_a_prune_within_the_redraw_hold(
   lu.assertNil(reportTitle(rowFor(A)), "copied out of the current runs")
   lu.assertEquals(WOW.errors, {})
 end
+
+-- Master loot (master-loot design 6.6, 6.7) ------------------------------------------------
+
+local SWORD, HELM = link(70021, "Blade of Ash"), link(70022, "Helm of Ash")
+local GAVE = "As master looter: gave it to a player gaining at most +2% while Zed gained at least +30%"
+
+-- Two awards in the newest run, as LootLog writes them: Zed, the master looter, gives the blade to Kaelith (+2%)
+-- while he gains +30% himself (his mark), and the helm to himself.
+local function addAwards()
+  local rolls = newest().rolls
+  rolls[#rolls + 1] = { handle = -1, master = true, looter = ZED, itemLink = SWORD, bop = true, openedAt = WOW.epoch,
+    done = true, winner = KAE, choices = { [KAE] = { name = "Kaelith", class = "MAGE" } },
+    gains = { row(ZED, "Zed", "WARRIOR", 30), row(KAE, "Kaelith", "MAGE", 2), row(SELF, "Leaf", "DRUID", nil) },
+    marks = { [ZED] = { type = "BIGGER_UPGRADE", rollerGain = 2, best = { guid = ZED, name = "Zed", gainPct = 30 },
+      asLooter = true } } }
+  rolls[#rolls + 1] = { handle = -2, master = true, looter = ZED, itemLink = HELM, bop = true, openedAt = WOW.epoch,
+    done = true, winner = ZED, choices = { [ZED] = { name = "Zed", class = "WARRIOR" } },
+    gains = { row(ZED, "Zed", "WARRIOR", 12), row(KAE, "Kaelith", "MAGE", nil, { canUse = false }) } }
+end
+
+local function sectionNamed(model, name)
+  for _, s in ipairs(model.sections) do
+    if s.name == name then return s end
+  end
+end
+
+-- The number a past copy gives the winner of `item`.
+local function wonBy(copy, item)
+  for _, r in ipairs(copy.rolls) do
+    if r.item == item then
+      for _, p in ipairs(r.players) do
+        if p.won then return p.n end
+      end
+    end
+  end
+end
+
+function TestLootPage:test_master_winner_lines()
+  addAwards()
+  local model = self.ns.LootPage.Model()
+  local other = sectionNamed(model, "Other")
+  lu.assertEquals(other.rolls[1].winner, { name = "Kaelith", gainText = "+2%", master = "award" })
+  lu.assertEquals(other.rolls[2].winner, { name = "Zed", gainText = "+12%", master = "self" })
+  lu.assertNil(sectionNamed(model, "Celebras the Cursed").rolls[1].winner.master, "a roll")
+  self.ns.Hub.Show("Loot")
+  lu.assertEquals(rowFor(SWORD).winner:GetText(), "Kaelith " .. DOT .. " master loot " .. DOT .. " +2%")
+  lu.assertEquals(rowFor(HELM).winner:GetText(), "Zed " .. DOT .. " master loot, to themselves " .. DOT .. " +12%")
+  lu.assertEquals(rowFor(RIPPER).winner:GetText(), "Zed " .. DOT .. " Need 46 " .. DOT .. " +2%", "a roll")
+  -- a past copy keeps that it was master loot, never who gave it: both read as an award
+  local copy = pastCopy(self.ns, newest())
+  NeedSenseDB.loot.past = { copy }
+  NeedSenseDB.loot.runs = {}
+  self.ns.Hub.Refresh()
+  unfoldAll()
+  lu.assertEquals(rowFor(SWORD).winner:GetText(),
+    "Player " .. wonBy(copy, SWORD) .. " " .. DOT .. " master loot " .. DOT .. " +2%")
+  lu.assertEquals(rowFor(HELM).winner:GetText(),
+    "Player " .. wonBy(copy, HELM) .. " " .. DOT .. " master loot " .. DOT .. " +12%")
+  lu.assertEquals(WOW.errors, {})
+end
+
+function TestLootPage:test_master_copy_text()
+  addAwards()
+  local text = self.ns.LootPage.CopyText()
+  lu.assertStrContains(text, "\n- Blade of Ash: Kaelith (master loot, +2%). Zed +30%, Leaf ?.\n")
+  lu.assertStrContains(text, "\n- Helm of Ash: Zed (master loot, to themselves, +12%).")
+  lu.assertNil(text:find("As master looter", 1, true))
+end
+
+function TestLootPage:test_master_record_post_line()
+  addAwards()
+  local lines = table.concat(self.ns.LootPage.PostLines(), "\n")
+  lu.assertStrContains(lines, "Other: " .. SWORD .. " " .. ARROW .. " Kaelith, " .. HELM .. " " .. ARROW .. " Zed")
+  lu.assertNil(lines:find("master", 1, true))
+end
+
+function TestLootPage:test_master_mark_under_looter()
+  addAwards()
+  local other = sectionNamed(self.ns.LootPage.Model(), "Other")
+  lu.assertEquals(other.rolls[1].marks, { { name = "Zed", text = GAVE } })
+  lu.assertEquals(other.rolls[2].marks, {})
+  self.ns.Hub.Show("Loot")
+  lu.assertEquals(rowFor(SWORD).marks[1]:GetText(), "Zed: " .. GAVE)
+end
+
+function TestLootPage:test_report_button_opens_master_roll()
+  addAwards()
+  self.ns.Hub.Show("Loot")
+  lu.assertEquals(reportTitle(rowFor(SWORD)), graded(SWORD))
+  local url = NeedSenseReport.url:GetText()
+  local details = url:match("[?&]details=([^&]*)"):gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
+  lu.assertStrContains(details, "Master loot (no roll)")
+  for _, name in ipairs({ "Zed", "Kaelith", "Leaf", ZED, KAE, SELF }) do
+    lu.assertNil(url:find(name, 1, true), name)
+    lu.assertNil(details:find(name, 1, true), name)
+  end
+  lu.assertEquals(WOW.errors, {})
+end

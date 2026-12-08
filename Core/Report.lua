@@ -259,7 +259,9 @@ end
 --   ... } }, the run's rolls index for index (open, shared and all-passed ones
 --   included), each roll = { item (the record's itemLink), bop (the record's
 --   bop, a boolean, or nil), read = { slot, stats, unread, unscored } or nil,
---   said, shared, done, rolling (= not done), players }. Players are numbered
+--   said, shared, done, rolling (= not done), players, master (true for a
+--   master-loot award, else absent; the record's looter is never read) }.
+--   Players are numbered
 --   per run by first appearance across its rolls; in a roll: the gains rows in
 --   order, then players found only in choices (by GUID), then the winner if
 --   not listed yet. Each player is { n,
@@ -293,8 +295,9 @@ end
 --   "Player 3: Warrior, Arms (guessed), +3.1%, can use, Need 87, won", with
 --   "gear not current" / "not inspected"; "+N players not included" and
 --   "gear not included for N players" when Fit trimmed; the item as read
---   ("Item as read: CHEST; SPELL_DAMAGE 12, STA 9; 2 lines not scored"); "no
---   snapshot" for a shared record; "still rolling" when open, else "no winner
+--   ("Item as read: CHEST; SPELL_DAMAGE 12, STA 9; 2 lines not scored");
+--   "Master loot (no roll)" for a master-loot award; "no snapshot" for a shared
+--   record; for any other roll, "still rolling" when open, else "no winner
 --   (everyone passed)" when no one won; "gear not recorded" for an unshared
 --   record without gear (saved before this change); then the data line (item:
 --   ItemCode of the link; addon, weights, build from context; slot, stats,
@@ -474,7 +477,7 @@ function Report.NamelessRun(run)
     rolls[i] = {
       item = text(record.itemLink), bop = flag(record.bop), read = namelessRead(record.read), said = said,
       shared = record.shared == true, done = record.done == true, rolling = record.done ~= true,
-      players = players,
+      players = players, master = record.master == true or nil,
     }
   end
   return { instance = text(run.instance), startedAt = finite(run.startedAt), token = text(run.token), gear = gear,
@@ -605,8 +608,11 @@ local function compose(past, roll, players, context, reason, plan)
   if left > 0 then lines[#lines + 1] = "+" .. plural(left, "player") .. " not included" end
   if gearLeft > 0 then lines[#lines + 1] = "gear not included for " .. plural(gearLeft, "player") end
   lines[#lines + 1] = readText(roll.read)
+  if roll.master then lines[#lines + 1] = "Master loot (no roll)" end
   if roll.shared then lines[#lines + 1] = "no snapshot (shared by another NeedSense user)" end
-  if roll.rolling then
+  if roll.master then
+    -- master-loot design 6.8: no one rolled or passed
+  elseif roll.rolling then
     lines[#lines + 1] = "still rolling"
   elseif not won then
     lines[#lines + 1] = "no winner (everyone passed)"

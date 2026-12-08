@@ -1143,3 +1143,203 @@ function TestEverySpec:test_rule2_never_where_some_assignment_absorbed()
   lu.assertEquals(bad, {})
   lu.assertTrue(absorbed >= 5, absorbed .. " runs with an absorbing assignment")
 end
+
+-- ===== Master loot: a bad award (master-loot design 4.2, 6.6) =====
+-- An award to a recipient who can use the item is rule 1 with him as roller.
+-- To one who cannot, it is bad when, under every assignment, each list has a
+-- first entry and every such entry passes Reputation.AwardReading (the
+-- recipient at 0, no armor tier). Each case checks the oracle (O.award) first.
+
+local function award(item, players, guid, data)
+  return NS.EverySpec.JudgeAward(item, players, guid, data or F.data, CTX)
+end
+
+-- Plate chest STR 30 + STA 10, a mage who cannot wear it, and a warrior whose
+-- chest is the same stats `gain` percent worse: Protection (STA, STR) and
+-- Fury (STR) both gain `gain`, under every source (the old item is scaled).
+local function plateAward(gain, warriorOverrides, chestOverrides)
+  local o = { name = "Plate Chest", link = "[Plate Chest]", slot = "CHEST", armorType = "PLATE",
+    stats = { STR = 30, STA = 10 } }
+  for k, v in pairs(chestOverrides or {}) do o[k] = v end
+  local item = F.item(o)
+  local mage = F.player({ guid = "m", name = "Mage" })
+  local w = { guid = "w", name = "Warrior", class = "WARRIOR", lootSpec = "WARRIOR_FURY",
+    equipped = { CHEST = worn("CHEST", item.stats, gain) } }
+  for k, v in pairs(warriorOverrides or {}) do w[k] = v end
+  return item, { mage, F.player(w) }
+end
+
+local function assertUnusable(off, name, gain)
+  lu.assertEquals(off.type, "BIGGER_UPGRADE")
+  lu.assertEquals(off.why, "unusable")
+  lu.assertEquals(off.rollerGain, 0)
+  lu.assertIs(off.won, false)
+  lu.assertEquals(off.specSource, "every")
+  lu.assertEquals(off.time, 1000)
+  lu.assertEquals(off.instance, "Test Keep")
+  lu.assertEquals(off.best.name, name)
+  lu.assertAlmostEquals(off.best.gainPct, gain, 1e-6)
+end
+
+function TestEverySpec:test_award_non_user_tier1_best()
+  local item, players = plateAward(30)
+  local o = oracle().award(item, players, "m")
+  -- shape: the mage cannot use plate; both warrior specs lead both lists at +30
+  lu.assertFalse(NS.Eligibility.CanUse(players[1], item, F.data))
+  lu.assertEquals(NS.Eligibility.Tier(players[2], item, F.data), 1)
+  lu.assertEquals(#o.results, 2)
+  for _, r in ipairs(o.results) do
+    lu.assertEquals(r.spec.player.name, "Warrior")
+    lu.assertAlmostEquals(r.spec.gainPct, 30, 1e-6)
+    lu.assertTrue(r.pass)
+  end
+  lu.assertTrue(o.bad)
+  local off = award(item, players, "m")
+  assertUnusable(off, "Warrior", 30)
+  lu.assertEquals(off.itemName, "Plate Chest")
+  lu.assertEquals(off.itemLink, "[Plate Chest]")
+  lu.assertEquals(off.best.class, "WARRIOR")
+  lu.assertEquals(off.best.specId, oracle().awardEvidence(o).specId)
+end
+
+function TestEverySpec:test_award_non_user_tier2_best()
+  local item, players = plateAward(30, nil, { name = "Mail Chest", link = "[Mail Chest]", armorType = "MAIL" })
+  local o = oracle().award(item, players, "m")
+  lu.assertEquals(NS.Eligibility.Tier(players[2], item, F.data), 2)
+  lu.assertEquals(#o.results, 2)
+  for _, r in ipairs(o.results) do lu.assertEquals(r.spec.tier, 2) end
+  lu.assertTrue(o.bad)
+  assertUnusable(award(item, players, "m"), "Warrior", 30)
+end
+
+function TestEverySpec:test_award_non_user_nobody_at_15()
+  local item, players = plateAward(12)
+  local o = oracle().award(item, players, "m")
+  lu.assertEquals(#o.results, 2)
+  lu.assertAlmostEquals(o.results[1].spec.gainPct, 12, 1e-6)
+  lu.assertFalse(o.bad)
+  lu.assertNil(award(item, players, "m"))
+end
+
+function TestEverySpec:test_award_non_user_empty_list_somewhere()
+  -- Stamina only: Protection gains 30, Fury values no stamina, so the
+  -- assignment with the warrior as Fury leaves both lists empty.
+  local item, players = plateAward(30, nil, { stats = { STA = 40 } })
+  local o = oracle().award(item, players, "m")
+  lu.assertEquals(#o.results, 2)
+  local empty, passed = 0, 0
+  for _, r in ipairs(o.results) do
+    if r.spec == nil then empty = empty + 1 end
+    if r.pass then passed = passed + 1 end
+  end
+  lu.assertEquals(empty, 1)
+  lu.assertEquals(passed, 1)
+  lu.assertFalse(o.bad)
+  lu.assertNil(award(item, players, "m"))
+end
+
+-- The build list is judged too. The warrior stacks INT (old chest and three
+-- more pieces), which neither warrior spec scores: build INT, weight 1.0. By
+-- spec the chest is +30 under both specs (INT unweighted); by build the old
+-- chest gains 4.2: Fury 30 against 30/1.3 + 4.2 -> +9.98, Protection 25
+-- against 25/1.3 + 4.2 -> +6.70. Real entries, both under 15.
+function TestEverySpec:test_award_non_user_build_reading_blocks()
+  local item, players = plateAward(30)
+  local w = players[2]
+  w.equipped.CHEST = F.item({ slot = "CHEST", name = "Old CHEST",
+    stats = { STR = 30 / 1.3, STA = 10 / 1.3, INT = 4.2 } })
+  for _, slot in ipairs({ "HEAD", "NECK", "BACK" }) do
+    w.equipped[slot] = F.item({ slot = slot, name = "Old " .. slot, stats = { INT = 10 } })
+  end
+  local o = oracle().award(item, players, "m")
+  lu.assertEquals(#o.results, 2)
+  for _, r in ipairs(o.results) do
+    lu.assertEquals(NS.Build.Detect(w, r.spec.specId, F.data).stat, "INT")
+    lu.assertAlmostEquals(r.spec.gainPct, 30, 1e-6)
+    lu.assertTrue(NS.Reputation.AwardReading(r.spec, F.data, 5))
+    lu.assertTrue(r.build.gainPct > 5 and r.build.gainPct < 15, tostring(r.build.gainPct))
+    lu.assertFalse(r.pass)
+  end
+  lu.assertFalse(o.bad)
+  lu.assertNil(award(item, players, "m"))
+end
+
+function TestEverySpec:test_award_non_user_low_agreement()
+  -- One source per warrior spec (the agreement fallback); Fury's agreement low.
+  local data = F.singleSource(F.clone(F.data), "WARRIOR_PROTECTION", "WARRIOR_FURY")
+  local item, players = plateAward(30)
+  -- control: high agreement on both -> bad
+  lu.assertTrue(oracle(data).award(item, players, "m").bad)
+  lu.assertNotNil(award(item, players, "m", data))
+  data.Specs.WARRIOR_FURY.agreement = "low"
+  local o = oracle(data).award(item, players, "m")
+  lu.assertEquals(#o.results, 2)
+  lu.assertFalse(o.bad)
+  lu.assertNil(award(item, players, "m", data))
+end
+
+function TestEverySpec:test_award_user_is_rule1()
+  -- Cloth robe SD 100: the mage gains +2, the warlock +22. The mage can use it.
+  local robe = F.item({ name = "Robe", link = "[Robe]", slot = "CHEST", armorType = "CLOTH",
+    stats = { SPELL_DAMAGE = 100 } })
+  local mage = F.player({ guid = "m", name = "Mage", equipped = { CHEST = worn("CHEST", robe.stats, 2) } })
+  local lock = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION",
+    equipped = { CHEST = worn("CHEST", robe.stats, 22) } })
+  local players = { mage, lock }
+  local rule1 = judge(robe, players, "m").rule1
+  lu.assertNotNil(rule1)
+  lu.assertEquals(award(robe, players, "m"), rule1)
+  -- the warlock as recipient: nobody else gains enough
+  lu.assertEquals(award(robe, players, "w"), judge(robe, players, "w").rule1)
+end
+
+function TestEverySpec:test_award_recipient_absent_or_incomplete()
+  local item, players = plateAward(30)
+  lu.assertNil(award(item, players, "nobody"))
+  lu.assertNil(award(item, players, nil))
+  local _, unchecked = plateAward(30, { inspected = false })
+  lu.assertFalse(oracle().award(item, unchecked, "m").bad)
+  lu.assertNil(award(item, unchecked, "m"))
+end
+
+-- 300 seeded groups of 2 to 5 players, each with one player added who cannot
+-- use the item (none for an item every class can use); every player tried as
+-- recipient: JudgeAward gives rule 1's answer for a user and O.award's for a
+-- non-user, with O.awardEvidence's best. The floors keep each arm from
+-- passing empty (observation 497).
+function TestEverySpec:test_judge_award_equals_oracle_on_generated_groups()
+  local O = oracle()
+  local groups = O.groups(20261207, 300, F.data, { minPlayers = 2, maxPlayers = 5, nonUser = true })
+  local bad, userBad, nonUserBad, nonUserGood = {}, 0, 0, 0
+  for g, grp in ipairs(groups) do
+    local item, players = grp.item, grp.players
+    for _, p in ipairs(players) do
+      local where = ("group %d (%s), recipient %s"):format(g, item.slot, p.guid)
+      local got = NS.EverySpec.JudgeAward(item, players, p.guid, F.data, CTX)
+      if NS.Eligibility.CanUse(p, item, F.data) then
+        local want = O.judge(item, players, p.guid, CTX).rule1
+        if (got ~= nil) ~= want then bad[#bad + 1] = where .. ": user, judge " .. tostring(got ~= nil) end
+        if want then userBad = userBad + 1 end
+      else
+        local o = O.award(item, players, p.guid)
+        if (got ~= nil) ~= o.bad then bad[#bad + 1] = where .. ": non-user, judge " .. tostring(got ~= nil) end
+        if o.bad then
+          nonUserBad = nonUserBad + 1
+          local e = O.awardEvidence(o)
+          local a, b = got and got.best.gainPct, e.gainPct
+          local sameGain = (a == nil and b == nil) or (a ~= nil and b ~= nil and math.abs(a - b) <= 1e-9)
+          if got and not (got.best.name == e.player.name and sameGain and got.best.emptySlot == e.emptySlot) then
+            bad[#bad + 1] = ("%s: best %s %s, oracle %s %s"):format(where, got.best.name, got.best.gainPct,
+              e.player.name, e.gainPct)
+          end
+        else
+          nonUserGood = nonUserGood + 1
+        end
+      end
+    end
+  end
+  lu.assertEquals(bad, {})
+  lu.assertTrue(nonUserBad >= 10, nonUserBad .. " bad awards to non-users")
+  lu.assertTrue(nonUserGood >= 10, nonUserGood .. " awards to non-users that are not bad")
+  lu.assertTrue(userBad >= 10, userBad .. " bad awards to users")
+end

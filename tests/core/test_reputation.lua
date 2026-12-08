@@ -3061,3 +3061,68 @@ function TestReputation:test_run_add_fires_two_specs_and_keeps_r56()
   run2:Add(sham, blade, F.data, ctx)
   lu.assertEquals(run2.sets["s"] ~= nil, not unmeasured)
 end
+
+-- ===== Master loot: the award reading (master-loot design 4.2, 6.6) =====
+-- The recipient of an award cannot use the item and counts as gaining 0, so
+-- rule 1's conditions are read on the entry alone. Unless a test says so, the
+-- warlock's spec has one source (the fallback path: agreement and the margin
+-- passed in) and high agreement.
+
+local function oneSource()
+  return F.singleSource(F.clone(F.data), "WARLOCK_AFFLICTION")
+end
+
+-- The warlock's spec-list entry for the robe, worn gear `gain` percent worse.
+local function awardEntry(gain, data)
+  return eval(chest(), { lock(gain) }, data).bySpec[1]
+end
+
+function TestReputation:test_award_reading_big_gain()
+  local data = oneSource()
+  local e = awardEntry(22, data)
+  lu.assertFalse(NS.Rank.UsesSources("WARLOCK_AFFLICTION", data))
+  near(e.gainPct, 22)
+  lu.assertTrue(R().AwardReading(e, data, 5))
+  -- the margin is read: 22 points is not more than a 25-point one
+  lu.assertFalse(R().AwardReading(e, data, 25))
+end
+
+function TestReputation:test_award_reading_under_15()
+  local data = oneSource()
+  local e = awardEntry(14, data)
+  near(e.gainPct, 14)
+  lu.assertFalse(R().AwardReading(e, data, 5))
+end
+
+function TestReputation:test_award_reading_low_agreement()
+  local data = oneSource()
+  data.Specs.WARLOCK_AFFLICTION.agreement = "low"
+  local e = awardEntry(22, data)
+  near(e.gainPct, 22)
+  lu.assertFalse(R().AwardReading(e, data, 5))
+end
+
+function TestReputation:test_award_reading_sources_use_gain_low()
+  -- F.data's Affliction has two sources: the range's low end must reach 15
+  -- too, with the base margin, whatever margin is passed in.
+  local e = awardEntry(22, F.data)
+  lu.assertTrue(NS.Rank.UsesSources("WARLOCK_AFFLICTION", F.data))
+  near(e.gainPct, 22)
+  e.gainLow = 12
+  lu.assertFalse(R().AwardReading(e, F.data, 5))
+  e.gainLow = 16
+  lu.assertTrue(R().AwardReading(e, F.data, 5))
+  lu.assertTrue(R().AwardReading(e, F.data, 25))
+end
+
+function TestReputation:test_award_reading_empty_slot()
+  local data = oneSource()
+  local w = F.player({ guid = "w", name = "Lock", class = "WARLOCK", lootSpec = "WARLOCK_AFFLICTION", equipped = {} })
+  local e = eval(chest(), { w }, data).bySpec[1]
+  lu.assertTrue(e.emptySlot)
+  lu.assertTrue(R().AwardReading(e, data, 5))
+end
+
+function TestReputation:test_award_reading_nil()
+  lu.assertFalse(R().AwardReading(nil, F.data, 5))
+end

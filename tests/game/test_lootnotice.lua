@@ -414,3 +414,29 @@ function TestLootNotice:test_notice_carries_fallback_text()
   WOW.advance(ns.Defaults.recapSettleSec + 1)
   lu.assertEquals(noticesOf(), { "|T" .. ns.ICONS.loot .. ":14|t |cff9a9cffNeedSense|r Celebras the Cursed: 1 item, 0 to you. (/ns loot)" })
 end
+
+-- A master-loot award (master-loot design 6.4) after a boss kill has no encounter: it is not one of that boss's items.
+-- The leave notice counts it as an item; a master looter's mark on it is not a Need roll marked.
+function TestLootNotice:test_boss_notice_leaves_out_awards()
+  local CLOAK_CHAT = chatLink(70011, "Thornweave Cloak")
+  WOW.items[CLOAK_CHAT] = { name = "Thornweave Cloak", quality = 3, minLevel = 50, equipLoc = "INVTYPE_CLOAK",
+    classID = 4, subclassID = 1, bindType = 1, lines = { "Thornweave Cloak", "Binds when picked up" } }
+  WOW.fire("PLAYER_ENTERING_WORLD") -- inside
+  WOW.fire("ENCOUNTER_END", 425, "Celebras the Cursed", 1, 5, 1)
+  bossRoll(1, 100, PANTS, 425)
+  WOW.lootMethod = { method = 2, party = 1 } -- Zed gives the cloak to Leaf
+  WOW.fire("CHAT_MSG_LOOT", "You receive loot: " .. CLOAK_CHAT .. ".", "", "", "", "", "", 0, 0, "", 0, 7, SELF)
+  WOW.advance(self.settle + 1)
+  local rolls = NeedSenseDB.loot.runs[1].rolls
+  lu.assertEquals(#rolls, 2)
+  lu.assertIs(rolls[2].master, true, "control: the award is in the run")
+  lu.assertEquals(noticesOf(),
+    { lineWith(self, "Celebras the Cursed: 1 item, 0 to you. " .. self.ns.LootNotice.Link()) })
+  rolls[2].marks = { [ZED] = { type = "BIGGER_UPGRADE", rollerGain = 0, asLooter = true,
+    best = { name = "Kaelith", gainPct = 30 } } }
+  WOW.printed = {}
+  WOW.zone.instance, WOW.zone.name = nil, "Desolace"
+  WOW.fire("PLAYER_ENTERING_WORLD")
+  lu.assertEquals(noticesOf(), { lineWith(self, "Left Maraudon: 2 items, 1 to you. " .. self.ns.LootNotice.Link()) })
+  lu.assertEquals(WOW.errors, {})
+end

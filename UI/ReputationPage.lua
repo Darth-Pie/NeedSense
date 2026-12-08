@@ -12,7 +12,8 @@ local _, ns = ...
 --   name. points is nil for a player with a note and no active offense. offenses: newest first, each with `index`, its
 --   position in the store (what RepStore.Pardon takes; never the display position), and
 --   text = "<itemName>: " .. Format.MarkText(offense) .. " . <Mon d> . <instance> . won|lost" (no "<itemName>: " when
---   the offense has no item name).
+--   the offense has no item name). A master looter's offense (asLooter, master-loot design 6.7) ends ". master loot"
+--   in place of won|lost, and its mark text starts "As master looter: ".
 -- Lines(entry) -> { text, ... }: the note's text (when there is a note), then each active offense's evidence text, newest
 --   first. The Model's offense texts and the Group page's hover list come from the same formatting.
 -- Pardon(guid, index) -> bool: deletes that one offense, no confirmation. A player left with no offense and no note goes
@@ -49,6 +50,7 @@ local L = {
   noNote = "Type a note first.",
   noMembers = "Target a player, or join a group, to add a note.",
   secretTarget = "Can't read your target during combat. Add the note after the fight.",
+  masterLoot = "master loot",
 }
 
 local function now()
@@ -75,8 +77,9 @@ end
 local function offenseText(o)
   local instance = type(o.instance) == "string" and o.instance ~= "" and o.instance or L.unknown
   local item = type(o.itemName) == "string" and o.itemName ~= "" and (o.itemName .. ": ") or ""
-  return item .. ns.Format.MarkText(o) .. L.dot .. dateText(o.time) .. L.dot .. instance .. L.dot
-    .. (o.won and L.won or L.lost)
+  local outcome = o.won and L.won or L.lost
+  if o.asLooter then outcome = L.masterLoot end -- the master looter gave it away: no won or lost
+  return item .. ns.Format.MarkText(o) .. L.dot .. dateText(o.time) .. L.dot .. instance .. L.dot .. outcome
 end
 
 local function noteText(note) return L.note:format(note) end

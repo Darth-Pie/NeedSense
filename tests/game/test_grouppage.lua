@@ -474,6 +474,32 @@ function TestGroupPage:test_rep_cell_text_and_colour()
   lu.assertEquals(WOW.state(rows[GROM].rep).textColor, { skin.color("dim") })
 end
 
+-- Master loot (master-loot design 6.7): an active offense as master looter adds " ML" to the cell, warned or dim; a
+-- faded one does not.
+function TestGroupPage:test_rep_cell_ml()
+  loadStore(self)
+  local function looter(guid, ago)
+    local offense = { type = "BIGGER_UPGRADE", rollerGain = 2, best = { name = "Zed", gainPct = 22 }, won = true,
+      asLooter = true, time = self.t - ago, instance = "Maraudon", itemName = "Robe of Embers" }
+    lu.assertTrue(self.ns.RepStore.Record(NeedSenseDB.reputation, guid, "Name " .. guid, "SHAMAN", offense, self.t))
+  end
+  looter(GROM, 3 * DAY)
+  record(self, GROM, 2 * DAY, true)
+  record(self, GROM, DAY, true) -- 3 points: warns
+  looter(KAEL, DAY)             -- 1 point: dim
+  looter(ABE, 95 * DAY)         -- faded
+  record(self, ABE, DAY, true)
+  local rows = rowsByGuid(self.ns.GroupPage.Model())
+  lu.assertEquals(rows[GROM].rep, WARN .. " 3 ML")
+  lu.assertTrue(rows[GROM].repWarn)
+  lu.assertEquals(#rows[GROM].repLines, 3)
+  lu.assertEquals(rows[KAEL].rep, "1 ML")
+  lu.assertFalse(rows[KAEL].repWarn)
+  lu.assertEquals(rows[ABE].rep, "1")
+  self.ns.Hub.Show("Group")
+  lu.assertEquals(rowsShown()[GROM].rep:GetText(), WARN .. " 3 ML")
+end
+
 function TestGroupPage:test_rep_hover_lists_the_evidence_lines()
   loadStore(self)
   record(self, GROM, 2 * DAY, true, "Old Robe")

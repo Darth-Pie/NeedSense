@@ -1,8 +1,10 @@
 local _, ns = ...
 
--- Parses the CHAT_MSG_LOOT lines of a group-loot roll (design 6.3). Pure: the
--- patterns are built once from the client's LOOT_ROLL_* global strings, and
--- Parse is a function of one line and those patterns.
+-- Parses the CHAT_MSG_LOOT lines of a group-loot roll (design 6.3), and the
+-- "receives loot" lines a master-loot award prints (kind "receive", from
+-- LOOT_ITEM and LOOT_ITEM_SELF; master-loot design 6.4). Pure: the patterns are
+-- built once from the client's global strings, and Parse is a function of one
+-- line and those patterns.
 --
 -- Every roll line the client sends is "|HlootHistory:<handle>|h[Loot]|h: <the
 -- global string, filled in>". The link is removed (its handle is kept) and the
@@ -28,6 +30,9 @@ local SPECS = {
   { global = "LOOT_ROLL_ROLLED_NEED", kind = "rollNeed", self = false, roles = { "roll", "item", "name" } },
   { global = "LOOT_ROLL_ROLLED_GREED", kind = "rollGreed", self = false, roles = { "roll", "item", "name" } },
   { global = "LOOT_ROLL_WON", kind = "won", self = false, roles = { "name", "item" } },
+  -- master loot (master-loot design 6.4): who received an item, after every roll form
+  { global = "LOOT_ITEM_SELF", kind = "receive", self = true, roles = { "item" } },
+  { global = "LOOT_ITEM", kind = "receive", self = false, roles = { "name", "item" } },
 }
 
 local MAGIC = "[%^%$%(%)%%%.%[%]%*%+%-%?]"

@@ -262,6 +262,82 @@ function TestFormat:test_mark_text_forms()
   lu.assertEquals(M({ type = "TWO_SPECS" }), "Needed for two specs in one run")
 end
 
+-- ===== Master loot: the master looter's mark and warning (master-loot design 6.7) =====
+
+-- Every master-looter form, in MarkText's order of checks.
+local function looterMarks()
+  local best = { name = "Kaelith", gainPct = 21.6 }
+  return {
+    { { type = "BIGGER_UPGRADE", asLooter = true, best = { name = "Kaelith", emptySlot = true, zeroCurrent = true } },
+      "As master looter: gave it away over Kaelith's item with no useful stats" },
+    { { type = "BIGGER_UPGRADE", asLooter = true, best = { name = "Kaelith", emptySlot = true } },
+      "As master looter: gave it away over Kaelith's empty slot" },
+    { { type = "BIGGER_UPGRADE", asLooter = true, rollerGain = 0, best = best, why = "unusable" },
+      "As master looter: gave it to a player who can't use it while Kaelith gained at least +22%" },
+    { { type = "BIGGER_UPGRADE", asLooter = true, rollerGain = 1.6, best = best, why = "armor" },
+      "As master looter: gave lighter armor away while Kaelith, who wears it, gained at least +22%" },
+    { { type = "BIGGER_UPGRADE", asLooter = true, rollerGain = 1.6, best = best, why = "fit" },
+      "As master looter: gave a poor fit for the receiver's class while Kaelith gained at least +22%" },
+    { { type = "BIGGER_UPGRADE", asLooter = true, rollerGain = 1.6, best = best },
+      "As master looter: gave it to a player gaining at most +2% while Kaelith gained at least +22%" },
+    { { type = "BIGGER_UPGRADE", asLooter = true, best = best },
+      "As master looter: gave it away while Kaelith gained at least +22%" },
+    { { type = "BIGGER_UPGRADE", asLooter = true },
+      "As master looter: gave it away while someone gained at least +0%" },
+  }
+end
+
+function TestFormat:test_mark_text_as_master_looter()
+  for _, case in ipairs(looterMarks()) do
+    lu.assertEquals(ns.Format.MarkText(case[1]), case[2])
+  end
+end
+
+local function looterWarnings()
+  local now = 1010 * DAY
+  local W = function(o) return ns.Format.Warning("Grok", entry(o), now, dateFn) end
+  return {
+    { W({ offense({ asLooter = true, why = "unusable", rollerGain = 0 }) }),
+      "Grok's past loot: as master looter, gave Gutgore Ripper away over an upgrade of at least +22% (Nov 12)"
+        .. ". /ns rep" },
+    { W({ offense({ asLooter = true, best = { emptySlot = true, zeroCurrent = true } }) }),
+      "Grok's past loot: as master looter, gave Gutgore Ripper away over someone's item with no useful stats"
+        .. " (Nov 12). /ns rep" },
+    { W({ offense({ asLooter = true, best = { emptySlot = true } }) }),
+      "Grok's past loot: as master looter, gave Gutgore Ripper away over someone's empty slot (Nov 12). /ns rep" },
+    { W({ offense({ asLooter = true }), offense({ type = "TWO_SPECS", time = 990 * DAY }) }),
+      "Grok's past loot: as master looter, gave Gutgore Ripper away over an upgrade of at least +22% (Nov 12)"
+        .. " and 1 other. /ns rep" },
+  }
+end
+
+function TestFormat:test_warning_as_master_looter()
+  for _, case in ipairs(looterWarnings()) do
+    lu.assertEquals(case[1], case[2])
+  end
+end
+
+function TestFormat:test_master_looter_texts_avoid_loaded_words()
+  local texts = {}
+  for _, case in ipairs(looterMarks()) do texts[#texts + 1] = ns.Format.MarkText(case[1]) end
+  for _, case in ipairs(looterWarnings()) do texts[#texts + 1] = case[1] end
+  lu.assertEquals(#texts, 12)
+  for _, s in ipairs(texts) do
+    lu.assertEquals(type(s), "string")
+    for _, word in ipairs({ "ninja", "blacklist", "unfair", "caught", "flagged" }) do
+      lu.assertNil(s:lower():find(word, 1, true), word .. " in: " .. s)
+    end
+  end
+end
+
+-- A Need's mark and warning keep their wording beside the master-looter forms.
+function TestFormat:test_need_texts_unchanged()
+  lu.assertEquals(ns.Format.MarkText({ type = "BIGGER_UPGRADE", rollerGain = 1.6,
+    best = { name = "Kaelith", gainPct = 21.6 } }), "Needed at most +2% while Kaelith gained at least +22%")
+  lu.assertEquals(ns.Format.Warning("Grok", entry({ offense() }), 1010 * DAY, dateFn),
+    "Grok's past rolls: Needed Gutgore Ripper over an upgrade of at least +22% (Nov 12). /ns rep")
+end
+
 -- ===== Task 18: poor stat fit note (design 5.4) =====
 
 function TestFormat:test_poor_fit_suffix_exact_and_last()

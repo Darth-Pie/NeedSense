@@ -34,6 +34,15 @@ function TestDefaults:test_defaults_recap_keys()
   lu.assertEquals(NS.Defaults.recapMaxRolls, 200)
 end
 
+-- Master loot: links per advice line, the advice's repeat window, and how long
+-- an award line may follow the advice (master-loot design).
+function TestDefaults:test_defaults_master_loot_keys()
+  lu.assertEquals(NS.Defaults.mlLinksPerLine, 4)
+  lu.assertEquals(NS.Defaults.mlAdviceRepeatSec, 600)
+  lu.assertEquals(NS.Defaults.mlReceivedSec, 60)
+  lu.assertEquals(NS.Defaults.mlRepeatSec, 2) -- final review I3: the same receive line printed again
+end
+
 function TestDefaults:test_fixtures()
   lu.assertEquals(type(F.player{}.equipped), "table")
   lu.assertEquals(F.data.Specs.MAGE_FROST.class, "MAGE")

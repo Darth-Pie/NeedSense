@@ -298,6 +298,35 @@ function TestFake:test_build_info_and_locale()
   lu.assertEquals(GetLocale(), "enUS")
 end
 
+-- Master loot: the loot method, the threshold, the loot window's slots and the
+-- receive-loot strings, each set by the test and reset to its default.
+function TestFake:test_master_loot_api_defaults_and_reset()
+  lu.assertEquals(WOW.lootMethod, { method = "group" })
+  lu.assertEquals({ C_PartyInfo.GetLootMethod() }, { "group" })
+  WOW.lootMethod = { method = "master", party = 0, raid = 3 }
+  lu.assertEquals({ C_PartyInfo.GetLootMethod() }, { "master", 0, 3 })
+  lu.assertEquals(GetLootThreshold(), 2)
+  WOW.lootThreshold = 4
+  lu.assertEquals(GetLootThreshold(), 4)
+  lu.assertEquals(GetNumLootItems(), 0)
+  WOW.lootSlots = { "|Hitem:1|h[A]|h", false, "|Hitem:2|h[B]|h" }
+  lu.assertEquals(GetNumLootItems(), 3)
+  lu.assertEquals(GetLootSlotLink(1), "|Hitem:1|h[A]|h")
+  lu.assertNil(GetLootSlotLink(2))
+  lu.assertEquals(GetLootSlotLink(3), "|Hitem:2|h[B]|h")
+  lu.assertEquals(LOOT_ITEM, "%s receives loot: %s.")
+  lu.assertEquals(LOOT_ITEM_SELF, "You receive loot: %s.")
+  C_PartyInfo, GetLootThreshold, GetNumLootItems, LOOT_ITEM = nil, nil, nil, nil
+  WOW.reset()
+  lu.assertEquals(WOW.lootMethod, { method = "group" })
+  lu.assertEquals(WOW.lootThreshold, 2)
+  lu.assertEquals(WOW.lootSlots, {})
+  lu.assertEquals({ C_PartyInfo.GetLootMethod() }, { "group" })
+  lu.assertEquals(GetLootThreshold(), 2)
+  lu.assertEquals(GetNumLootItems(), 0)
+  lu.assertEquals(LOOT_ITEM, "%s receives loot: %s.")
+end
+
 -- Report box (Task 5): an edit box's letter limit is recorded, and read back.
 function TestFake:test_edit_box_max_letters_is_recorded()
   local box = CreateFrame("EditBox")

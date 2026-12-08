@@ -24,6 +24,10 @@ local _, ns = ...
 --   optional `deadline` (a GetTime() value: the roll's end, P49) has passed.
 --   With key nil and not the announcer: nothing. true only if sent in the call.
 --   Each line is sent under pcall; an error doesn't stop the other lines.
+-- PostOwn(lines, key) -> bool (master-loot design 6.3): the master looter's own
+--   advice as its loot window opens. Needs Defaults.announce on, a group channel
+--   and lines; false when another sender's line holding key was seen (the same
+--   match as Post); else sends every line now: no election, no backup.
 -- IntroIfNeeded() -> bool. Posts Format.Intro() once per session (key nil)
 --   when Defaults.introLine is on; marks Session().introDone only when sent.
 --
@@ -32,6 +36,8 @@ local _, ns = ...
 -- someone else). Our own lines never suppress our own posts. Another sender's
 -- Format.Intro() line marks our session's intro done, so our HERE says 1.
 -- A name needle under 3 bytes ("[]") is never used.
+-- OnSeen(fn): fn(text) for each line the guard records, under pcall (an error goes
+-- to the error handler). Game/MasterLoot.lua notes the items such a line holds.
 -- Healing (P44): such a line from a roster GUID that isn't a known peer makes it a
 -- peer (subject to MAX_PEERS) and re-sends HELLO, at most once per announceSeenSec,
 -- so a lost HELLO/HERE costs one double post, not a split election for the run.
@@ -291,6 +297,21 @@ function Announce.Post(lines, key, deadline)
   return false
 end
 
+function Announce.PostOwn(lines, key)
+  if not ns.Defaults.announce then return false end
+  local channel = Announce.Channel()
+  if not channel then return false end
+  if type(lines) ~= "table" or #lines == 0 then return false end
+  if key ~= nil and wasSeen(needlesFor(key)) then return false end
+  return sendLines(lines, channel)
+end
+
+local seenHandlers = {}
+
+function Announce.OnSeen(fn)
+  if type(fn) == "function" then seenHandlers[#seenHandlers + 1] = fn end
+end
+
 function Announce.IntroIfNeeded()
   if not ns.Defaults.introLine then return false end
   local session = ns.Roster.Session()
@@ -388,6 +409,10 @@ local function onGroupChat(text, ...)
   local now = GetTime()
   pruneSeen(now)
   seen[#seen + 1] = { text = text, at = now }
+  for _, fn in ipairs(seenHandlers) do
+    local ok, err = pcall(fn, text)
+    if not ok then geterrorhandler()(err) end
+  end
   -- P44: a roster member we didn't know runs NeedSense: a HELLO or HERE was lost.
   -- Count them, and say HELLO again (at most once per announceSeenSec) so their
   -- client learns of us too; its HERE answer is ignored as usual.

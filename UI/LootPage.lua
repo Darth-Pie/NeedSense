@@ -19,12 +19,16 @@ local _, ns = ...
 --   F2: rebuilding every past roll on each redraw cost 18 ms a call at 5 x 50 rolls x 40 players). A past roll is
 --   drawn like a current one with "Player N" for every name and no marks (a copy has none, and no boss either, so its
 --   rolls are not split into sections).
---   roll = { item = link, itemName, said, winner = { name, choice, roll, gainText } | nil, result, done, marks = { { name,
---   text } }, others, report }. report = { record } for a current-run roll (the Report link gives the record to
---   ReportBox.OpenRecord, which finds it in LootLog.Runs() and reports Report.NamelessRun(its run)'s roll at its index,
---   on the click and again on each Make link: NamelessRun keeps a run's rolls index for index), or { past = the copy,
---   index } for a past one (reported while the copy is still in LootLog.Past()). A roll or copy that has left the log
---   by the click opens nothing.
+--   roll = { item = link, itemName, said, winner = { name, choice, roll, gainText, master } | nil, result, done,
+--   marks = { { name, text } }, others, report }. master (master-loot design 6.6): "self" for a master-loot award
+--   the looter gave to themselves, "award" for any other (a past copy keeps only that it was one, so its awards are
+--   all "award"), nil for a roll. The row reads "<name> . master loot . <gain>" ("master loot, to themselves" for
+--   "self"), CopyText "<name> (master loot, <gain>)"; PostLines are the same as for a roll. A bad award's mark is the
+--   master looter's, under their name, as any mark. report = { record } for a current-run roll (the Report link
+--   gives the record to ReportBox.OpenRecord, which finds it in LootLog.Runs() and reports Report.NamelessRun(its
+--   run)'s roll at its index, on the click and again on each Make link: NamelessRun keeps a run's rolls index for
+--   index), or { past = the copy, index } for a past one (reported while the copy is still in LootLog.Past()). A
+--   roll or copy that has left the log by the click opens nothing.
 --   said: "NeedSense: <the advice's first line, shortened>", never worded as if it was said in chat (the log keeps the
 --   advice even when it was not posted), for a BoE item as for a BoP one (owner decision 2026-12-07); nil without
 --   advice.
@@ -87,6 +91,8 @@ local L = {
   report = "Report",
   pastRuns = "Past runs (%d)",
   player = "Player %s",
+  masterLoot = "master loot",
+  masterSelf = "master loot, to themselves",
 }
 
 local MAX_LINE = 254   -- chat takes 255 bytes
@@ -157,12 +163,22 @@ local function winnerOf(record, by)
   local guid = record.winner
   if not guid then return nil end
   local c = record.choices and record.choices[guid]
+  local master
+  if record.master then master = record.looter == guid and "self" or "award" end
   return {
     name = nameOf(record, guid, by),
     choice = c and c.choice or nil,
     roll = c and c.roll or nil,
     gainText = gainText(by[guid]),
+    master = master,
   }
+end
+
+-- "master loot" or "master loot, to themselves" for an award's winner, nil for a roll's.
+local function masterText(w)
+  if w.master == "self" then return L.masterSelf end
+  if w.master then return L.masterLoot end
+  return nil
 end
 
 -- Every other player's gain with their choice when known ("Kaelith +22% (Need)"): an empty slot first, then the biggest
@@ -317,7 +333,7 @@ local function pastRecord(roll)
     end
   end
   return { itemLink = roll.item, bop = roll.bop, said = roll.said, done = roll.done, choices = choices, gains = gains,
-    winner = winner }
+    winner = winner, master = roll.master }
 end
 
 -- The rows of a past copy, its rolls in order (the row builder Model calls, through this table).
@@ -430,7 +446,7 @@ function LootPage.PostLines()
 end
 
 local function winnerCopy(w)
-  local detail = {}
+  local detail = { masterText(w) }
   local what = w.choice and L.choice[w.choice]
   if what then detail[#detail + 1] = what .. (w.roll and (" " .. w.roll) or "") end
   detail[#detail + 1] = w.gainText
@@ -643,7 +659,7 @@ end
 local function winnerLine(roll)
   local w = roll.winner
   if not w then return roll.result, "dim" end
-  local parts = { w.name }
+  local parts = { w.name, masterText(w) }
   local what = w.choice and L.choice[w.choice]
   if what then parts[#parts + 1] = what .. (w.roll and (" " .. w.roll) or "") end
   parts[#parts + 1] = w.gainText
