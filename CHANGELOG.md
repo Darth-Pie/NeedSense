@@ -2,10 +2,12 @@
 
 ## 0.2.0-dev
 
-First packaged build.
+First packaged build, and a work in progress: please use the **Report** link (below) on any roll
+that looks graded wrong.
 
-- Loot advice for Bind-on-Pickup group rolls: who the item suits best, "close call" when two
-  players are too close to call, or no clear upgrade. It is posted in party, raid or instance chat
+- Loot advice for group rolls on gear, Bind-on-Pickup and Bind-on-Equip alike: who the item suits
+  best, "close call" when two players are too close to call, or no clear upgrade (never posted for
+  a Bind-on-Equip item). It is posted in party, raid or instance chat
   under your name. When several group members run NeedSense, one copy posts.
 - A notice in your own chat, the first time you log in, that NeedSense posts in group chat and how
   to stop it. `/ns announce off` and `/ns announce on` turn posting off and on, and so does the
@@ -13,7 +15,7 @@ First packaged build.
 - Loot recap: a private record of every group roll in a dungeon run, on a page where you can read
   it, post a summary to the group, or copy it as text.
 - A minimap button with a right-click menu, and a window with Group, Loot and About pages.
-- `/ns test <item>` judges an item for you alone. `/ns set <name> <spec>`, or `!ns <spec>` typed in
+- `/ns test <item>` works out an item for your group and shows the result to you alone. `/ns set <name> <spec>`, or `!ns <spec>` typed in
   group chat by any member, sets the spec a player is rolling for.
 - Stat weights from Pawn Forever (MIT) are built in; see THIRD-PARTY-NOTICES.txt.
 - A **Report** link on every roll on the Loot page, and `/ns report`, to tell the maintainer that a
@@ -23,11 +25,22 @@ First packaged build.
   runs for 7 days, nameless ("Player N"), so a roll can be reported after you leave the group;
   **Clear** deletes them. A count of the links you make (20 a day per character) stays on your PC.
   The About page shows the issues page.
-- A private 90-day record of Need rolls that were unfair under every spec of the roller's class,
-  on by default. NeedSense warns only you, in your own chat, when such a player is in your group;
-  nothing from the record is ever posted in group chat or sent to other players. A "Track Need
-  rolls" switch in the minimap menu and `/ns rep on` / `/ns rep off` turn it on and off, and
-  `/ns rep clear` deletes it. A Reputation page lists the players, pardons one roll or a whole
-  player, adds a note of your own and clears everything, and the Group page has a Rep column.
-  The Loot page's orange marks now show the Need rolls NeedSense judged unfair, your own included; the record keeps only other players' rolls, and only while tracking is on. The first login with this
-  version prints a one-time notice about it.
+- A private 90-day record of Need rolls that went clearly against the loot under every spec of the
+  roller's class (a much bigger upgrade for someone else, no upgrade for anyone, or Needs for two
+  specs in one run), on by default. NeedSense tells only you, in your own chat, when such a player
+  is in your group; nothing from the record is ever posted in group chat or sent to other players.
+  A "Track Need rolls" switch in the minimap menu and `/ns rep on` / `/ns rep off` turn it on and
+  off, and `/ns rep clear` deletes it. The Reputation page lists the players, pardons one roll or a
+  whole player, adds a note of your own and clears everything, and the Group page has a Rep column.
+  The Loot page shows an orange line on each Need roll the record would note, your own included;
+  the record keeps only other players' rolls, and only while tracking is on. The first login with
+  this version prints a one-time notice about it.
+- Master loot (not yet tried in game). NeedSense still posts its advice: when the master looter
+  opens a boss's loot (their own copy posts), and when the master looter links an item in group
+  chat (one copy in the group posts). It covers every gear item at or above the loot threshold; a
+  Bind-on-Equip item gets a line only when someone gains from it. The Loot page lists each award
+  under **Other** with who received it and each player's gain. An award to a player who gains
+  little or nothing from the item, while another group member gains a lot more, is recorded under
+  the master looter: marked "master loot" on the Reputation page and in the line you see when they
+  join, and "ML" in the Group page's Rep column. The player who received the item is never
+  recorded, and an award the master looter gives to themselves never is.

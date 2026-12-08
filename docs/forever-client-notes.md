@@ -69,6 +69,7 @@ Findings from the live Forever client, one section per design section 8 row. Fil
 - **Finding:** 5-man dungeons use **Group Loot** with an Uncommon threshold: every green and blue drop opened a Need/Greed window. Raids were not observed.
 - **Evidence:** on joining the pug, `CHAT_MSG_SYSTEM` "Looting set to Group Loot." and "Loot threshold set to Uncommon.", with `PARTY_LOOT_METHOD_CHANGED`. Four roll windows followed in Maraudon. `C_PartyInfo.GetLootMethod` exists; the global `GetLootMethod` does not.
 - **Decision for Plan 2:** go. Plan 2 does not read the loot method: it advises on roll windows (`START_LOOT_ROLL`), which only group loot opens. The intro line (and the hidden HELLO) still go out under master loot; reading `C_PartyInfo.GetLootMethod` to skip them is parked for Plan 3 (design §12). Raid loot is still unknown: check it in a raid before v1 relies on raids; the master-loot fallback stands until then.
+- **Update (master-loot work, merged 2026-12-07):** NeedSense now reads `C_PartyInfo.GetLootMethod`, `GetLootThreshold` and `UnitIsVisible`. The first exists (above), but its returns under master loot have not been seen, and neither have the other two. Steps 1, 2 and 11 of [in-game-checklist-master-loot.md](in-game-checklist-master-loot.md) confirm them in game.
 
 ## #4
 

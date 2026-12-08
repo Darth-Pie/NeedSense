@@ -1,5 +1,8 @@
 # In-game check: the reputation tracker
 
+Master-loot awards recorded under the master looter have their own list:
+[in-game-checklist-master-loot.md](in-game-checklist-master-loot.md).
+
 For the branch that adds the reputation tracker (version `0.2.0-dev`). None of these steps has been run in game yet.
 Do the minimap list (`in-game-checklist-minimap.md`) first, and ideally the loot recap list
 (`in-game-checklist-loot-recap.md`): this one uses the menu, the Loot page and the Group page. Mark each step, and take a
