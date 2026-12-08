@@ -8,8 +8,8 @@ suggests: it never rolls and never hands out loot. The group still decides.
 
 > **A work in progress.** NeedSense is new, and it will take weeks or months of real groups to iron
 > out its rough edges. If a drop looks graded wrong, or anything misbehaves, please tell us: every
-> roll on the Loot page has a **Report** link, and `/ns report` covers everything else. See
-> [Reporting a problem](#reporting-a-problem).
+> roll on the Loot page has a **Report** link, and **Report a problem** at the top of the NeedSense
+> window (or `/ns report`) covers everything else. See [Reporting a problem](#reporting-a-problem).
 
 **It posts in group chat under your name, and this is on by default.** To stop it, right-click the
 minimap button and untick "Post advice in group chat", or type `/ns announce off`

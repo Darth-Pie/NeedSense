@@ -8,7 +8,8 @@ for anyone, and the group still decides.
 
 > **A work in progress.** NeedSense is new. Expect rough edges for weeks or months while real groups
 > use it, and please tell us when it gets something wrong: every roll on its Loot page has a
-> **Report** link, and `/ns report` covers everything else (see [Reporting a problem](#reporting-a-problem)).
+> **Report** link, and **Report a problem** at the top of its window (or `/ns report`) covers
+> everything else (see [Reporting a problem](#reporting-a-problem)).
 
 ## The problem it helps with
 
@@ -154,8 +155,8 @@ NeedSense will get things wrong while it is young, and reports are how it improv
   words, press **Make link**, copy it (Ctrl+C) and paste it into your browser. It opens a GitHub
   issue form already filled in with a short summary and the data needed to check the roll. Your five
   newest past runs stay on the Loot page for 7 days, so you can report after you leave the group.
-- **Anything else:** type `/ns report`, or open the issues page:
-  `https://github.com/Darth-Pie/NeedSense/issues`.
+- **Anything else:** click **Report a problem** at the top right of the NeedSense window (or type
+  `/ns report`), or open the issues page: `https://github.com/Darth-Pie/NeedSense/issues`.
 
 Opening the form needs a free GitHub account. The link carries no player names ("Player 1",
 "Player 2" and so on), and nothing is sent from the game: you choose whether to open the link and

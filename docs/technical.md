@@ -485,11 +485,11 @@ of their steps has been run in game yet.
 
 ## 7. Reporting a problem
 
-Each roll on the Loot page has a Report link, and `/ns report` opens the same box for any other
-problem. You type a few words, press Make link and paste the link into a browser, where it opens a
-filled-in issue form at `https://github.com/Darth-Pie/NeedSense` (a GitHub account is needed).
-Nothing is sent from the game: the addon only builds the link, and you choose whether to open and
-submit it.
+Each roll on the Loot page has a Report link, and the window's Report a problem link (top right,
+beside the X) or `/ns report` opens the same box for any other problem. You type a few words, press
+Make link and paste the link into a browser, where it opens a filled-in issue form at
+`https://github.com/Darth-Pie/NeedSense` (a GitHub account is needed). Nothing is sent from the
+game: the addon only builds the link, and you choose whether to open and submit it.
 
 The link carries no player names: players appear as "Player 1", "Player 2" and so on. Its data line
 holds the versions in use, the item as NeedSense read it and how many of its lines it could not read, a run
