@@ -36,13 +36,13 @@ end
 function TestFormat:test_clear_line_exact()
   local v = verdict({ bySpec = { A() } })
   lu.assertEquals(ns.Format.Verdict(v, F.data), {
-    "[NeedSense] [Gutgore Ripper] → Kaelith (Rogue-Combat) +22% over Thrash Blade" })
+    "[NeedSense] [Gutgore Ripper] — Kaelith (Rogue-Combat) +22% over Thrash Blade" })
 end
 
 function TestFormat:test_clear_empty_slot()
   local e = A(); e.emptySlot = true
   lu.assertEquals(ns.Format.Verdict(verdict({ bySpec = { e } }), F.data), {
-    "[NeedSense] [Gutgore Ripper] → Kaelith (Rogue-Combat) fills an empty slot" })
+    "[NeedSense] [Gutgore Ripper] — Kaelith (Rogue-Combat) fills an empty slot" })
 end
 
 -- Run 4 (Vileblood Scimitar): the worn item is worth nothing to the spec
@@ -50,10 +50,10 @@ end
 function TestFormat:test_clear_worthless_current()
   local e = A(); e.emptySlot = true; e.zeroCurrent = true; e.replacedName = "Gnarled Staff"
   lu.assertEquals(ns.Format.Verdict(verdict({ bySpec = { e } }), F.data), {
-    "[NeedSense] [Gutgore Ripper] → Kaelith (Rogue-Combat) over Gnarled Staff (no useful stats)" })
+    "[NeedSense] [Gutgore Ripper] — Kaelith (Rogue-Combat) over Gnarled Staff (no useful stats)" })
   e.replacedName = nil
   lu.assertEquals(ns.Format.Verdict(verdict({ bySpec = { e } }), F.data), {
-    "[NeedSense] [Gutgore Ripper] → Kaelith (Rogue-Combat) over an item with no useful stats" })
+    "[NeedSense] [Gutgore Ripper] — Kaelith (Rogue-Combat) over an item with no useful stats" })
   local v = verdict({ outcome = "close", bySpec = { e, B() } })
   lu.assertEquals(ns.Format.Verdict(v, F.data)[1],
     "[NeedSense] [Gutgore Ripper] — close call: 1. Kaelith (Rogue-Combat) over an item with no useful stats")
@@ -71,7 +71,7 @@ end
 function TestFormat:test_unscored_suffix_after_unchecked()
   local v = verdict({ bySpec = { A() }, unchecked = { "Zed" }, unscored = true })
   lu.assertEquals(ns.Format.Verdict(v, F.data)[1],
-    "[NeedSense] [Gutgore Ripper] → Kaelith (Rogue-Combat) +22% over Thrash Blade (couldn't check: Zed) (has an effect not scored)")
+    "[NeedSense] [Gutgore Ripper] — Kaelith (Rogue-Combat) +22% over Thrash Blade (couldn't check: Zed) (has an effect not scored)")
 end
 
 function TestFormat:test_split_two_lines()
@@ -343,7 +343,7 @@ end
 function TestFormat:test_poor_fit_suffix_exact_and_last()
   local v = verdict({ bySpec = { A() }, unchecked = { "Zed" }, unscored = true, poorFit = { "Mage", "Lock" } })
   lu.assertEquals(ns.Format.Verdict(v, F.data), {
-    "[NeedSense] [Gutgore Ripper] → Kaelith (Rogue-Combat) +22% over Thrash Blade (couldn't check: Zed) (has an effect not scored) (poor stat fit: Mage, Lock)" })
+    "[NeedSense] [Gutgore Ripper] — Kaelith (Rogue-Combat) +22% over Thrash Blade (couldn't check: Zed) (has an effect not scored) (poor stat fit: Mage, Lock)" })
   -- on the last line of a close call, and on the "none" line
   v = verdict({ outcome = "close", bySpec = { A(), B() }, poorFit = { "Mage" } })
   lu.assertEquals(ns.Format.Verdict(v, F.data), {
@@ -355,7 +355,7 @@ function TestFormat:test_poor_fit_suffix_exact_and_last()
     "[NeedSense] [Gutgore Ripper]: no clear upgrade for anyone — greed away (poor stat fit: Mage)" })
   -- an empty or missing list adds nothing
   lu.assertEquals(ns.Format.Verdict(verdict({ bySpec = { A() }, poorFit = {} }), F.data), {
-    "[NeedSense] [Gutgore Ripper] → Kaelith (Rogue-Combat) +22% over Thrash Blade" })
+    "[NeedSense] [Gutgore Ripper] — Kaelith (Rogue-Combat) +22% over Thrash Blade" })
 end
 
 function TestFormat:test_poor_fit_suffix_dropped_first()
@@ -391,7 +391,7 @@ function TestFormat:test_end_to_end_poor_fit_ring()
     FINGER2 = F.item({ slot = "FINGER", stats = { STA = 40 } }) } })
   local v = ns.Rank.Evaluate(band, { mage, tank }, F.data)
   lu.assertEquals(ns.Format.Verdict(v, F.data), {
-    "[NeedSense] [Band] → Tank (Warrior-Prot) +20% over Iron Loop (poor stat fit: Mage)" })
+    "[NeedSense] [Band] — Tank (Warrior-Prot) +20% over Iron Loop (poor stat fit: Mage)" })
 end
 
 -- I1 / R48: a split whose by-spec side is empty says so in words, and is
@@ -453,7 +453,7 @@ function TestFormat:test_r50_297_byte_clear_line_drops_over()
   local lines = ns.Format.Verdict(v, F.data)
   checkLines(lines)
   lu.assertEquals(lines, {
-    "[NeedSense] [" .. long .. "C] → Abcdefghijkl Mnopqrstuvwx (Warrior, spell damage build) +123%"
+    "[NeedSense] [" .. long .. "C] — Abcdefghijkl Mnopqrstuvwx (Warrior, spell damage build) +123%"
       .. " (couldn't check: 30 players) (has an effect not scored)" })
 end
 
@@ -470,7 +470,7 @@ local function reaver(unchecked)
 end
 
 local function reaverLine(link, unchecked)
-  return "[NeedSense] " .. link .. " → Thoradin Ironbrand (Warrior, spell damage build) +38% over"
+  return "[NeedSense] " .. link .. " — Thoradin Ironbrand (Warrior, spell damage build) +38% over"
     .. " Blackhand Doomsaw + Quel'Serrar Replica Blade (couldn't check: " .. unchecked .. ") (has an effect not scored)"
 end
 
@@ -494,12 +494,12 @@ function TestFormat:test_r50_suffixes_go_after_over()
   local v = verdict({ bySpec = { e }, unchecked = players(3), unscored = true })
   v.item = F.item({ name = string.rep("N", 150), link = "[" .. string.rep("N", 150) .. "]" })
   lu.assertEquals(ns.Format.Verdict(v, F.data), {
-    "[NeedSense] [" .. string.rep("N", 150) .. "] → Thoradin Ironbrand (Warrior-Fury) +38%" })
+    "[NeedSense] [" .. string.rep("N", 150) .. "] — Thoradin Ironbrand (Warrior-Fury) +38%" })
 end
 
 function TestFormat:test_r50_cuts_the_plain_tail_last()
   -- An item name so long that even the bare entry does not fit: the tail
-  -- after the item reference is cut at a character boundary (the arrow is
+  -- after the item reference is cut at a character boundary (the dash is
   -- 3 bytes) and ends with an ellipsis.
   local e = ent("Kaelith", "ROGUE", "ROGUE_COMBAT", 21.6, { replacedName = "Thrash Blade" })
   local function cut(n)
@@ -510,9 +510,9 @@ function TestFormat:test_r50_cuts_the_plain_tail_last()
     return lines[1]
   end
   -- 230 X: the tail is cut inside the player name
-  lu.assertEquals(cut(230), "[NeedSense] [" .. string.rep("X", 230) .. "] → Kae" .. ELLIPSIS)
+  lu.assertEquals(cut(230), "[NeedSense] [" .. string.rep("X", 230) .. "] — Kae" .. ELLIPSIS)
   lu.assertEquals(#cut(230), 255)
-  -- 236 X: byte 252 falls inside the arrow, so the cut backs off to before it
+  -- 236 X: byte 252 falls inside the dash, so the cut backs off to before it
   lu.assertEquals(cut(236), "[NeedSense] [" .. string.rep("X", 236) .. "] " .. ELLIPSIS)
   -- an item reference that cannot fit at all is plain text too: cut it
   local l = cut(260)
@@ -540,7 +540,7 @@ local function guessed(e) e.player.roleUnclear = true; return e end
 
 function TestFormat:test_guessed_spec_marked_clear_close_split()
   lu.assertEquals(ns.Format.Verdict(verdict({ bySpec = { guessed(B()) } }), F.data), {
-    "[NeedSense] [Gutgore Ripper] → Grok (Shaman-Enh?) +19%" })
+    "[NeedSense] [Gutgore Ripper] — Grok (Shaman-Enh?) +19%" })
   local v = verdict({ outcome = "close", bySpec = { A(), guessed(B()) } })
   lu.assertEquals(ns.Format.Verdict(v, F.data), {
     "[NeedSense] [Gutgore Ripper] — close call: 1. Kaelith (Rogue-Combat) +22%",
@@ -677,5 +677,5 @@ function TestFormat:test_name_hook_keeps_the_lines_the_names_chose()
   v = verdict({ bySpec = { A() }, unchecked = { "Zed" }, unscored = true })
   v.item = F.item({ name = string.rep("X", 230), link = "[" .. string.rep("X", 230) .. "]" })
   lu.assertEquals(ns.Format.Verdict(v, F.data, long), {
-    "[NeedSense] [" .. string.rep("X", 230) .. "] → " .. token .. " (Rogue-Combat) +22%" })
+    "[NeedSense] [" .. string.rep("X", 230) .. "] — " .. token .. " (Rogue-Combat) +22%" })
 end

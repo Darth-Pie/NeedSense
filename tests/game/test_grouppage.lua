@@ -4,7 +4,8 @@ TestGroupPage = {}
 
 local SELF, GROM, KAEL, ABE = "G-self", "G-grom", "G-kael", "G-abe"
 local HELM = "|cffa335ee|Hitem:12640:0:0:0|h[Lionheart Helm]|h|r"
-local ARROW = " \226\150\190" -- " ▾"
+-- The loot-spec button's drop-down mark: a drawn triangle, not the character U+25BE, which the game font may lack.
+local DROPDOWN = "Interface/AddOns/NeedSense/Media/dropdown.tga"
 
 local function member(unit, guid, first, class, last)
   return { unit = unit, guid = guid, first = first, last = last, classToken = class, level = 60,
@@ -176,7 +177,9 @@ function TestGroupPage:test_dropdown_pick_declares_and_posts()
   readGrom()
   ns.Hub.Show("Group")
   local button = lootButton(GROM)
-  lu.assertEquals(button:GetText(), "Resto" .. ARROW)
+  lu.assertEquals(button:GetText(), "Resto") -- the spec's name only: the drop-down mark is a picture
+  lu.assertEquals(WOW.state(button.arrow).texture, DROPDOWN)
+  lu.assertTrue(button.arrow:IsShown())
   button:Click()
   local menu = openMenu()
   lu.assertNotNil(menu)
@@ -187,7 +190,7 @@ function TestGroupPage:test_dropdown_pick_declares_and_posts()
   lu.assertEquals(#self.posted, 1)
   lu.assertNil(self.posted[1].key)
   lu.assertEquals(self.posted[1].lines, { ns.Format.LootSpecSet("Grom Hellscream", "SHAMAN_ENHANCEMENT", ns.Data) })
-  lu.assertEquals(lootButton(GROM):GetText(), "Enh" .. ARROW) -- the page shows it at once
+  lu.assertEquals(lootButton(GROM):GetText(), "Enh") -- the page shows it at once
   -- picking the same spec again changes nothing and posts nothing
   lootButton(GROM):Click()
   pick(openMenu(), "Enhancement")
@@ -200,13 +203,13 @@ function TestGroupPage:test_auto_clears_declaration()
   readGrom()
   ns.Roster.Declare(GROM, "SHAMAN_ENHANCEMENT", "declared")
   ns.Hub.Show("Group")
-  lu.assertEquals(lootButton(GROM):GetText(), "Enh" .. ARROW)
+  lu.assertEquals(lootButton(GROM):GetText(), "Enh")
   lootButton(GROM):Click()
   pick(openMenu(), "Auto (talents)")
   lu.assertNil(ns.Roster.Declaration(GROM))
   lu.assertNil(self.posted)
   lu.assertEquals(#WOW.printed, 0)
-  lu.assertEquals(lootButton(GROM):GetText(), "Resto" .. ARROW)
+  lu.assertEquals(lootButton(GROM):GetText(), "Resto")
 end
 
 function TestGroupPage:test_unknown_class_row_has_no_dropdown()
@@ -232,10 +235,14 @@ function TestGroupPage:test_cell_colours()
   lu.assertEquals(WOW.state(rows[GROM].class).textColor, { skin.color("text") })
   lu.assertEquals(WOW.state(rows[KAEL].button.label).textColor, { skin.color("accent") })
   lu.assertEquals(WOW.state(rows[GROM].button.label).textColor, { skin.color("text") })
+  -- the drop-down triangle (a white picture) is tinted the label's colour
+  lu.assertEquals(WOW.state(rows[KAEL].button.arrow).vertexColor, { skin.color("accent") })
+  lu.assertEquals(WOW.state(rows[GROM].button.arrow).vertexColor, { skin.color("text") })
   -- hovering repaints the button; a declared spec keeps the accent
   rows[KAEL].button:GetScript("OnEnter")(rows[KAEL].button)
   rows[KAEL].button:GetScript("OnLeave")(rows[KAEL].button)
   lu.assertEquals(WOW.state(rows[KAEL].button.label).textColor, { skin.color("accent") })
+  lu.assertEquals(WOW.state(rows[KAEL].button.arrow).vertexColor, { skin.color("accent") })
 end
 
 -- Class icons (loot recap, Task 10) ------------------------------------------
@@ -323,7 +330,7 @@ end
 -- The Rep column (reputation tracker, Task 12) -------------------------------
 
 local DAY = 86400
-local WARN = "\226\154\160" -- the warning sign
+local WARN = "!" -- the warning mark: not U+26A0, which the game font may lack
 
 local function loadStore(self)
   WOW.fire("ADDON_LOADED", "NeedSense")

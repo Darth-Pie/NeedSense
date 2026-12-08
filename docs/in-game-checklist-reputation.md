@@ -158,10 +158,10 @@ Open the Group page in a group. Do this with a mix of players: on the record wit
 that, with a note, and not on the record.
 - [ ] The columns read `Player`, `Class`, `Talents now`, `Loot spec`, `Inspect`, `Rep`, and the column text does not run
       into the next column. 📸
-- [ ] **The ⚠ glyph.** A player with 2.0 or more active points shows `⚠ 3` (the number of active offenses) in the warning
-      colour, and the ⚠ shows as a warning sign, not as a box or a question mark. A player with a note and no offense shows
-      `⚠ note`. 📸 zoomed on the column. (`⚠` is the character U+26A0; if the client's font lacks it, say what shows
-      instead.)
+- [ ] **The warning mark.** A player with 2.0 or more active points shows `! 3` (the number of active offenses) in the
+      warning colour. A player with a note and no offense shows `! note`. 📸 zoomed on the column. (The mark was the
+      warning sign U+26A0 until 2026-12-08; it became `!` because the game font has no right arrow and so likely no
+      warning sign either.)
 - [ ] A player below the limit with at least one active offense shows the number in dim text (`1`). A player not on the
       record shows `ok`. Your own row shows nothing in the column.
 - [ ] **Hover** a Rep cell that is not `ok`: a tooltip lists the evidence lines (the note first, then the offenses, newest
@@ -203,6 +203,6 @@ In a raid, if you can get into one, or write "no raid available".
 
 ## Send
 The notice line from step 1, the screenshots from steps 2, 5, 6, 7, 8 and 9 (especially the popups in front of the hub, the
-long-names and Talents now columns, the ⚠ cells and the hover tooltip), the before-and-after GUIDs from step 3, the order
+long-names and Talents now columns, the `!` cells and the hover tooltip), the before-and-after GUIDs from step 3, the order
 in which the record and the `won:` line appeared in step 5, every red Lua error, and anything that looked wrong. Say whether
 anything from the record ever reached group chat (it should never).

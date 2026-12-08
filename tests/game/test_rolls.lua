@@ -754,7 +754,7 @@ function TestRolls:test_no_spec_ids_no_client_answer_marks_guess()
   openRoll(1, helm())
   WOW.advance(0)
   lu.assertEquals(#WOW.sent, 1)
-  lu.assertStrMatches(WOW.sent[1].msg, ".* → Sham %(Shaman%-%a+%?%) .*")
+  lu.assertStrMatches(WOW.sent[1].msg, ".* — Sham %(Shaman%-%a+%?%) .*")
 end
 
 function TestRolls:test_no_spec_ids_client_answers_no_guess()

@@ -43,7 +43,7 @@ post them publicly.
 ## 3. Advice when the master looter opens the loot (design 6.3)
 On the master looter's own client (you, as the looter):
 - [ ] Open a boss's loot. One set of advice lines goes to group chat at once for each gear item at or above the
-      threshold, naming who gains, such as `[NeedSense] [Robe of Embers] → Zed (<spec>) +100% over <their item>`.
+      threshold, naming who gains, such as `[NeedSense] [Robe of Embers] — Zed (<spec>) +100% over <their item>`.
       📸 chat.
 - [ ] A Bind-on-Equip item gets advice only when someone gains from it: no "no clear upgrade" line for it. A
       Bind-on-Pickup item nobody gains from still gets its `no clear upgrade for anyone` line, as in a roll.
@@ -67,7 +67,7 @@ On a member's client (not the looter), with the looter **not** running NeedSense
 - [ ] Do this once with your client in loot range and once out of it (far from the corpse, or in another room). Note
       whether the row appears out of range: the "receives loot:" line may only reach clients in range.
 - [ ] The row's **Report** link: **Make link**, and the details say `Master loot (no roll)` and hold no player name.
-- [ ] Nothing about the award goes to chat on its own, and **Post** lists it as `[item] → <name>`, as for a roll.
+- [ ] Nothing about the award goes to chat on its own, and **Post** lists it as `[item] — <name>`, as for a roll.
 
 ## 6. A bad award, recorded under the master looter (design 4.2, 6.6 to 6.8)
 Watch this from a client that is not the master looter's (a master looter's own awards are marked on their Loot page but
@@ -80,7 +80,7 @@ never recorded on their own client).
       unchanged. 📸
 - [ ] A second bad award: an item to a player who can't use it (plate to a cloth wearer) while someone else gains. The
       mark reads `As master looter: gave it to a player who can't use it while ...`.
-- [ ] After the second award (2.0 points), the Group page's Rep column shows `⚠ 2 ML` for the master looter in the
+- [ ] After the second award (2.0 points), the Group page's Rep column shows `! 2 ML` for the master looter in the
       warning colour; with one award it shows `1 ML` in dim text. 📸 zoomed on the column.
 - [ ] `/reload` inside the group: one line prints in your own chat, for example `Zed's past loot: as master looter, gave
       Robe of Embers away over an upgrade of at least +100% (Dec 7) and 1 other. /ns rep`. Nothing appears in group chat.

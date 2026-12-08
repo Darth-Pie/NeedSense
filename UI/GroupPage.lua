@@ -9,9 +9,10 @@ local _, ns = ...
 --   Pure data from Roster, Players, Inspect and ns.Data (no frames). Rows: the player first, then by name, then GUID.
 --   Rep column (reputation tracker design 6.7): every row also has rep (text), repWarn (bool, the warning colour) and
 --   repLines (the evidence texts of ReputationPage.Lines, for the hover tooltip), from RepStore.Entry whether or not the
---   tracker is on. Warns (RepStore.ShouldWarn): "⚠ n" (n active offenses) or "⚠ note"; else "n" in dim text; else "ok"
+--   tracker is on. Warns (RepStore.ShouldWarn): "! n" (n active offenses) or "! note"; else "n" in dim text; else "ok"
 --   (also with no store yet). The user's own row is "" with no lines. " ML" follows the count when an active offense
---   is one as master looter (master-loot design 6.7): the warning sign and "2 ML", or "1 ML" in dim text.
+--   is one as master looter (master-loot design 6.7): "! 2 ML", or "1 ML" in dim text. The mark is an exclamation mark
+--   because the game font lacks even the right arrow, so a warning sign (U+26A0) might show as a box.
 --   Cells show each spec's `short` name (P38). lootSpec is "Auto" only when no loot spec is known (from talents or a
 --   declaration). A member whose class isn't known yet gets class "?", talents "?", lootSpec "Auto", lootSource "talents"
 --   and no classToken or classIcon (so no dropdown). classIcon: the icon the client gives the class's spec ID (full
@@ -30,13 +31,12 @@ ns.GroupPage = GroupPage
 
 local L = {
   columns = { "Player", "Class", "Talents now", "Loot spec", "Inspect", "Rep" },
-  warn = "\226\154\160",                 -- "⚠"
+  warn = "!",                            -- not U+26A0: the game font may lack it, as it lacks the right arrow
   repNote = "note",
   repOk = "ok",
   unknown = "?",
   auto = "Auto",
   autoItem = "Auto (talents)",
-  dropdown = "%s \226\150\190",          -- "<lootSpec> ▾"
   inspectDone = "ok",
   inspectBusy = "\226\128\166",          -- "…"
   inspectNone = "?",
@@ -179,14 +179,19 @@ local COLUMNS = {
 }
 local HEADER_H = 24   -- the column labels and the line under them
 local ROW_H, BUTTON_H = 24, 20
+-- The loot-spec button's drop-down mark (tools/make-corners.js): a white triangle drawn at twice the size it is shown at.
+-- A picture, because the game font may lack the small down triangle (U+25BE), as it lacks the right arrow.
+local DROPDOWN, DROPDOWN_SIZE, DROPDOWN_RIGHT = "Interface/AddOns/NeedSense/Media/dropdown.tga", 8, 6
 local SCROLL_INSET_LEFT, SCROLL_INSET_TOP, SCROLL_INSET_BOTTOM = 12, 10, 10 -- skin.scroll's insets in its parent
 local SCROLL_RIGHT_OUT = 16 -- the scroll box reaches into the hub's right padding, so its bar sits near the edge
 
 local function setColor(fs, name) fs:SetTextColor(ns.skin.color(name)) end
 
--- The dropdown's label: the accent for a declared spec, kept through the button's own hover and press repaints.
+-- The dropdown's label: the accent for a declared spec, kept through the button's own hover and press repaints. The
+-- drop-down triangle takes the label's colour.
 local function recolour(button)
   if button.declared then setColor(button.label, "accent") end
+  button.arrow:SetVertexColor(button.label:GetTextColor())
 end
 
 local function cell(row, column, width)
@@ -234,6 +239,10 @@ local function newRow(parent, index)
   local button = skin.button(row, "", COLUMNS[4].width, BUTTON_H)
   button:SetPoint("LEFT", row, "LEFT", COLUMNS[4].x, 0)
   button.lootButton = true
+  button.arrow = button:CreateTexture(nil, "OVERLAY")
+  button.arrow:SetSize(DROPDOWN_SIZE, DROPDOWN_SIZE)
+  button.arrow:SetPoint("RIGHT", button, "RIGHT", -DROPDOWN_RIGHT, 0)
+  button.arrow:SetTexture(DROPDOWN)
   for _, script in ipairs({ "OnEnter", "OnLeave", "OnMouseDown", "OnMouseUp" }) do
     local base = button:GetScript(script)
     button:SetScript(script, function(self, ...)
@@ -276,8 +285,9 @@ local function fill(row, data)
   if data.classToken then
     button.guid, button.classToken = data.guid, data.classToken
     button.declared = data.lootSource ~= "talents"
-    button:SetText(L.dropdown:format(data.lootSpec))
+    button:SetText(data.lootSpec)
     setColor(button.label, button.declared and "accent" or "text")
+    recolour(button)
     button:Show()
     row.lootText:Hide()
   else

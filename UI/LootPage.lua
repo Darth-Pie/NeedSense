@@ -38,7 +38,7 @@ local _, ns = ...
 --   least +22%" or "Needed when it was no upgrade for anyone". The Gains rows are not read, so a mark never contradicts
 --   the offense it records; a pardon in the reputation store does not remove it. others: every other player's gain and
 --   choice, best first ("Kaelith +22% (Need)"), wrapped on the page.
--- PostLines() -> { line, ... }: "[NeedSense recap] <boss>: [item] -> <winner>, ..." per section of the newest run, oldest
+-- PostLines() -> { line, ... }: "[NeedSense recap] <boss>: [item] — <winner>, ..." per section of the newest run, oldest
 --   boss first, Trash last; each under 255 bytes (what doesn't fit becomes "+N more"), at most 6 lines: past that the
 --   oldest sections are left out and the first line says how many entries ("+N earlier"). No marks, no gains. Boss
 --   and winner names go through LootChat.Clean (no "|" escape code or control character from stored text reaches chat;
@@ -57,7 +57,7 @@ ns.LootPage = LootPage
 
 local L = {
   prefix = "[NeedSense recap]",
-  arrow = " \226\134\146 ",
+  dash = " \226\128\148 ", -- between an item and its winner; the game font has no right arrow (U+2192)
   dot = " \194\183 ",
   unknown = "Unknown",
   trash = "Trash",
@@ -236,9 +236,14 @@ local function marksOf(record, by)
   return list
 end
 
+-- Advice saved before 2026-12-08 has a right arrow (U+2192) after the item, which the game font draws as an empty box:
+-- it is shown with the em dash new advice uses. The saved text is left as it is.
+local OLD_ARROW = "\226\134\146" -- glyph check: never printed, only matched
+local DASH = "\226\128\148"
+
 local function saidOf(record)
   if not readable(record.said) then return nil end
-  local first = record.said:match("^(.-) / ") or record.said
+  local first = (record.said:match("^(.-) / ") or record.said):gsub(OLD_ARROW, DASH)
   return L.said:format(shorten(first, SAID_MAX))
 end
 
@@ -427,7 +432,7 @@ function LootPage.PostLines()
     for _, r in ipairs(s.rolls) do
       if readable(r.item) and (r.winner or r.done) then
         local who = r.winner and C.Clean(r.winner.name, C.NAME_BYTES) or L.passedLower
-        entries[#entries + 1] = r.item .. L.arrow .. who
+        entries[#entries + 1] = r.item .. L.dash .. who
       end
     end
     if #entries > 0 then sections[#sections + 1] = { name = C.Clean(s.name, C.BOSS_BYTES), entries = entries } end

@@ -52,7 +52,7 @@ end
 local PANTS_API, PANTS_CHAT = apiLink(6540, "Willow Pants"), chatLink(6540, "Willow Pants")
 local CLOAK_API, CLOAK_CHAT = apiLink(70011, "Thornweave Cloak"), chatLink(70011, "Thornweave Cloak")
 local RING_API = apiLink(70012, "Band of Dim Embers")
-local ARROW = "\226\134\146"
+local DASH = "\226\128\148" -- the em dash between an item and its winner in a recap line
 
 local function open(rollID, handle, link)
   WOW.rolls[rollID] = { link = link, name = "item", quality = 3, bop = true }
@@ -695,7 +695,7 @@ function TestLootShare:test_departed_winner_name_shows_after_merge()
   local row = NeedSenseHub.pages.loot.rows[1]
   lu.assertTrue(row:IsShown())
   lu.assertStrContains(row.winner:GetText(), "Bram " .. string.char(194, 183) .. " Need 61")
-  lu.assertStrContains(self.ns.LootPage.PostLines()[1], CLOAK_API .. " " .. ARROW .. " Bram")
+  lu.assertStrContains(self.ns.LootPage.PostLines()[1], CLOAK_API .. " " .. DASH .. " Bram")
   lu.assertStrContains(self.ns.LootPage.CopyText(), "- Thornweave Cloak: Bram (Need 61, ?).")
   lu.assertEquals(WOW.errors, {})
 end
@@ -830,7 +830,7 @@ function TestLootShare:test_uncached_item_stored_as_item_string()
   -- the Loot page shows it as "item:70099" and raises nothing
   self.ns.Hub.Show("Loot")
   lu.assertStrContains(self.ns.LootPage.CopyText(), "- item:70099: Zed Ironfoot (Greed 12, ?).")
-  lu.assertStrContains(self.ns.LootPage.PostLines()[1], "item:70099 " .. ARROW .. " Zed Ironfoot")
+  lu.assertStrContains(self.ns.LootPage.PostLines()[1], "item:70099 " .. DASH .. " Zed Ironfoot")
   lu.assertEquals(WOW.errors, {})
 end
 
@@ -1090,12 +1090,12 @@ function TestLootShare:test_recap_line_from_other_player_not_a_peer_nor_seen_gua
     WOW.fire("CHAT_MSG_PARTY", text, "Peer-Realm", "", "", "", "", 0, 0, "", 0, 1, guid)
   end
   WOW.addonSent = {}
-  line("[NeedSense recap] Celebras the Cursed: " .. PANTS_API .. " " .. ARROW .. " Zed Ironfoot", ZED)
+  line("[NeedSense recap] Celebras the Cursed: " .. PANTS_API .. " " .. DASH .. " Zed Ironfoot", ZED)
   WOW.advance(5) -- past any repair HELLO's wait
   lu.assertEquals(A.Users(), { SELF }, "ZED (a lower GUID) didn't become a peer")
   lu.assertEquals(comms("HELLO"), {}, "and no healing HELLO went out")
   peerSays("HERE", KAE) -- KAE runs NeedSense: a known user
-  line("[NeedSense recap] Celebras the Cursed: " .. PANTS_API .. " " .. ARROW .. " Zed Ironfoot", KAE)
+  line("[NeedSense recap] Celebras the Cursed: " .. PANTS_API .. " " .. DASH .. " Zed Ironfoot", KAE)
   lu.assertTrue(A.Post({ "[NeedSense] Willow Pants: Kaelith" }, PANTS_API), "advice on the item still posts")
   -- control: a "[NeedSense]" line from KAE holds it back
   line("[NeedSense] Willow Pants: Zed " .. PANTS_API, KAE)

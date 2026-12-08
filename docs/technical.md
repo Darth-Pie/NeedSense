@@ -155,7 +155,7 @@ points for everyone: 23% against 15% is a clear call, 22% against 15% a close ca
 
 Every advice line starts with `[NeedSense]`. A clear call has this shape:
 
-    [NeedSense] [item] → <player> (<Class>-<Spec>) +N% over [worn item]
+    [NeedSense] [item] — <player> (<Class>-<Spec>) +N% over [worn item]
 
 NeedSense posts only when all of these hold:
 

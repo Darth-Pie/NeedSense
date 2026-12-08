@@ -23,7 +23,7 @@ wear got no advice; and a level-50 Bear was named only as a `poor stat fit` for 
       only on an item everybody passed. 📸
 - [ ] **The notices count your items.** Win a roll, then the boss notice (and the `Left <dungeon>` line) says
       `1 to you` or more, not `0 to you`. 📸
-- [ ] **Post names the winners.** Press **Post**: each `[NeedSense recap]` line reads `[Item] → <winner>`, and
+- [ ] **Post names the winners.** Press **Post**: each `[NeedSense recap]` line reads `[Item] — <winner>`, and
       `everyone passed` appears only where everybody passed. 📸
 - [ ] **Greed away for an item nobody can use.** An item no one in the group can equip (plate with no warrior or
       paladin, a wand with no caster), even one with an `Equip:` effect, gets
@@ -107,7 +107,7 @@ Marks are the orange lines for a Need roll on an item that was far better for so
 
 ## 5. Post, Copy and Clear
 - [ ] **Post** (in a group): lines go to party or raid chat, each starting `[NeedSense recap]`, one per boss plus one
-      `Trash:` line, at most 6, each with item links and winners (`[Item] → Zed`). No gains, no marks. 📸 Chat shows
+      `Trash:` line, at most 6, each with item links and winners (`[Item] — Zed`). No gains, no marks. 📸 Chat shows
       them in order. After more than five bosses, the first line reads `[NeedSense recap] +N earlier` and the lines
       after it are the newest bosses and Trash.
 - [ ] Press **Post** again at once: it is greyed out for a minute and nothing more is posted.
@@ -174,7 +174,7 @@ Two people, both running NeedSense with `Post advice in group chat` on, in one d
 - [ ] Open the Group page in a group: each row shows a small class icon before the class name. 📸 Icons are the
       class's, not blank squares and not the whole class sheet.
 - [ ] The class name is not cut off (a long one such as `Warlock`, `Paladin`).
-- [ ] The loot-spec button's menu still opens and closes as before (the drop-down arrow `▾` shows).
+- [ ] The loot-spec button's menu still opens and closes as before (the small drop-down triangle shows at the button's right edge).
 - [ ] Type `/run print(GetSpecializationInfoByID and GetSpecializationInfoByID(1484))` and
       `/run print(CLASS_ICON_TCOORDS and "sheet" or "no sheet")`; send both lines. They tell which way the icon is
       found.

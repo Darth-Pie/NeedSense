@@ -445,12 +445,12 @@ function TestReport:test_said_shows_an_item_link_as_its_bracketed_name()
   local run = namedRun()
   lu.assertStrContains(run.rolls[1].saidNameless, "|cffa335ee|Hitem:70013:") -- control: the advice carries the link
   -- and a chat-style link (a named colour) in a second roll's advice
-  run.rolls[2].saidNameless = "|cnIQ4:|Hitem:19019::::::::60:1484::1:1:12731:::|h[Thunderfury]|h|r " .. "\226\134\146 "
+  run.rolls[2].saidNameless = "|cnIQ4:|Hitem:19019::::::::60:1484::1:1:12731:::|h[Thunderfury]|h|r " .. "\226\128\148 "
     .. R().TOKEN_OPEN .. ASH .. R().TOKEN_CLOSE .. " +9%"
   local past = R().NamelessRun(run)
   local head = "[Robe of Embers] \226\128\148 close call: 1. Player 1 "
   lu.assertEquals(past.rolls[1].said:sub(1, #head), head)
-  lu.assertEquals(past.rolls[2].said, "[Thunderfury] \226\134\146 Player 1 +9%")
+  lu.assertEquals(past.rolls[2].said, "[Thunderfury] \226\128\148 Player 1 +9%")
   for i = 1, 2 do
     local details = R().ForRoll(past, i, CONTEXT, "").fields.details
     lu.assertStrContains(details, "NeedSense said: [")

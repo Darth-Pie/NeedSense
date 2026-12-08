@@ -65,7 +65,7 @@ end
 -- Every file the zip is meant to hold: the TOC and what it lists, the pictures the Lua
 -- loads, the two licence files and the changelog.
 local MEDIA = {
-  "icon.tga", "fill4.tga", "fill8.tga", "ring4.tga", "ring8.tga",
+  "icon.tga", "fill4.tga", "fill8.tga", "ring4.tga", "ring8.tga", "dropdown.tga",
   "icons/copy.tga", "icons/die.tga", "icons/group.tga", "icons/hide.tga",
   "icons/info.tga", "icons/loot.tga", "icons/post.tga", "icons/test.tga",
 }

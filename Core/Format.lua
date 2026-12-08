@@ -113,7 +113,8 @@ local function build(v, data, o, nameOf)
       tail = who(e, data, nameOf) .. " +" .. round(e.gainPct) .. "%"
       if e.replacedName and not o.noOver then tail = tail .. " over " .. e.replacedName end
     end
-    lines[1] = PREFIX .. " " .. link .. " \226\134\146 " .. tail
+    -- an em dash, as on the other lines: the game font has no right arrow (U+2192) and draws a box
+    lines[1] = PREFIX .. " " .. link .. " \226\128\148 " .. tail
   elseif v.outcome == "close" then
     for i = 1, math.min(o.nClose, #v.bySpec) do
       local t = entryText(v.bySpec[i], data, nameOf)

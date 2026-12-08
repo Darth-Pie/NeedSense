@@ -7,7 +7,8 @@ local lu = require("luaunit")
 TestLootPage = {}
 
 local SELF, ZED, KAE, GRO = "Player-1-00000001", "Player-1-00000002", "Player-1-00000003", "Player-1-00000004"
-local ARROW = "\226\134\146"
+local DASH = "\226\128\148" -- the em dash between an item and its winner
+local OLD_ARROW = "\226\134\146" -- U+2192, which advice saved before 2026-12-08 holds; the game font has no glyph for it
 local DOT = "\194\183"
 
 local function member(unit, guid, first, class)
@@ -138,7 +139,7 @@ function TestLootPage:test_names_prefer_roster_then_stored_then_unknown()
   local trash = m.sections[3].rolls[1]
   lu.assertEquals(trash.winner.name, "Bram")
   lu.assertEquals(trash.others, "? ? (Greed)")
-  lu.assertStrContains(table.concat(self.ns.LootPage.PostLines(), "\n"), "Trash: " .. CLOAK .. " " .. ARROW .. " Bram")
+  lu.assertStrContains(table.concat(self.ns.LootPage.PostLines(), "\n"), "Trash: " .. CLOAK .. " " .. DASH .. " Bram")
   lu.assertStrContains(self.ns.LootPage.CopyText(), "- Thornweave Cloak: Bram (Need 61, ?). ? ? (Greed).")
 end
 
@@ -224,9 +225,9 @@ end
 function TestLootPage:test_post_lines_format_and_limits()
   local P = "[NeedSense recap] "
   lu.assertEquals(self.ns.LootPage.PostLines(), {
-    P .. "Celebras the Cursed: " .. RIPPER .. " " .. ARROW .. " Zed, " .. PANTS .. " " .. ARROW .. " Leaf",
-    P .. "Landslide: " .. RING .. " " .. ARROW .. " everyone passed",
-    P .. "Trash: " .. CLOAK .. " " .. ARROW .. " Kaelith",
+    P .. "Celebras the Cursed: " .. RIPPER .. " " .. DASH .. " Zed, " .. PANTS .. " " .. DASH .. " Leaf",
+    P .. "Landslide: " .. RING .. " " .. DASH .. " everyone passed",
+    P .. "Trash: " .. CLOAK .. " " .. DASH .. " Kaelith",
   })
   for _, line in ipairs(self.ns.LootPage.PostLines()) do
     lu.assertFalse(line:find("Needed", 1, true) ~= nil, "no marks")
@@ -245,7 +246,7 @@ function TestLootPage:test_post_lines_format_and_limits()
   local lines = self.ns.LootPage.PostLines()
   lu.assertEquals(#lines, 1)
   lu.assertTrue(#lines[1] < 255, "length " .. #lines[1])
-  local shownCount = select(2, lines[1]:gsub(ARROW, ""))
+  local shownCount = select(2, lines[1]:gsub(DASH, ""))
   local more = tonumber(lines[1]:match("%+(%d+) more$"))
   lu.assertNotNil(more)
   lu.assertEquals(shownCount + more, 12)
@@ -267,7 +268,7 @@ function TestLootPage:test_post_lines_cap_at_six_keeps_the_newest()
   newest().rolls, newest().bosses = rolls, bosses
   local lines = self.ns.LootPage.PostLines()
   local function line(name, i)
-    return "[NeedSense recap] " .. name .. ": " .. link(81000 + i, "Item " .. i) .. " " .. ARROW .. " Zed"
+    return "[NeedSense recap] " .. name .. ": " .. link(81000 + i, "Item " .. i) .. " " .. DASH .. " Zed"
   end
   lu.assertEquals(lines, {
     "[NeedSense recap] +5 earlier",
@@ -371,7 +372,7 @@ function TestLootPage:test_post_sends_no_escape_codes_from_stored_names()
     lu.assertNil(rest:find("%c"), s.msg)
   end
   lu.assertStrContains(sent[1].msg, "[NeedSense recap] Celecffff0000brasrTInterface/x:14t" .. ("b"):rep(26) .. ": ")
-  lu.assertStrContains(sent[3].msg, CLOAK .. " " .. ARROW .. " BrHplayer:xh[am]h" .. ("n"):rep(31))
+  lu.assertStrContains(sent[3].msg, CLOAK .. " " .. DASH .. " BrHplayer:xh[am]h" .. ("n"):rep(31))
 end
 
 function TestLootPage:test_post_uses_the_raid_channel_in_a_raid()
@@ -687,7 +688,7 @@ end
 function TestLootPage:test_a_boe_roll_shows_its_advice_under_past_runs()
   local R = self.ns.Report
   local runs = fixtureRuns()
-  runs[2].rolls[1].saidNameless = RIPPER .. " " .. string.char(226, 134, 146) .. " " .. R.TOKEN_OPEN .. KAE
+  runs[2].rolls[1].saidNameless = RIPPER .. " " .. DASH .. " " .. R.TOKEN_OPEN .. KAE
     .. R.TOKEN_CLOSE .. " (Mage-Frost) +22%"
   runs[2].rolls[2].saidNameless = "nobody gains from this"
   NeedSenseDB.loot.past = { pastCopy(self.ns, runs[2]) }
@@ -702,7 +703,34 @@ function TestLootPage:test_a_boe_roll_shows_its_advice_under_past_runs()
   end
   lu.assertEquals(saids(PANTS), { "NeedSense: nobody gains from this", "NeedSense: nobody gains from this" })
   lu.assertEquals(saids(RIPPER), { "NeedSense: Kaelith is the best fit (+22%)",
-    "NeedSense: [Gutgore Ripper] " .. string.char(226, 134, 146) .. " Player 2 (Mage-Frost) +22%" })
+    "NeedSense: [Gutgore Ripper] " .. DASH .. " Player 2 (Mage-Frost) +22%" })
+  lu.assertEquals(WOW.errors, {})
+end
+
+-- 2026-12-08: advice saved before then holds a right arrow (U+2192) after the item, which the game font draws as an
+-- empty box. The page shows the em dash new advice uses, in the current run and under Past runs alike, and leaves
+-- the saved text as it is.
+function TestLootPage:test_advice_saved_with_the_old_arrow_shows_an_em_dash()
+  local R = self.ns.Report
+  local runs = fixtureRuns()
+  local saved = "[Gutgore Ripper] " .. OLD_ARROW .. " Kaelith (Mage-Frost) +22% / then Grok (+19%)"
+  runs[2].rolls[1].said = saved
+  runs[2].rolls[1].saidNameless = RIPPER .. " " .. OLD_ARROW .. " " .. R.TOKEN_OPEN .. KAE
+    .. R.TOKEN_CLOSE .. " (Mage-Frost) +22%"
+  NeedSenseDB.loot.runs = runs
+  NeedSenseDB.loot.past = { pastCopy(self.ns, runs[2]) }
+  local pastSaid = NeedSenseDB.loot.past[1].rolls[1].said
+  lu.assertStrContains(pastSaid, OLD_ARROW) -- control: the past copy holds the arrow too
+  self.ns.Hub.Show("Loot")
+  unfoldAll()
+  local texts = {}
+  for _, r in ipairs(shown(page().rows)) do
+    if r.item:GetText() == RIPPER then texts[#texts + 1] = r.said:GetText() end
+  end
+  lu.assertEquals(texts, { "NeedSense: [Gutgore Ripper] " .. DASH .. " Kaelith (Mage-Frost) +22%",
+    "NeedSense: [Gutgore Ripper] " .. DASH .. " Player 2 (Mage-Frost) +22%" })
+  lu.assertEquals(newest().rolls[1].said, saved, "the saved advice is not rewritten")
+  lu.assertEquals(NeedSenseDB.loot.past[1].rolls[1].said, pastSaid, "nor the past copy's")
   lu.assertEquals(WOW.errors, {})
 end
 
@@ -1003,7 +1031,7 @@ end
 function TestLootPage:test_master_record_post_line()
   addAwards()
   local lines = table.concat(self.ns.LootPage.PostLines(), "\n")
-  lu.assertStrContains(lines, "Other: " .. SWORD .. " " .. ARROW .. " Kaelith, " .. HELM .. " " .. ARROW .. " Zed")
+  lu.assertStrContains(lines, "Other: " .. SWORD .. " " .. DASH .. " Kaelith, " .. HELM .. " " .. DASH .. " Zed")
   lu.assertNil(lines:find("master", 1, true))
 end
 

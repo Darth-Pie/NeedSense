@@ -32,7 +32,7 @@ When gear comes up for a group roll, Bind-on-Pickup or Bind-on-Equip, NeedSense 
 short lines in party, raid or instance chat, under the name of the player running it (the last
 kind below, "no clear upgrade", is never posted for a Bind-on-Equip item):
 
-    [NeedSense] <item> → <name> (Paladin-Holy) +14% over <their current item>
+    [NeedSense] <item> — <name> (Paladin-Holy) +14% over <their current item>
     [NeedSense] <item> — close call: 1. <name> (Druid-Cat) +9%
     [NeedSense] 2. <name> (Rogue-Combat) +8%
     [NeedSense] <item>: no clear upgrade for anyone — greed away
