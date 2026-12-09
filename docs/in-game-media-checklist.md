@@ -24,13 +24,26 @@ raw shots and the script that frames them are kept outside the repository, in `a
 | `screenshot-minimap-menu.png` | 4, the menu instead of the tooltip | "Right-click the minimap button for the menu: open a page, test an item, and turn each notice on or off." |
 | `screenshot-about-page.png` | 5 | "The About page: the version, where the stat weights come from, and how to report a problem." |
 
-Still to take for the suggested set: **1** (the Group page in a full party; it goes first) and **2**
-(the chat lines when a gear roll opens). A Loot page shot with an orange line (6) would show the
-private record at work. Until the Group page exists, put the Loot page first.
+## Still needed (updated 2026-12-09)
 
-The Loot page shot shows an empty box after two item links: the advice line's arrow is a character the
-game font cannot draw. Fixed on 2026-12-08 (an em dash now): after `/reload`, advice saved before the
-change shows the dash too, so the same past run can be shot again while it is kept (7 days). Retake it.
+Needed for the suggested set:
+
+- [ ] **Shot 1, the Group page in a full party.** It goes first in every gallery; WoWInterface makes its
+      thumbnail from it. Until it exists, put the Loot page first.
+- [ ] **Shot 2, the chat lines when a gear roll opens.** Shows the advice the group sees.
+- [ ] **Retake shot 6, the Loot page.** The current one shows an empty box after two item links (the
+      old arrow, fixed in `c9da49c` with an em dash). After `/reload` the saved Blackrock Depths run
+      (Dec 7) shows the dash too; it is kept for 7 days or until 5 newer runs replace it, so retake it by
+      about Dec 14. Better still, a run with an orange line in view.
+
+Nice to have:
+
+- [ ] **Shot 7, the Report box**, opened from the new **Report a problem** link in the window header.
+- [ ] **Shot 9, a close-call line.**
+- [ ] **Shot 4 with the tooltip.** Optional: the menu shot already covers the minimap button.
+
+Put the raw shots in `F:/WebDev/NeedSense/art/raw-shots/`, not in the addon's `Media/` folder (it
+ships in the zip). They will be blurred and framed like the six above.
 
 ## Before every shot
 
