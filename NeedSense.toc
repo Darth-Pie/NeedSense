@@ -6,6 +6,7 @@
 ## SavedVariables: NeedSenseDB
 ## IconTexture: Interface/AddOns/NeedSense/Media/icon.tga
 ## X-Curse-Project-ID: 1864287
+## X-Wago-ID: aND9vg6o
 
 Data\Stats.lua
 Data\Classes.lua
