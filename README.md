@@ -24,8 +24,9 @@ time you log in with it.
 
 ## Get it
 
-- **GitHub:** the zip on the [Releases page](https://github.com/Darth-Pie/NeedSense/releases), from
-  the first release on.
+- **CurseForge:** [curseforge.com/wow/addons/needsense](https://www.curseforge.com/wow/addons/needsense)
+- **Wago:** [addons.wago.io/addons/needsense](https://addons.wago.io/addons/needsense)
+- **GitHub:** the zip on the [Releases page](https://github.com/Darth-Pie/NeedSense/releases).
 - **Install by hand:** extract the zip into Forever's AddOns folder, so that
   `<Forever>\_forever_\Interface\AddOns\NeedSense\NeedSense.toc` exists, then start the game (restart
   it if it is running: a `/reload` does not pick up a new addon). Nothing else is needed.
