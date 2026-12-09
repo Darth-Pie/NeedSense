@@ -8,6 +8,12 @@ Where each image in this folder came from, and whether AI made any part of it.
 mosaic, then a blur), and each shot was cropped to its window and set on the icon's gradient at
 1200 × 900 by a script. No AI tool touched them, so they need no AI disclaimer.
 
+The NeedSense window is see-through, so the shots taken on 2026-12-09 also showed nameplates and a
+chat banner faintly behind it. A script (ffmpeg) replaced every pixel as dark as the window's
+background with a smoothed copy of that background, which leaves the window's own text and lines as
+shot. In `screenshot-set-spec.png`, a strip from an earlier chat line along the top edge was covered
+with the chat background.
+
 ## Charts
 
 `dungeons`, `pawn-by-spec`, `unscored-kinds`, `recorded-by-kind` and `reminder-by-habit`, each with a

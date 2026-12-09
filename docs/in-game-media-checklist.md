@@ -9,15 +9,25 @@ gallery ([publishing-media.md](publishing-media.md)). Pick from the nine below. 
 order: 1, 2, 6, 8, 3, 4. WoWInterface makes its list thumbnail from the first image, so the Group page
 goes first there.
 
-## Made so far (2026-12-08)
+## Made so far (2026-12-09)
 
-Six shots are done, in `docs/media/` at 1200 × 900: each is cropped to its NeedSense window and centred
-on the icon's gradient. Names were blurred in PhotoCraft (mosaic, then blur), not with an AI tool. The
-raw shots and the script that frames them are kept outside the repository, in `art/screenshots/`.
+Eleven shots are done, in `docs/media/` at 1200 × 900: each is cropped to its NeedSense window or chat
+lines and centred on the icon's gradient. Names were blurred in PhotoCraft (mosaic, then blur), not
+with an AI tool; text seen through the window from behind was removed by a script
+([CREDITS.md](media/CREDITS.md)). The raw shots and the scripts are kept outside the repository, in
+`art/raw-shots/` and `art/screenshots/`.
+
+The suggested set (1, 2, 6, 8, 3, 4) is complete: Group page, roll advice, Loot page, Reputation
+page, `/ns test`, minimap menu. Spares: set a spec, recap, About page, Report box, pardon.
 
 | File | Shot | Caption |
 |------|------|---------|
-| `screenshot-loot-page.png` | 6, without an orange line | "The Loot page: every gear roll of the run, who won it, and how much each player would have gained." |
+| `screenshot-group-page.png` | 1, four players, three specs set with `!ns` | "The Group page: each member's class, talents and the spec they roll for. Change a spec from the dropdown." |
+| `screenshot-roll-advice.png` | 2 | "When gear drops, NeedSense posts who it helps most, and by how much." |
+| `screenshot-loot-page.png` | 6, retaken with the dash, without an orange line | "The Loot page: every gear roll of the run, who won it, and how much each player would have gained." |
+| `screenshot-report-box.png` | 7 | "Report a problem: NeedSense makes a link to a filled-in report form. Nothing is sent from the game." |
+| `screenshot-set-spec.png` | new: `!ns` in group chat | "Anyone in the group can type !ns and a spec in group chat to say what they roll for; NeedSense confirms it in chat." |
+| `screenshot-loot-recap.png` | new: the recap in chat | "Click Post on the Loot page to share a short recap in group chat: what each boss dropped and who won it." |
 | `screenshot-reputation-page.png` | 8 | "The Reputation page: your private record of players, with your own notes and any Need rolls NeedSense judged unfair, kept for 90 days. Nothing here is ever sent." |
 | `screenshot-reputation-pardon.png` | 8, pardoning | "Pardon a player to forget everything NeedSense recorded about them." |
 | `screenshot-test-not-scored.png` | 3 | "/ns test shows what NeedSense would say about any item, only to you, and names any effect it does not score." |
@@ -26,24 +36,20 @@ raw shots and the script that frames them are kept outside the repository, in `a
 
 ## Still needed (updated 2026-12-09)
 
-Needed for the suggested set:
-
-- [ ] **Shot 1, the Group page in a full party.** It goes first in every gallery; WoWInterface makes its
-      thumbnail from it. Until it exists, put the Loot page first.
-- [ ] **Shot 2, the chat lines when a gear roll opens.** Shows the advice the group sees.
-- [ ] **Retake shot 6, the Loot page.** The current one shows an empty box after two item links (the
-      old arrow, fixed in `c9da49c` with an em dash). After `/reload` the saved Blackrock Depths run
-      (Dec 7) shows the dash too; it is kept for 7 days or until 5 newer runs replace it, so retake it by
-      about Dec 14. Better still, a run with an orange line in view.
+Nothing is needed for the suggested set. Done on 2026-12-09: shot 1 (with four players and three
+specs set, rather than a full party with one), shot 2, the shot 6 retake (it shows the dash) and shot
+7.
 
 Nice to have:
 
-- [ ] **Shot 7, the Report box**, opened from the new **Report a problem** link in the window header.
+- [ ] **Shot 6 with an orange line in view.** The retake has none.
 - [ ] **Shot 9, a close-call line.**
 - [ ] **Shot 4 with the tooltip.** Optional: the menu shot already covers the minimap button.
+- [ ] **Shot 1 in a full party with a spec set**, if one comes up: five rows look fuller.
 
+Before taking more: turn nameplates off (the window is see-through, and they show faintly behind it).
 Put the raw shots in `F:/WebDev/NeedSense/art/raw-shots/`, not in the addon's `Media/` folder (it
-ships in the zip). They will be blurred and framed like the six above.
+ships in the zip). They will be blurred and framed like the others.
 
 ## Before every shot
 
