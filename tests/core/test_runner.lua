@@ -17,11 +17,18 @@ function TestRunnerArgs:test_no_arguments_is_core_with_nothing_for_luaunit()
 end
 
 function TestRunnerArgs:test_each_mode_word_is_taken_off_the_front()
-  for _, word in ipairs({ "game", "realdata", "probe" }) do
+  for _, word in ipairs({ "game", "realdata" }) do
     local mode, rest = RUNNER.splitArgs({ word, "TestInspect" })
     lu.assertEquals(mode, word)
     lu.assertEquals(rest, { "TestInspect" })
   end
+end
+
+-- The probe addon and its test mode left the repository on 2026-12-09.
+function TestRunnerArgs:test_probe_is_no_longer_a_mode()
+  local mode, rest = RUNNER.splitArgs({ "probe" })
+  lu.assertNil(mode)
+  lu.assertEquals(rest, { "probe" })
 end
 
 function TestRunnerArgs:test_a_mode_alone_leaves_nothing_for_luaunit()

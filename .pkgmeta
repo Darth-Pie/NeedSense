@@ -7,11 +7,11 @@ package-as: NeedSense
 
 ignore:
   - docs
-  - probe
   - statdata
   - tests
   - tools
   - README.md
+  - RELEASING.md
 
 # The changelog is written by hand. Without this entry the packager writes CHANGELOG.md itself,
 # from the full text of every commit, and puts it in the zip and on the store pages.

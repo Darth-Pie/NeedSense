@@ -3,5 +3,3 @@ __pycache__/
 *.pyc
 .vscode/
 .idea/
-# in-game test screenshots: they show other players' names
-probe/*.png

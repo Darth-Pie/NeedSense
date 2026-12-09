@@ -4,7 +4,7 @@ local lu = require("luaunit")
 -- paths and the paths in .pkgmeta's ignore list (packager wiki, "Ignoring files or folders"),
 -- and it adds a changelog. These tests model that on the checkout, so a new folder that is not
 -- part of the addon fails here until it is ignored. The packager itself does not run here:
--- .github/workflows/package-check.yml builds the real zip and checks it.
+-- .github/workflows/release.yml builds the real zip and checks it before any upload.
 TestPackage = {}
 
 local function read(path)

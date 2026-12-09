@@ -116,8 +116,8 @@ player who received it. Master-loot support is new and has not been tried in gam
 
 Useful commands: `/ns` opens the window, `/ns announce off` stops posting in group chat (the recap
 still works for you), `/ns set <name> <spec>` sets a group member's spec, `/ns test <item>` shows
-you alone how an item would come out, and `/ns help` lists the rest. The full guide is the
-[README](../README.md).
+you alone how an item would come out, and `/ns help` lists the rest. The full guide is
+[guide.md](guide.md).
 
 ## Questions
 

@@ -9,7 +9,7 @@ Where each command runs:
 - From the `tools/` folder: every `python -m needsense_data ...` command and the Python tests
   (`python -m pytest -q`).
 - From the repository root: `git diff Data/Specs.lua` and the Lua suites (`lua5.1 tests/run.lua`, and the same
-  with `game`, `probe` or `realdata` added).
+  with `game` or `realdata` added).
 
 ## Where the weights come from
 
@@ -69,7 +69,7 @@ Afterwards:
 
 1. Read the diff (see "Reading the `Data/Specs.lua` diff" below).
 2. Run the tests: `python -m pytest -q` from `tools/`, then the Lua suites from the repository root
-   (`cd ..` first; `lua5.1 tests/run.lua`, and the same with `game`, `probe` and `realdata` added). `realdata`
+   (`cd ..` first; `lua5.1 tests/run.lua`, and the same with `game` and `realdata` added). `realdata`
    runs the addon's checks against the generated data, so it is where a bad update usually shows up.
 3. Commit `statdata/pawn-forever/` and `Data/` together. `build --check` (run by CI) fails if they disagree.
 

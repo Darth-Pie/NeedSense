@@ -8,6 +8,9 @@ Findings from the live Forever client, one section per design section 8 row. Fil
 
 ## How to run the probe
 
+The probe addon (`NeedSenseProbe`) is kept out of the public repository; these steps record how it
+was run.
+
 1. Link the probe into the client's AddOns folder (Windows). In cmd:
 
    ```
@@ -69,7 +72,7 @@ Findings from the live Forever client, one section per design section 8 row. Fil
 - **Finding:** 5-man dungeons use **Group Loot** with an Uncommon threshold: every green and blue drop opened a Need/Greed window. Raids were not observed.
 - **Evidence:** on joining the pug, `CHAT_MSG_SYSTEM` "Looting set to Group Loot." and "Loot threshold set to Uncommon.", with `PARTY_LOOT_METHOD_CHANGED`. Four roll windows followed in Maraudon. `C_PartyInfo.GetLootMethod` exists; the global `GetLootMethod` does not.
 - **Decision for Plan 2:** go. Plan 2 does not read the loot method: it advises on roll windows (`START_LOOT_ROLL`), which only group loot opens. The intro line (and the hidden HELLO) still go out under master loot; reading `C_PartyInfo.GetLootMethod` to skip them is parked for Plan 3 (design §12). Raid loot is still unknown: check it in a raid before v1 relies on raids; the master-loot fallback stands until then.
-- **Update (master-loot work, merged 2026-12-07):** NeedSense now reads `C_PartyInfo.GetLootMethod`, `GetLootThreshold` and `UnitIsVisible`. The first exists (above), but its returns under master loot have not been seen, and neither have the other two. Steps 1, 2 and 11 of [in-game-checklist-master-loot.md](in-game-checklist-master-loot.md) confirm them in game.
+- **Update (master-loot work, merged 2026-12-07):** NeedSense now reads `C_PartyInfo.GetLootMethod`, `GetLootThreshold` and `UnitIsVisible`. The first exists (above), but its returns under master loot have not been seen, and neither have the other two. Steps 1, 2 and 11 of the maintainer's in-game checklist for master loot confirm them in game.
 
 ## #4
 
@@ -174,7 +177,7 @@ For each check, write what happened under **Finding** and what shows it under **
 
 ### Part 1 — solo, nothing is posted
 
-You need: the addon linked into the AddOns folder (see the README). Nothing in this part posts to chat.
+You need: the addon linked into the AddOns folder (see [development.md](development.md)). Nothing in this part posts to chat.
 
 **1.** **Action:** start the game with the addon linked in. Open the AddOns list, then type `/ns`. **Expected:** the addon is listed as **NeedSense** and is not flagged out of date; `/ns` opens the hub.
 - **Finding:**
@@ -317,7 +320,7 @@ Before the run: keep **NeedSenseProbe** on for one more run, but type `/nsprobe 
 
 ### Loot recap checks
 
-For the loot recap, the Loot page and the minimap menu. The step-by-step version, with what to click, is in [in-game-checklist-loot-recap.md](in-game-checklist-loot-recap.md) and [in-game-checklist-minimap.md](in-game-checklist-minimap.md). Checks 31 to 39 are the ones the design lists (section 8); each says what to send back. Keep BugSack on, and send any red Lua error with the check it happened in.
+For the loot recap, the Loot page and the minimap menu. The step-by-step versions, with what to click, are the maintainer's in-game checklists for the loot recap and the minimap. Checks 31 to 39 are the ones the design lists (section 8); each says what to send back. Keep BugSack on, and send any red Lua error with the check it happened in.
 
 **31.** **Action:** in a dungeon, kill a boss. Right after it, wait a few seconds for the notice and open the Loot page. **Expected:** `ENCOUNTER_END` fires on this client and gives the boss name: the Loot page names the boss section after the boss, and the boss notice reads `<boss>: <n> items, <k> to you. [Loot recap]`. If the name is missing, the section is called `Boss N` (N is the encounter number): record that and the number. Send back: the notice line, a screenshot of the Loot page's boss header, and any red error.
 - **Finding:** (run 6, 2026-12-04/05) Pass: notices and recap sections carry the real boss names (Morphaz, Jammal'an the Prophet, Dreamscythe, Shade of Eranikus).
@@ -397,7 +400,7 @@ The Dungeon Set 1 and 2 pieces (Feralheart, Shadowcraft, Magister's and the rest
 
 ### Reputation tracker checks
 
-For the private Need-roll record, the Reputation page, the warnings and the Group page's Rep column. The step-by-step version, with what to click and look for, is [in-game-checklist-reputation.md](in-game-checklist-reputation.md). These two are the client facts the tracker relies on; neither has been seen yet, so each is an assumption until a Finding is written.
+For the private Need-roll record, the Reputation page, the warnings and the Group page's Rep column. The step-by-step version, with what to click and look for, is the maintainer's in-game checklist for the reputation tracker. These two are the client facts the tracker relies on; neither has been seen yet, so each is an assumption until a Finding is written.
 
 **45.** **Action:** `/nsprobe guid` on a group member (or target them and `/run print(UnitGUID("target"))`), have them log out and back in, then read it again; do it once more on another day. **Expected:** the same GUID every time. Send back: the GUID before and after (the characters after `Player-`; they are the player's, so do not post them publicly).
 - **Finding:**

@@ -12,8 +12,6 @@
 --             judge with the generated Data/ (NS.Data) instead of F.data.
 --   game      loads tests/wow/fake.lua (the fake WoW API), then every TOC
 --             entry (via WOW.boot()), and runs tests/game/test_*.lua.
---   probe     loads tests/wowstub.lua, no addon files, and runs
---             tests/probe/test_*.lua.
 -- NeedSense.toc is the single source of load order.
 -- Globals this runner defines for test files:
 --   RUNNER.tocFiles()             the TOC's file lines in load order, `\` -> `/`
@@ -78,7 +76,7 @@ local function listDir(dir, pattern)
   return files
 end
 
-local MODES = { game = true, realdata = true, probe = true }
+local MODES = { game = true, realdata = true }
 
 -- Splits the runner's arguments: a mode word in first place is the runner's,
 -- the rest (test names, -p patterns, -v ...) are LuaUnit's. With no mode word
@@ -95,17 +93,13 @@ end
 RUNNER = { tocFiles = tocFiles, listDir = listDir, splitArgs = splitArgs }
 
 local MODE, LUAUNIT_ARGS = splitArgs(arg or {})
-local PROBE_MODE = MODE == "probe"
 local REALDATA_MODE = MODE == "realdata"
 local GAME_MODE = MODE == "game"
-local TEST_DIR = PROBE_MODE and "tests/probe" or REALDATA_MODE and "tests/realdata"
-  or GAME_MODE and "tests/game" or "tests/core"
+local TEST_DIR = REALDATA_MODE and "tests/realdata" or GAME_MODE and "tests/game" or "tests/core"
 
 NS = {}
 
-if PROBE_MODE then
-  assert(loadfile("tests/wowstub.lua"))()
-elseif GAME_MODE then
+if GAME_MODE then
   assert(loadfile("tests/wow/fake.lua"))()
   WOW.tocFiles = tocFiles()
   NS = WOW.boot()

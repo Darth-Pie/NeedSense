@@ -55,8 +55,8 @@ users, go out under any loot method.
 
 In the Forever dungeons where this was checked, five-player groups used group loot with an Uncommon
 threshold, so every green and blue drop opened a roll. Raids have not been observed, and master loot
-has not been tried in game yet: [in-game-checklist-master-loot.md](in-game-checklist-master-loot.md)
-checks what the client returns for the loot method, the threshold and who is in sight.
+has not been tried in game yet: the maintainer's in-game checklist for master loot checks what the
+client returns for the loot method, the threshold and who is in sight.
 
 ## 2. How a drop is read
 
@@ -481,20 +481,20 @@ NeedSense user has their own record, and these chances are for what one user see
 
 ## 6. Test suites
 
-The addon has four test suites. They need only LuaJIT (or Lua 5.1), and all of them passed for
-this document:
+The addon has three test suites. They need only LuaJIT (or Lua 5.1), and all of them passed on
+2026-12-09:
 
 | Suite | What it covers | Tests |
 |---|---|---|
-| core | the decision engine on hand-written fixtures | 454 |
-| game | the game and window code on a fake WoW API | 744 |
+| core | the decision engine on hand-written fixtures | 488 |
+| game | the game and window code on a fake WoW API | 820 |
 | realdata | the decision engine on the shipped weights | 35 |
-| probe | the separate probe addon used to study the client | 8 |
 
-A GitHub workflow runs all four on every push and pull request. The in-game side is less covered.
+A GitHub workflow runs all three on every branch push and pull request, and the release workflow
+runs them again before it builds a release. The in-game side is less covered.
 `docs/forever-client-notes.md` lists 44 numbered in-game checks; 20 have a written finding and 24
-are still blank. The three in-game checklists (minimap, loot recap and record) each say that none
-of their steps has been run in game yet.
+are still blank. The maintainer's in-game checklists (minimap, loot recap and record) each say that
+none of their steps has been run in game yet.
 
 ## 7. Reporting a problem
 
@@ -587,15 +587,14 @@ Run the suites from the repository root:
 
     luajit tests/run.lua            # core
     luajit tests/run.lua game
-    luajit tests/run.lua probe
     luajit tests/run.lua realdata
 
 A class name or `-p <pattern>` after the mode runs part of a suite.
 
 The release zip is built by the BigWigs packager from `.pkgmeta`. It holds the TOC, the Lua files
 it lists, `Media/`, `LICENSE`, `THIRD-PARTY-NOTICES.txt` and `CHANGELOG.md`, and leaves out `docs/`,
-`probe/`, `statdata/`, `tests/`, `tools/` and the README. A test and a hand-started workflow check
-the zip's contents.
+`statdata/`, `tests/`, `tools/`, the README and `RELEASING.md`. A test checks the list against the
+checkout, and the release workflow checks the built zip's contents before it uploads anything.
 
 Optional maintainer tooling in `tools/` (Python) rebuilds `Data/` from `statdata/` and pulls new
 Pawn Forever weights; `tools/` also holds two Node scripts that redraw the addon's pictures. A weekly workflow reports when upstream changes. None of it is needed to play,

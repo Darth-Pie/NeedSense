@@ -1,0 +1,151 @@
+name: Release
+
+# Pushing a version tag (for example v0.2.0) runs the tests, builds the zip and checks it, then uploads it to
+# Wago, WoWInterface, a GitHub release and CurseForge. Running the workflow by hand from the Actions tab is a
+# dry run: tests, zip and checks, no upload, and the zip kept as a download on the run page for 7 days.
+# Each store is skipped until its project ID is in NeedSense.toc and its token is a repository secret; see
+# RELEASING.md.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/test.yml
+
+  zip:
+    name: Build and check the zip
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0    # the packager reads the tags from the history
+
+      - name: The tag is the TOC's version and has a changelog entry
+        if: github.event_name == 'push'
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          toc=$(tr -d '\r' < NeedSense.toc | sed -n 's/^## Version: *//p')
+          if [ "$toc" != "$version" ]; then
+            echo "The tag is $GITHUB_REF_NAME but NeedSense.toc says ## Version: $toc."
+            exit 1
+          fi
+          if ! tr -d '\r' < CHANGELOG.md | grep -qxF "## $version"; then
+            echo "CHANGELOG.md has no '## $version' entry."
+            exit 1
+          fi
+          # the same extraction the upload job uses for the release notes
+          tr -d '\r' < CHANGELOG.md | awk -v v="$version" '$0 == "## " v {on=1; next} /^## / {on=0} on' > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "CHANGELOG.md's '## $version' entry is empty."
+            exit 1
+          fi
+
+      - name: Build the zip without uploading
+        uses: BigWigsMods/packager@v2
+        with:
+          args: -d -u -g forever
+
+      - name: List the zip
+        run: unzip -Z1 .release/*.zip | sort
+
+      # Only the addon: the TOC, the Lua files in Data, Core, Game and UI, the .tga pictures in Media,
+      # LICENSE, THIRD-PARTY-NOTICES.txt and CHANGELOG.md.
+      - name: The zip holds only the addon
+        run: |
+          unzip -Z1 .release/*.zip | grep -v '/$' | sort > "$RUNNER_TEMP/files.txt"
+          test -s "$RUNNER_TEMP/files.txt"
+          if grep -vE '^NeedSense/(NeedSense\.toc|LICENSE|THIRD-PARTY-NOTICES\.txt|CHANGELOG\.md|(Data|Core|Game|UI)/[^/]+\.lua|Media/([^/]+/)?[^/]+\.tga)$' "$RUNNER_TEMP/files.txt"; then
+            echo "The zip holds files that are not the addon (listed above)."
+            exit 1
+          fi
+
+      - name: The zip holds all of the addon
+        run: |
+          for f in NeedSense.toc LICENSE THIRD-PARTY-NOTICES.txt CHANGELOG.md Media/icon.tga; do
+            grep -qxF "NeedSense/$f" "$RUNNER_TEMP/files.txt" || { echo "The zip is missing $f"; exit 1; }
+          done
+          grep -v '^#' NeedSense.toc | grep -E '\.lua[[:space:]]*$' | tr -d '\r' | tr '\\' '/' > "$RUNNER_TEMP/toc.txt"
+          test -s "$RUNNER_TEMP/toc.txt"
+          while IFS= read -r f; do
+            grep -qxF "NeedSense/$f" "$RUNNER_TEMP/files.txt" || { echo "The zip is missing $f"; exit 1; }
+          done < "$RUNNER_TEMP/toc.txt"
+
+      # Without .pkgmeta's manual-changelog the packager writes CHANGELOG.md itself from every commit message.
+      - name: The changelog in the zip is the hand-written one
+        run: |
+          unzip -p .release/*.zip NeedSense/CHANGELOG.md | tr -d '\r' > "$RUNNER_TEMP/zip-changelog.md"
+          tr -d '\r' < CHANGELOG.md > "$RUNNER_TEMP/repo-changelog.md"
+          diff "$RUNNER_TEMP/repo-changelog.md" "$RUNNER_TEMP/zip-changelog.md"
+
+      - name: Nothing in the zip names an AI tool
+        run: |
+          mkdir "$RUNNER_TEMP/zip"
+          unzip -q .release/*.zip -d "$RUNNER_TEMP/zip"
+          if grep -rIilE 'claude|anthropic|co-authored-by|generated with' "$RUNNER_TEMP/zip"; then
+            echo "The files listed above name an AI tool."
+            exit 1
+          fi
+
+      - name: Keep the zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: NeedSense-package
+          path: .release/*.zip
+          include-hidden-files: true    # .release is a hidden folder
+          retention-days: 7
+
+  # Runs only for a tag, and only once the tests and the zip checks have passed. The packager builds the
+  # zip again from the same commit for the uploads.
+  upload:
+    name: Upload
+    needs: zip
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write    # the GitHub release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # The GitHub release gets the zip and release.json, which addon managers that read GitHub releases use
+      # to choose the zip. A tag with alpha or beta in it makes a pre-release. This step gets no CF_API_TOKEN,
+      # so it never touches CurseForge. WoWInterface has no pre-release files (the packager would replace the
+      # main download), so an alpha or beta tag gets no WoWInterface token.
+      - name: Upload to Wago, WoWInterface and GitHub
+        uses: BigWigsMods/packager@v2
+        with:
+          args: -u -g forever
+        env:
+          WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}
+          WOWI_API_TOKEN: ${{ !(contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta')) && secrets.WOWI_API_TOKEN || '' }}
+          GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The packager uses the whole CHANGELOG.md as the release's text; keep this version's section only.
+      - name: Release notes from the changelog
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          tr -d '\r' < CHANGELOG.md | awk -v v="$version" '$0 == "## " v {on=1; next} /^## / {on=0} on' > "$RUNNER_TEMP/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"
+          gh release edit "$GITHUB_REF_NAME" --title "NeedSense $version" --notes-file "$RUNNER_TEMP/notes.md"
+
+      # CurseForge goes last and in a run of its own: the packager uploads to CurseForge first and, when that
+      # fails, skips every other upload. This run gets no other token, so it uploads nothing twice. Without the
+      # CF_API_TOKEN secret it does nothing.
+      - name: Upload to CurseForge
+        if: ${{ !cancelled() }}
+        uses: BigWigsMods/packager@v2
+        with:
+          args: -u -g forever
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}

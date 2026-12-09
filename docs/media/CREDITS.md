@@ -44,7 +44,7 @@ preview, 1280 × 640).
 
 ### Alt text and captions to use
 
-No page shows these images yet. Wherever they go, use:
+The README shows the animated die with these words. Wherever the images go, use:
 
 - Animated die, alt text: "AI-generated animation: a white die tumbles, lands showing three, and a
   lavender badge with an up arrow pops up beside it."

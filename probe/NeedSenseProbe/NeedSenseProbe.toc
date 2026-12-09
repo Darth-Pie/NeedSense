@@ -1,8 +1,0 @@
-## Interface: 16001, 120105
-## Title: NeedSense Probe
-## Notes: Disposable Phase 0 diagnostic. Dumps client behaviour into SavedVariables.
-## Author: NeedSense
-## Version: 0.0.1
-## SavedVariables: NeedSenseProbeDB
-# Interface numbers copied from ForeverSettings (shipping on Forever). If the client still calls the probe out of date, put the 4th value of /dump GetBuildInfo() first.
-Probe.lua
