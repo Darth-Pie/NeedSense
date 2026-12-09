@@ -81,7 +81,9 @@ function TestHub:test_about_page()
   local about = hub().pages.about
   lu.assertStrContains(about.version:GetText(), "1.2.3")
   local body = about.body:GetText()
-  lu.assertStrContains(body, "Bind-on-Pickup")
+  -- any gear drop, not Bind-on-Pickup only: Bind-on-Equip drops are advised too (owner decision 2026-12-07)
+  lu.assertStrContains(body, "gear drop")
+  lu.assertNil(body:find("Bind-on-Pickup", 1, true))
   lu.assertStrContains(body, "never")
   lu.assertStrContains(body, "under your name") -- UI review C1: it says whose name the lines carry
   lu.assertStrContains(body, "/ns announce off") -- and how to stop them

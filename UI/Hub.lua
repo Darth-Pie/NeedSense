@@ -24,7 +24,7 @@ local L = {
   reputation = "Reputation",
   about = "About",
   aboutVersion = "Version %s",
-  aboutBody = "NeedSense gives advice on who a Bind-on-Pickup drop suits best, and says so in group chat, under your "
+  aboutBody = "NeedSense gives advice on who a gear drop suits best, and says so in group chat, under your "
     .. "name, when the roll opens. It only advises: it never distributes loot. To stop the chat lines, right-click "
     .. "the minimap button or type /ns announce off.",
   aboutLinks = "Source and documentation: " .. ns.Report.REPO .. "\n"

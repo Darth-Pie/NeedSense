@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: NeedSense
-## Notes: Says in group chat who a Bind-on-Pickup roll suits best.
+## Notes: Says in group chat who a gear drop suits best.
 ## Author: NeedSense
 ## Version: 0.2.0
 ## SavedVariables: NeedSenseDB
