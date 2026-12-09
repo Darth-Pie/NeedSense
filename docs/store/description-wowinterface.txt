@@ -1,0 +1,87 @@
+[b]When gear drops for a group roll, NeedSense works out who the item is the biggest upgrade for and says so in group chat.[/b]
+An addon for [b]World of Warcraft: Forever[/b].
+
+[img]https://raw.githubusercontent.com/Darth-Pie/NeedSense/main/docs/media/needsense-die.gif[/img]
+[i]The NeedSense die. AI-generated with Meshy, finished in Blender.[/i]
+
+Need or Greed? Most loot friction in a group comes from not knowing who an item really helps. NeedSense compares the drop with what each player is wearing, for the spec they roll for, using Pawn Forever's stat weights. Then it posts a short, neutral suggestion in party, raid or instance chat: who the item suits best, that it is a close call, or that it is no clear upgrade for anyone. It only suggests. It never rolls and never hands out loot: the group still decides.
+
+[quote][b]A work in progress.[/b] NeedSense is new, and it will take weeks or months of real groups to iron out its rough edges. If a drop looks graded wrong, or anything misbehaves, please tell us: see [i]Reporting a problem[/i] below.[/quote]
+
+[quote][b]It posts in group chat under your name, and this is on by default.[/b] To stop it, right-click the minimap button and untick "Post advice in group chat", or type [b]/ns announce off[/b]. NeedSense tells you this once, in your own chat, the first time you log in with it.[/quote]
+
+[size=4][b]Features[/b][/size]
+[list]
+[*][b]Roll advice in group chat[/b] for Bind-on-Pickup and Bind-on-Equip gear: who the item helps most, and by how much.
+[*][b]Only you need it.[/b] Anyone in the group, with or without the addon, can type [b]!ns <spec>[/b] in group chat to say which spec they roll for. When several players run NeedSense, one copy posts and the others stay quiet.
+[*][b]Master loot[/b] too: advice when the master looter opens the loot or links an item in chat.
+[*][b]Loot page:[/b] every gear roll of the run, by boss: who won it, with what roll, and how much each player would have gained. Post a short recap to the group, or copy it as text.
+[*][b]Group page:[/b] each member's class, the spec they roll for and their inspect state. Change a spec from the dropdown.
+[*][b]Test any item:[/b] [b]/ns test <item>[/b] shows what NeedSense would say, to you alone, and names any effect it does not score.
+[*][b]A private Need-roll record:[/b] NeedSense notes, on your PC only, Need rolls that went clearly against how the loot should have gone, and tells you, and only you, when one of those players is in your group again. It is never posted, whispered or shared.
+[*][b]Leveling and max level:[/b] Pawn Forever's weights are built in, so there is nothing else to install. Leveling weights are used below level 60, max-level weights at 60.
+[/list]
+
+[size=4][b]What it looks like[/b][/size]
+
+[img]https://raw.githubusercontent.com/Darth-Pie/NeedSense/main/docs/media/screenshot-roll-advice.png[/img]
+[i]When gear drops, NeedSense posts who it helps most, and by how much.[/i]
+
+[img]https://raw.githubusercontent.com/Darth-Pie/NeedSense/main/docs/media/screenshot-group-page.png[/img]
+[i]The Group page: each member's class, the spec they roll for and their inspect state.[/i]
+
+[img]https://raw.githubusercontent.com/Darth-Pie/NeedSense/main/docs/media/screenshot-loot-page.png[/img]
+[i]The Loot page: every gear roll of the run, who won it, and how much each player would have gained.[/i]
+
+[img]https://raw.githubusercontent.com/Darth-Pie/NeedSense/main/docs/media/screenshot-test-not-scored.png[/img]
+[i]/ns test shows what NeedSense would say about any item, only to you, and names any effect it does not score.[/i]
+
+[img]https://raw.githubusercontent.com/Darth-Pie/NeedSense/main/docs/media/screenshot-minimap-menu.png[/img]
+[i]Right-click the minimap button for the menu: open a page, test an item, and turn each notice on or off.[/i]
+
+[img]https://raw.githubusercontent.com/Darth-Pie/NeedSense/main/docs/media/screenshot-reputation-page.png[/img]
+[i]The Reputation page: your private record of players, with your own notes and the Need rolls NeedSense noted. Noted rolls are deleted after 90 days, and nothing here is ever sent.[/i]
+
+Player names in the screenshots are blurred.
+
+[size=4][b]Commands[/b][/size]
+[list]
+[*][b]/ns[/b] (or [b]/needsense[/b]), or a click on the minimap button: open the window.
+[*][b]/ns test <item>[/b]: work out an item for your group, shown to you alone.
+[*][b]/ns set <name> <spec>[/b]: set the spec a group member rolls for.
+[*][b]/ns announce on[/b] / [b]/ns announce off[/b]: turn posting in group chat on or off.
+[*][b]/ns loot[/b]: open the Loot page.
+[*][b]/ns rep[/b]: open the private Need-roll record. [b]/ns rep off[/b] turns it off, and [b]/ns rep clear[/b] deletes everything in it.
+[*][b]/ns report[/b]: make a link for reporting a problem.
+[*][b]/ns help[/b]: list every command.
+[*]In group chat, for anyone: [b]!ns <spec>[/b] to say which spec you roll for, [b]!ns[/b] to be whispered what NeedSense has you down as, [b]!ns auto[/b] to clear it.
+[/list]
+
+[size=4][b]Good to know[/b][/size]
+[list]
+[*][b]Specs can be a guess.[/b] The Forever client reports one spec per class, so for a player who has not declared a spec, NeedSense uses the spec of their class that suits the item best, shown with a "?". Advice for hybrids, tanks and healers can be wrong until the player types [b]!ns <spec>[/b].
+[*][b]Some effects can't be scored:[/b] most Use and Equip effects, set bonuses and chance-on-hit effects. NeedSense still suggests from the stats it can read and says the item has an effect it did not score.
+[*][b]Master loot support is new[/b] and has not been tried in game yet.
+[*]It is written for the [b]English[/b] game client; other languages are untested.
+[/list]
+
+[size=4][b]Your privacy[/b][/size]
+[list]
+[*][b]What leaves your PC:[/b] the chat lines described above, and hidden addon messages to other NeedSense users in your group. Nothing is sent outside the game.
+[*][b]The private Need-roll record is on by default.[/b] It stays on your PC, noted rolls are deleted after 90 days, and [b]/ns rep off[/b] turns it off.
+[*][b]What it saves:[/b] one table, NeedSenseDB, in your saved variables, holding among other things your settings, the loot recap of your current group, nameless copies of your last 5 runs for 7 days, and the private Need-roll record. [url=https://github.com/Darth-Pie/NeedSense/blob/main/docs/guide.md#what-it-saves]Full details[/url]
+[/list]
+
+[size=4][b]Reporting a problem[/b][/size]
+Every roll on the Loot page has a [b]Report[/b] link, and [b]Report a problem[/b] at the top right of the window (or [b]/ns report[/b]) covers everything else. Either one builds a link to a GitHub issue form, filled in with the data needed to check it, which you copy into your browser. It needs a free GitHub account, and NeedSense adds no player names to it. You can also open an issue directly at [url=https://github.com/Darth-Pie/NeedSense/issues]github.com/Darth-Pie/NeedSense/issues[/url].
+
+[size=4][b]Learn more[/b][/size]
+[list]
+[*][url=https://github.com/Darth-Pie/NeedSense]Source code and releases on GitHub[/url]
+[*][url=https://github.com/Darth-Pie/NeedSense/blob/main/docs/guide.md]The full guide[/url]: what it posts, every command, its limits, the private Need-roll record and what it saves.
+[*][url=https://github.com/Darth-Pie/NeedSense/blob/main/docs/why-needsense.md]Why NeedSense[/url]: what it is for, and why a group, raid or guild leader might want it.
+[*][url=https://github.com/Darth-Pie/NeedSense/blob/main/docs/technical.md]How it decides[/url]: the math, how it was tested and what it cannot do.
+[/list]
+
+[size=4][b]Credits and license[/b][/size]
+Stat weights come from the [url=https://github.com/turlockmike/pawn-forever]Pawn Forever[/url] add-on by turlockmike (MIT), built in. The animated die is AI-generated (Meshy) and finished in Blender; the screenshots are from the game. NeedSense is released under the [url=https://github.com/Darth-Pie/NeedSense/blob/main/LICENSE]MIT license[/url].
