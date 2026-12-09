@@ -1,7 +1,12 @@
 # Media credits
 
-Where each image in this folder came from, and whether AI made any part of it. In-game screenshots,
-when added, are plain screenshots, cropped and blurred without AI tools.
+Where each image in this folder came from, and whether AI made any part of it.
+
+## In-game screenshots
+
+`screenshot-*.png`. Taken in the game by the author. Player names were blurred in PhotoCraft (a
+mosaic, then a blur), and each shot was cropped to its window and set on the icon's gradient at
+1200 × 900 by a script. No AI tool touched them, so they need no AI disclaimer.
 
 ## Charts
 

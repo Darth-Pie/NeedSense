@@ -9,6 +9,29 @@ gallery ([publishing-media.md](publishing-media.md)). Pick from the nine below. 
 order: 1, 2, 6, 8, 3, 4. WoWInterface makes its list thumbnail from the first image, so the Group page
 goes first there.
 
+## Made so far (2026-12-08)
+
+Six shots are done, in `docs/media/` at 1200 × 900: each is cropped to its NeedSense window and centred
+on the icon's gradient. Names were blurred in PhotoCraft (mosaic, then blur), not with an AI tool. The
+raw shots and the script that frames them are kept outside the repository, in `art/screenshots/`.
+
+| File | Shot | Caption |
+|------|------|---------|
+| `screenshot-loot-page.png` | 6, without an orange line | "The Loot page: every gear roll of the run, who won it, and how much each player would have gained." |
+| `screenshot-reputation-page.png` | 8 | "The Reputation page: your private record of players, with your own notes and any Need rolls NeedSense judged unfair, kept for 90 days. Nothing here is ever sent." |
+| `screenshot-reputation-pardon.png` | 8, pardoning | "Pardon a player to forget everything NeedSense recorded about them." |
+| `screenshot-test-not-scored.png` | 3 | "/ns test shows what NeedSense would say about any item, only to you, and names any effect it does not score." |
+| `screenshot-minimap-menu.png` | 4, the menu instead of the tooltip | "Right-click the minimap button for the menu: open a page, test an item, and turn each notice on or off." |
+| `screenshot-about-page.png` | 5 | "The About page: the version, where the stat weights come from, and how to report a problem." |
+
+Still to take for the suggested set: **1** (the Group page in a full party; it goes first) and **2**
+(the chat lines when a gear roll opens). A Loot page shot with an orange line (6) would show the
+private record at work. Until the Group page exists, put the Loot page first.
+
+The Loot page shot shows an empty box after two item links: the advice line's arrow is a character the
+game font cannot draw. Fixed on 2026-12-08 (an em dash now): after `/reload`, advice saved before the
+change shows the dash too, so the same past run can be shot again while it is kept (7 days). Retake it.
+
 ## Before every shot
 
 - [ ] **Hide or blur every player name**: party members, raid frames, nameplates, chat, the Loot and
