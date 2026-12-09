@@ -1,6 +1,6 @@
 # NeedSense changelog
 
-## 0.2.0-dev
+## 0.2.0
 
 First packaged build, and a work in progress: please use the **Report** link (below) on any roll
 that looks graded wrong.

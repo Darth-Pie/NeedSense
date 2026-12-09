@@ -2,7 +2,7 @@
 ## Title: NeedSense
 ## Notes: Says in group chat who a Bind-on-Pickup roll suits best.
 ## Author: NeedSense
-## Version: 0.2.0-dev
+## Version: 0.2.0
 ## SavedVariables: NeedSenseDB
 ## IconTexture: Interface/AddOns/NeedSense/Media/icon.tga
 
