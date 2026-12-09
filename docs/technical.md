@@ -66,8 +66,8 @@ NeedSense reads the item's tooltip, in the English client only. It cannot value 
 Equip: effects, chance-on-hit effects, set bonuses, and a few stat lines such as "Reduces chance to
 be Dodged or Parried". Advice on such an item rests on the stats it can read, and its last line
 carries the note "(has an effect not scored)" (before any poor-stat-fit note, and unless the line
-had to be shortened). When the answer would be "no clear upgrade", it posts nothing instead (see
-section 3).
+had to be shortened). When the answer would be "no clear upgrade", the line reads "no clear upgrade
+by its stats (has an effect not scored)", without "greed away" (see section 3).
 `/ns test <item link>` shows you alone what NeedSense would say, and which lines it did not score.
 
 ### The gear
@@ -140,7 +140,7 @@ leaders differ, the outcome is a split and both are shown.
 
 | Outcome | When | What the line says |
 |---|---|---|
-| none | no real upgrade for anyone | "no clear upgrade for anyone — greed away" |
+| none | no real upgrade for anyone | "no clear upgrade for anyone — greed away"; "no clear upgrade by its stats" on an item with an effect it cannot score |
 | clear | one leader, ahead by more than the margin | the player, the gain and the item it replaces |
 | close | the top two both fill an empty slot, or are within the margin | "close call", with up to three players |
 | split | the by-spec and by-build leaders differ | "by spec:" and "by build:" |
@@ -165,8 +165,8 @@ NeedSense posts only when all of these hold:
 - the players it could not check (among those who can use the item) are no more than half the
   group;
 - the verdict is not "no clear upgrade" while anyone is unchecked;
-- for an item with an effect it cannot score, the verdict is not "no clear upgrade", and the item
-  has at least one stat it can read (base armor and weapon damage count).
+- for an item with an effect it cannot score, the item has at least one stat it can read (base
+  armor and weapon damage count).
 
 A post is at most 3 lines of 255 bytes. A longer one is shortened in steps, from dropping the
 poor-stat-fit note and trailing entries to, last of all, cutting the text.

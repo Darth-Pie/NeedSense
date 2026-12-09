@@ -7,7 +7,8 @@ that looks graded wrong.
 
 - Loot advice for group rolls on gear, Bind-on-Pickup and Bind-on-Equip alike: who the item suits
   best, "close call" when two players are too close to call, or no clear upgrade (never posted for
-  a Bind-on-Equip item). It is posted in party, raid or instance chat
+  a Bind-on-Equip item; "no clear upgrade by its stats" for an item with an effect NeedSense cannot
+  score). It is posted in party, raid or instance chat
   under your name. When several group members run NeedSense, one copy posts. The copies' hidden
   messages are accepted only from the group member they name, so one player cannot speak for
   another's copy or write rolls into your loot recap. A typed line that starts with `[NeedSense]`

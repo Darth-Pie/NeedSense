@@ -233,7 +233,7 @@ The announcer is the group leader if the leader runs NeedSense, otherwise the Ne
 - **Finding:**
 - **Evidence:**
 
-**4.** **Action:** in a dungeon group with Group Loot, let items drop. **Expected:** a gear drop, BoP or BoE, gets one verdict in party chat within about 2 seconds. A verdict is one `[NeedSense]` line, or a group of up to three lines for a close call or a split by spec and build. A BoE drop that is no clear upgrade for anyone gets none (owner decision 2026-12-07; before it, every BoE drop got none). NeedSense also stays silent when it couldn't check most of the group yet (just after joining, or after a fight), when it would say "no clear upgrade" while someone went unchecked, and when the item has an effect it can't score and it would say "no clear upgrade" or the item has no stat it can read.
+**4.** **Action:** in a dungeon group with Group Loot, let items drop. **Expected:** a gear drop, BoP or BoE, gets one verdict in party chat within about 2 seconds. A verdict is one `[NeedSense]` line, or a group of up to three lines for a close call or a split by spec and build. A BoE drop that is no clear upgrade for anyone gets none (owner decision 2026-12-07; before it, every BoE drop got none). NeedSense also stays silent when it couldn't check most of the group yet (just after joining, or after a fight), when it would say "no clear upgrade" while someone went unchecked, and when the item has an effect it can't score and no stat it can read. A BoP drop with an effect it can't score that is no upgrade gets "no clear upgrade by its stats (has an effect not scored)", with no "greed away" (owner decision 2026-12-09; before it, such a drop got none).
 - **Finding:**
 - **Evidence:**
 

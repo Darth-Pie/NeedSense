@@ -91,6 +91,17 @@ function TestFormat:test_none_respects_setting()
   lu.assertEquals(ns.Format.Verdict(v, F.data), {})
 end
 
+-- P42, amended 2026-12-09 (owner): a "no clear upgrade" on an item with an effect NeedSense can't score is
+-- posted, but only the stats were weighed, so it says so and does not say "greed away".
+function TestFormat:test_none_with_unscored_effect_says_by_its_stats()
+  local v = verdict({ outcome = "none", unscored = true })
+  lu.assertEquals(ns.Format.Verdict(v, F.data), {
+    "[NeedSense] [Gutgore Ripper]: no clear upgrade by its stats (has an effect not scored)" })
+  v.poorFit = { "Mage" }
+  lu.assertEquals(ns.Format.Verdict(v, F.data), {
+    "[NeedSense] [Gutgore Ripper]: no clear upgrade by its stats (has an effect not scored) (poor stat fit: Mage)" })
+end
+
 local function names10()
   local t = {}
   for i = 1, 10 do t[i] = "Playernamewithlongtail" .. i end

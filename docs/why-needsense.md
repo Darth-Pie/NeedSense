@@ -43,8 +43,9 @@ kind below, "no clear upgrade", is never posted for a Bind-on-Equip item):
   to the group instead of picking one.
 - **Nothing, when it doesn't know.** If it could not inspect more than half the group, it stays
   quiet rather than guess. When an item has an effect it cannot score (many Use and Equip effects,
-  set bonuses), it suggests from the stats it can read and says "(has an effect not scored)"; it
-  never posts "no clear upgrade" for such an item. A spec it had to guess is shown with a `?`.
+  set bonuses), it suggests from the stats it can read and says "(has an effect not scored)"; when
+  the stats make it no upgrade, it says "no clear upgrade by its stats" and leaves out "greed
+  away". A spec it had to guess is shown with a `?`.
 
 Only one player in the group needs the addon. Anyone, with or without it, can type `!ns holy` (or
 their spec) in group chat to be counted for the spec they are rolling for, and `!ns` to be

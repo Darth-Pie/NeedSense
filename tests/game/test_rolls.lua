@@ -632,16 +632,50 @@ local function plateHelm(extra)
 end
 
 -- A mail helm that is no upgrade for the two mail wearers, with an effect NeedSense can't score.
-function TestRolls:test_unscored_none_not_posted()
-  local ns = self.ns
-  local link = makeItem({ name = "Scaled Cap", equipLoc = "INVTYPE_HEAD", armor = "MAIL", stats = { STA = 4 },
+local function effectMailHelm()
+  return makeItem({ name = "Scaled Cap", equipLoc = "INVTYPE_HEAD", armor = "MAIL", stats = { STA = 4 },
     extraLines = { EFFECT } })
+end
+
+-- P42, amended 2026-12-09 (owner, after an in-game run where Hand of Justice got no line): a Bind-on-Pickup
+-- "no clear upgrade" with an effect NeedSense can't score is posted, worded as a reading of the stats alone.
+function TestRolls:test_unscored_none_posted_without_greed_away()
+  local ns = self.ns
+  local link = effectMailHelm()
   local got = judged(ns, link)
   lu.assertEquals(got.verdict.outcome, "none")
   lu.assertEquals(got.verdict.unchecked, {})
   lu.assertTrue(got.verdict.unscored)
-  lu.assertTrue(#got.lines > 0) -- Judge still says it
   openRoll(1, link)
+  WOW.advance(0)
+  WOW.advance(200)
+  lu.assertEquals(WOW.sent, party(got.lines))
+  lu.assertStrContains(WOW.sent[1].msg, "no clear upgrade by its stats (has an effect not scored)")
+  lu.assertNil(WOW.sent[1].msg:find("greed away", 1, true))
+end
+
+-- The in-game case: two drops from one boss open in one frame, both "no clear upgrade", one of them with an
+-- unscored effect (Emperor Dagran Thaurissan: Guiding Stave of Wisdom and Hand of Justice). Both are posted.
+function TestRolls:test_two_none_drops_one_with_unscored_effect_both_posted()
+  local ns = self.ns
+  local plain = makeItem({ name = "Plain Coif", equipLoc = "INVTYPE_HEAD", armor = "MAIL", stats = { STA = 4 } })
+  local effect = effectMailHelm()
+  local plainLines, effectLines = expectedLines(ns, plain), expectedLines(ns, effect)
+  openRoll(1, plain)
+  openRoll(2, effect)
+  WOW.advance(0)
+  WOW.advance(0)
+  WOW.advance(200)
+  lu.assertEquals(sentTexts(), concat(plainLines, effectLines))
+end
+
+-- The Bind-on-Equip rule (owner decision 2026-12-07) still comes first: a BoE "no clear upgrade" stays
+-- unposted with an unscored effect too.
+function TestRolls:test_boe_unscored_none_not_posted()
+  local ns = self.ns
+  local link = effectMailHelm()
+  lu.assertTrue(judged(ns, link).verdict.unscored)
+  openRoll(1, link, false)
   WOW.advance(0)
   WOW.advance(200)
   lu.assertEquals(WOW.sent, {})

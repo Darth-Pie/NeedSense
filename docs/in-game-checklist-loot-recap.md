@@ -28,7 +28,9 @@ wear got no advice; and a level-50 Bear was named only as a `poor stat fit` for 
 - [ ] **Greed away for an item nobody can use.** An item no one in the group can equip (plate with no warrior or
       paladin, a wand with no caster), even one with an `Equip:` effect, gets
       `[NeedSense] [Item]: no clear upgrade for anyone — greed away` in group chat. 📸 An item someone CAN use that is no
-      upgrade and has an unusual `Equip:` effect still gets no line: that is meant.
+      upgrade and has an unusual `Equip:` effect gets
+      `[NeedSense] [Item]: no clear upgrade by its stats (has an effect not scored)`, with no "greed away" (owner
+      decision 2026-12-09). 📸
 - [ ] **Leveling specs judge fit by their level-60 weights.** A player under 60 whose spec wants an item's stats is
       named for it, not left in `(poor stat fit: …)` (the 2026-12-03 case: a Bear and a Strength/Dodge/Crit
       two-hand mace). 📸 any `poor stat fit` line, with the item's tooltip, so it can be checked. Also 📸 the

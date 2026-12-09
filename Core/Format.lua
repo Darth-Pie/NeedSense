@@ -100,7 +100,12 @@ local function build(v, data, o, nameOf)
   local lines = {}
   local link = o.link
   if v.outcome == "none" then
-    lines[1] = PREFIX .. " " .. link .. ": no clear upgrade for anyone \226\128\148 greed away"
+    if v.unscored then
+      -- P42 amended 2026-12-09: only the stats were weighed, so no "greed away"; the suffix names the effect
+      lines[1] = PREFIX .. " " .. link .. ": no clear upgrade by its stats"
+    else
+      lines[1] = PREFIX .. " " .. link .. ": no clear upgrade for anyone \226\128\148 greed away"
+    end
   elseif v.outcome == "clear" then
     local e = v.bySpec[1]
     if not e then return nil end

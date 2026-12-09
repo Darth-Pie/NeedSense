@@ -22,7 +22,8 @@ time you log in with it.
   item suits best, that it is a close call, or that it is no clear upgrade for anyone. A
   Bind-on-Equip item that is no clear upgrade gets no line at all. It says nothing when the players it
   could not inspect make up more than half the group, and it does not say "no clear upgrade" while
-  any player is uninspected or the item has an effect it cannot score (see Limits).
+  any player is uninspected. On an item with an effect it cannot score, it says "no clear upgrade by
+  its stats" instead of "greed away" (see Limits).
 - Under master loot, where nobody rolls, the same lines for each gear item at or above the group's
   loot threshold (a Bind-on-Equip item only when someone gains from it): when the master looter
   opens the loot, posted by the master looter's own copy of NeedSense, and when the master looter
@@ -88,8 +89,9 @@ joins late or was out of range gets the rolls they missed (without gains or the 
   player settles it with `!ns <spec>`.
 - Some item effects can't be scored (most Use and Equip effects, set bonuses, chance-on-hit
   effects). On such an item NeedSense still suggests from the stats it can read and adds "(has an
-  effect not scored)" to the line. It posts nothing when the answer would be "no clear upgrade", or
-  when the item has no stat it can read.
+  effect not scored)" to the line. When the answer would be "no clear upgrade", the line says "no
+  clear upgrade by its stats" and leaves out "greed away". It posts nothing when the item has no
+  stat it can read.
 - Master loot support is new and has not been tried in game yet. Under master loot, NeedSense sees
   an award through the game's "receives loot" line in loot chat, which may reach only the group
   members near the corpse: if you were out of range, the award may be missing from your Loot page.

@@ -27,8 +27,8 @@ local _, ns = ...
 -- it posts when its read completes, if that's within the roll's own time
 -- (rollTimeMs from opening, P36). Non-empty lines go to Announce.Post with the
 -- link as key and the roll's deadline (P49), unless the verdict lacks ground
--- (P42/P43): unscored and "none" or on an item with no scored stat; "none" with
--- anyone unchecked; more unchecked than checked players. An item that never reads posts nothing (Review Focus 1). An
+-- (P42/P43): unscored on an item with no scored stat; "none" with anyone
+-- unchecked; more unchecked than checked players. An item that never reads posts nothing (Review Focus 1). An
 -- error judging one roll goes to geterrorhandler() and the queue goes on.
 local Rolls = {}
 ns.Rolls = Rolls
@@ -53,13 +53,15 @@ function Rolls.Judge(link, players, callback)
 end
 
 -- P42/P43: whether a verdict has the ground to be said in group chat. Not when
--- it hinges on an effect NeedSense can't score (unscored and "none", or an item
--- with no scored stat at all), not "none" while anyone went unchecked, and not
--- at all when the unchecked outnumber the checked (snapshot size - unchecked).
+-- it hinges on an effect NeedSense can't score on an item with no scored stat at
+-- all, not "none" while anyone went unchecked, and not at all when the unchecked
+-- outnumber the checked (snapshot size - unchecked). An unscored "none" on an item
+-- with scored stats is posted (P42 amended 2026-12-09, owner): Format words it as
+-- a reading of the stats alone, with no "greed away".
 local function worthPosting(verdict, nPlayers)
   local unchecked = #verdict.unchecked
   local none = verdict.outcome == "none"
-  if verdict.unscored and (none or next(verdict.item.stats or {}) == nil) then return false end
+  if verdict.unscored and next(verdict.item.stats or {}) == nil then return false end
   if none and unchecked > 0 then return false end
   return unchecked <= nPlayers - unchecked
 end
