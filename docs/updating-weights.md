@@ -73,6 +73,19 @@ Afterwards:
    runs the addon's checks against the generated data, so it is where a bad update usually shows up.
 3. Commit `statdata/pawn-forever/` and `Data/` together. `build --check` (run by CI) fails if they disagree.
 
+### Without Python: the pull workflow
+
+`.github/workflows/pawn-forever-pull.yml` runs the same pull on GitHub. Start it from the Actions tab
+(**pawn-forever-pull**, **Run workflow**) or with `gh workflow run pawn-forever-pull.yml`. Its two inputs are
+the `--sha` and `--accept-units` options above.
+
+It pulls, rebuilds `Data/`, commits both folders to a branch named `pawn-forever-<version>` and pushes it,
+then runs the Python tests, `build --check` and the three Lua suites on that branch. The run's summary page
+shows the pull's output and the build report. It never changes `main`. Read the branch's diff as described
+below, run the Lua suites on it locally if you like, then merge it into `main` and close the
+`pawn-forever-update` issue. If the run says "No change", the repository already has those weights.
+Running it again for the same version replaces the branch.
+
 ## The units guard and `--accept-units`
 
 Some stats are weighed per 1% of a rating (crit, hit, haste, expertise, dodge, parry, block). If upstream ever

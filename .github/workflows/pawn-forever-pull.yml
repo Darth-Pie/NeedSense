@@ -1,0 +1,104 @@
+name: pawn-forever-pull
+
+# Started by hand (Actions tab, or `gh workflow run pawn-forever-pull.yml`). It pulls Pawn Forever's
+# newest Weights.lua (or the commit given), rebuilds Data/, pushes the result to a branch named
+# pawn-forever-<version>, then runs every test on it. It never changes main: the branch is read and
+# merged by hand, as docs/updating-weights.md describes. Running it again for the same version
+# replaces that branch.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Upstream commit to pin (leave empty for the newest that touched Weights.lua)"
+        required: false
+        default: ""
+      accept_units:
+        description: "Accept a 5x change in the per-1% stats (read docs/updating-weights.md first)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install Lua 5.1 and the Python dev dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.1
+          pip install -r tools/requirements-dev.txt
+
+      - name: Pull the weights and rebuild Data/
+        env:
+          SHA: ${{ inputs.sha }}
+          ACCEPT_UNITS: ${{ inputs.accept_units }}
+        run: |
+          args=(--root ..)
+          if [ -n "$SHA" ]; then args+=(--sha "$SHA"); fi
+          if [ "$ACCEPT_UNITS" = "true" ]; then args+=(--accept-units); fi
+          cd tools
+          set +e
+          python -m needsense_data pull-pawn-forever "${args[@]}" > "$RUNNER_TEMP/pull.txt" 2>&1
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/pull.txt"
+          exit "$code"
+
+      - name: Push the result to a branch
+        id: push
+        run: |
+          version=$(awk -F'"' '/^version = /{print $2}' statdata/pawn-forever/source.toml)
+          sha=$(awk -F'"' '/^sha = /{print $2}' statdata/pawn-forever/source.toml)
+          {
+            echo "## Pawn Forever $version (upstream ${sha:0:7})"
+            echo
+            echo "Output of the pull and the build:"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/pull.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$(git status --porcelain -- statdata Data)" ]; then
+            echo "No change: the repository already has these weights." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          branch="pawn-forever-$version"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add -- statdata/pawn-forever Data
+          git commit -q -m "Pawn Forever $version weights (upstream ${sha:0:7})"
+          git push --force origin "$branch"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          {
+            echo
+            echo "Pushed to branch $branch:"
+            echo
+            echo '```'
+            git diff --stat HEAD~1
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Python tests and the data check
+        if: steps.push.outputs.changed == 'true'
+        run: |
+          cd tools
+          python -m pytest -q
+          python -m needsense_data build --root .. --check
+      - name: Lua tests
+        if: ${{ !cancelled() && steps.push.outputs.changed == 'true' }}
+        run: lua5.1 tests/run.lua
+      - name: Game tests (fake WoW API)
+        if: ${{ !cancelled() && steps.push.outputs.changed == 'true' }}
+        run: lua5.1 tests/run.lua game
+      - name: Lua tests on the generated data
+        if: ${{ !cancelled() && steps.push.outputs.changed == 'true' }}
+        run: lua5.1 tests/run.lua realdata
