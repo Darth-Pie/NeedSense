@@ -1,5 +1,6 @@
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -100,10 +101,12 @@ def test_real_data_origin_line():
     from needsense_data.load import load_dataset
 
     root = Path(__file__).resolve().parents[2]
+    # The pinned commit's record; every pull changes it.
+    src = tomllib.loads((root / "statdata" / "pawn-forever" / "source.toml").read_text(encoding="utf-8"))
     text = emit(load_dataset(root))["Specs.lua"]
     assert text.endswith(
-        'ns.Data.WeightsOrigin = { date = "2026-12-01", name = "Pawn Forever", '
-        'sha = "a788ded74de8f722d25f01ba5e12fef9f87eee51", version = "1.4.0" }\n')
+        f'ns.Data.WeightsOrigin = {{ date = "{src["commit_date"]}", name = "Pawn Forever", '
+        f'sha = "{src["sha"]}", version = "{src["version"]}" }}\n')
 
 
 def test_report_lists_upstream_ids(fixture_root, tmp_path, capsys):

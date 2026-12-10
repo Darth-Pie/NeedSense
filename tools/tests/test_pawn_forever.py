@@ -1,3 +1,4 @@
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -6,6 +7,8 @@ from needsense_data.load import load_dataset
 from needsense_data.pawn_forever import map_stats, parse_version, parse_weights
 
 ROOT = Path(__file__).resolve().parents[2]
+# The upstream commit the repository is pinned to; every pull changes it.
+PINNED_SHA = tomllib.loads((ROOT / "statdata" / "pawn-forever" / "source.toml").read_text(encoding="utf-8"))["sha"]
 
 SNIPPET = """\
 local _, PF = ...
@@ -87,22 +90,30 @@ def test_map_armor_and_both_weapon_dps_keys():
     assert set(got) == {"ARMOR", "ARMOR_BONUS", "RANGED_DPS", "WEAPON_DPS"}
 
 
-@pytest.mark.parametrize("cls, up_id, melee, ranged", [
-    ("HUNTER", 1, 0.05, 14),    # Beast Mastery
-    ("HUNTER", 2, 0.05, 14),    # Marksmanship
-    ("HUNTER", 3, 10, 6),       # Survival
-    ("WARRIOR", 1, 7, None),    # Arms
-    ("ROGUE", 2, 15, None),     # Combat
-    ("MAGE", 3, None, 7),       # Frost: wands only
-    ("SHAMAN", 1, None, None),  # Elemental: neither
+# Upstream's numbers at the pinned commit (Pawn Forever 1.4.2): a pull that changes
+# them fails here, and the new values are read off statdata/pawn-forever/Weights.lua.
+@pytest.mark.parametrize("cls, up_id, band, melee, ranged", [
+    ("HUNTER", 1, "leveling", 0.05, 14),   # Beast Mastery
+    ("HUNTER", 1, "max", 0.05, 3.29),
+    ("HUNTER", 2, "leveling", 0.05, 14),   # Marksmanship
+    ("HUNTER", 2, "max", 0.05, 3.29),
+    ("HUNTER", 3, "leveling", 10, 6),      # Survival
+    ("HUNTER", 3, "max", 2.79, 0.23),
+    ("WARRIOR", 1, "leveling", 7, None),   # Arms
+    ("WARRIOR", 1, "max", 7.5955, None),
+    ("ROGUE", 2, "leveling", 15, None),    # Combat
+    ("ROGUE", 2, "max", 3.4439, None),
+    ("MAGE", 3, "leveling", None, 7),      # Frost: wands below 60 only
+    ("MAGE", 3, "max", None, None),
+    ("SHAMAN", 1, "leveling", None, None),  # Elemental: neither
+    ("SHAMAN", 1, "max", None, None),
 ])
-def test_map_real_specs_melee_and_ranged_dps(cls, up_id, melee, ranged):
+def test_map_real_specs_melee_and_ranged_dps(cls, up_id, band, melee, ranged):
     # MeleeDps is WEAPON_DPS and RangedDps is RANGED_DPS for every spec, in both bands.
     ds = load_dataset(ROOT)
-    for band in ("max", "leveling"):
-        got = map_stats(ds.upstream.bands[(cls, up_id)][band], False)
-        assert got.get("WEAPON_DPS") == melee, (cls, up_id, band)
-        assert got.get("RANGED_DPS") == ranged, (cls, up_id, band)
+    got = map_stats(ds.upstream.bands[(cls, up_id)][band], False)
+    assert got.get("WEAPON_DPS") == melee
+    assert got.get("RANGED_DPS") == ranged
 
 
 def test_map_direct_stats():
@@ -227,15 +238,14 @@ def test_check_writes_nothing(repo, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert out.startswith("NEW ")
     assert NEW_SHA in out and NEW_DATE in out and "Tune things" in out
-    assert "compare/a788ded74de8f722d25f01ba5e12fef9f87eee51..." + NEW_SHA in out
+    assert "compare/" + PINNED_SHA + "..." + NEW_SHA in out
     assert _snapshot(repo) == before
 
 
 def test_check_up_to_date(repo, monkeypatch, capsys):
-    old = "a788ded74de8f722d25f01ba5e12fef9f87eee51"
-    _patch_net(monkeypatch, _real_text(), sha=old)
+    _patch_net(monkeypatch, _real_text(), sha=PINNED_SHA)
     assert main(["check-pawn-forever", "--root", str(repo)]) == 0
-    assert capsys.readouterr().out.strip() == "UP TO DATE " + old
+    assert capsys.readouterr().out.strip() == "UP TO DATE " + PINNED_SHA
 
 
 def test_check_fetch_error_exits_2(repo, monkeypatch, capsys):

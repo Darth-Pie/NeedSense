@@ -31,7 +31,8 @@ Where each command runs:
   `RANGED_DPS` (the DPS of anything in the ranged slot: bows, guns, crossbows, thrown weapons and wands). The
   addon reads a weapon's "(N damage per second)" line into the matching one of the two, by the item's slot. So
   a hunter's bow is judged by his ranged weight, a warrior's bow by a ranged weight he does not have, and a
-  caster's wand by the wand weight upstream gives casters.
+  caster's wand by the wand weight upstream gives casters (since 1.4.2, below level 60 only: at 60 a wand
+  counts by its stats).
 - Do not edit `Weights.lua` or `source.toml` by hand. Change them only with the pull command below.
 - The addon shows the version and date in `/ns help` and on the About page. They come from the last line of
   `Data/Specs.lua` (`ns.Data.WeightsOrigin`).

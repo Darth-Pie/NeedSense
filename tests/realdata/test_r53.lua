@@ -4,10 +4,11 @@ local H = require("realdata.helpers")
 -- R53 on the generated data. Pawn Forever weighs melee and ranged weapon
 -- damage apart, and so does NeedSense: a melee weapon's DPS line is
 -- WEAPON_DPS, a ranged-slot item's (bow, gun, crossbow, thrown, wand)
--- RANGED_DPS. Per DPS point at 60: Arms 6.64, Fury 3.32, Protection 1.25
--- melee; Beast Mastery and Marksmanship 0.05 melee and 14 ranged, Survival
--- 10 and 6; every Mage, Priest and Warlock spec 7 ranged (wands, the owner's
--- choice of upstream's weight) and no melee. The unmeasured-weapon guard (a
+-- RANGED_DPS. Per DPS point at 60 (Pawn Forever 1.4.2): Arms 7.20, Fury
+-- 3.37, Protection 0.77 melee; Beast Mastery and Marksmanship 0.05 melee and
+-- 3.29 ranged, Survival 2.47 and 0.20; every Mage, Priest and Warlock spec
+-- no melee, and 7 ranged below 60 only (wands, the owner's choice of
+-- upstream's weight; upstream drops it at 60). The unmeasured-weapon guard (a
 -- weapon Need by a spec that does not weigh the item's kind of weapon DPS is
 -- never recorded) is live for melee weapons in the 13 specs that weigh melee
 -- DPS 0 (Balance and Restoration Druid, the Mage, Priest and Warlock specs,
@@ -40,7 +41,7 @@ local function fury()
     OFFHAND = eq("WEAPON_1H", { STR = 13, AGI = 6, WEAPON_DPS = 41 }, { weaponType = "SWORD_1H" }) } })
 end
 
--- Fury weighs weapon damage (3.32 per DPS point), so the guard no longer
+-- Fury weighs weapon damage (3.37 per DPS point), so the guard no longer
 -- fires: the sword is a +1.5% gain, under the real-upgrade line, and the Need
 -- is judged NEED_ON_GREED. (It was a -5.7% gain and unrecorded when no
 -- warrior guide weighed weapon DPS.)
@@ -84,8 +85,8 @@ function TestRealR53:test_frost_mage_staff_with_unmeasured_weapon_damage()
 end
 
 -- A bow with more ranged DPS than the hunter's and the same agility.
--- Marksmanship weighs ranged weapon DPS (14 a point), so the bow is a real
--- upgrade (+32%) and the Need is not recorded because it is no greed, not
+-- Marksmanship weighs ranged weapon DPS (3.29 a point), so the bow is a real
+-- upgrade (+30%) and the Need is not recorded because it is no greed, not
 -- because of the R53 guard.
 local function bow(stats)
   return item({ name = "Heartseeker", link = "[Heartseeker]", slot = "RANGED", weaponType = "BOW",
@@ -99,9 +100,9 @@ end
 
 function TestRealR53:test_hunter_better_bow_alone()
   local h = hunter()
-  lu.assertEquals(NS.Data.Specs.HUNTER_MARKSMANSHIP.weights.RANGED_DPS, 14)
+  lu.assertEquals(NS.Data.Specs.HUNTER_MARKSMANSHIP.weights.RANGED_DPS, 3.29)
   local _, _, v = judge(h, { h }, bow())
-  lu.assertAlmostEquals(v.bySpec[1].gainPct, 32.33, 0.05)
+  lu.assertAlmostEquals(v.bySpec[1].gainPct, 29.56, 0.05)
   lu.assertNil(roll(h, { h }, bow()))
   -- control: judged on its stats alone it is greed for everyone
   local _, o3 = judge(h, { h }, bow({ AGI = 10 }))
@@ -110,7 +111,7 @@ end
 
 -- A Combat rogue with a weak thrown weapon: the bow is a big upgrade for her
 -- on its agility alone (+150%; rogues weigh no ranged DPS). The hunter's own
--- gain is a real upgrade too (+32%), so rule 1 does not record his Need, and
+-- gain is a real upgrade too (+30%), so rule 1 does not record his Need, and
 -- the guard does not apply (Marksmanship weighs ranged DPS).
 function TestRealR53:test_hunter_bow_with_combat_rogue()
   local h = hunter()
@@ -147,7 +148,7 @@ local function enhSetup(brogWeaponDps)
 end
 
 -- Brog's worn two-hander has 44 weapon DPS: the mace is +9.0% for him, and
--- -3.9% for the Enhancement shaman.
+-- -3.7% for the Enhancement shaman.
 function TestRealR53:test_enh_helm_then_slightly_worse_mace()
   local d = H.data()
   local sham, helm, mace, thorn, brog = enhSetup(44)
@@ -174,55 +175,60 @@ function TestRealR53:test_enh_helm_then_slightly_worse_mace()
 end
 
 -- The same shaman and mace with the original worn warrior mace (30 weapon
--- DPS): Arms weighs weapon damage (6.64 a point), so the mace is +54% for
--- Brog against -3.9% for Grok and is recorded as a bigger upgrade.
+-- DPS): Arms weighs weapon damage (7.20 a point), so the mace is +55% for
+-- Brog against -3.7% for Grok and is recorded as a bigger upgrade.
 function TestRealR53:test_enh_mace_is_a_bigger_upgrade_for_the_arms_warrior()
   local d = H.data()
   local sham, _, mace, _, brog = enhSetup(30)
   local o1, _, v = judge(sham, { sham, brog }, mace)
   lu.assertEquals(v.bySpec[1].player.name, "Brog")
-  lu.assertAlmostEquals(v.bySpec[1].gainPct, 54.24, 0.1)
+  lu.assertAlmostEquals(v.bySpec[1].gainPct, 54.64, 0.1)
   lu.assertEquals(o1 and o1.type, "BIGGER_UPGRADE")
   lu.assertEquals(o1.best.name, "Brog")
-  lu.assertAlmostEquals(o1.best.gainPct, 54.24, 0.1)
-  lu.assertAlmostEquals(o1.rollerGain, -3.87, 0.1)
+  lu.assertAlmostEquals(o1.best.gainPct, 54.64, 0.1)
+  lu.assertAlmostEquals(o1.rollerGain, -3.67, 0.1)
   local o = NS.Reputation.EvaluateRoll(NS.Reputation.NewRun(), sham, true, mace, { sham, brog }, v, d, H.CTX)
   lu.assertEquals(o and o.type, "BIGGER_UPGRADE")
 end
 
--- Wands are measured (owner's decision, 2026-12-02: upstream's wand weight).
--- A Frost mage's worn wand INT 6 + spell damage 7 + ranged DPS 40. Every
--- Mage spec weighs ranged DPS 7 a point, so a wand's DPS decides most of its
--- value. Before the split a wand's DPS was WEAPON_DPS, which mages weigh 0,
--- and both Needs below were left unrecorded by the guard.
-local function wandMage()
-  return player({ name = "Pyra", class = "MAGE", lootSpec = "MAGE_FROST", talentSpec = "MAGE_FROST", equipped = {
-    RANGED = eq("RANGED", { INT = 6, SPELL_DAMAGE = 7, RANGED_DPS = 40 }, { weaponType = "WAND" }) } })
+-- Wands use upstream's wand weight (owner's decision, 2026-12-02). Since
+-- Pawn Forever 1.4.2 that is 7 a point below 60 and nothing at 60, for every
+-- Mage, Priest and Warlock spec: a raid wand is judged by its spell stats.
+-- The guard reads both bands, so a caster's wand Need is still recorded at
+-- 60. A Frost mage's worn wand: INT 6 + spell damage 7 + ranged DPS 40.
+-- Before the melee/ranged split a wand's DPS was WEAPON_DPS, which mages
+-- weigh 0, and these Needs were left unrecorded by the guard.
+local function wandMage(level)
+  return player({ name = "Pyra", class = "MAGE", lootSpec = "MAGE_FROST", talentSpec = "MAGE_FROST", level = level,
+    equipped = { RANGED = eq("RANGED", { INT = 6, SPELL_DAMAGE = 7, RANGED_DPS = 40 }, { weaponType = "WAND" }) } })
 end
 
 local function wand(stats)
   return item({ name = "Ember Wand", link = "[Ember Wand]", slot = "RANGED", weaponType = "WAND", stats = stats })
 end
 
-function TestRealR53:test_frost_mage_wand_is_measured()
-  for _, id in ipairs({ "MAGE_ARCANE", "MAGE_FIRE", "MAGE_FROST" }) do
-    lu.assertEquals(NS.Data.Specs[id].weights.RANGED_DPS, 7, id)
-    lu.assertEquals(NS.Data.Specs[id].levelingWeights.RANGED_DPS, 7, id)
-  end
-  local mage = wandMage()
-  -- more DPS, weaker stats: a real upgrade (+11.2%), so no greed
+function TestRealR53:test_frost_mage_wand_dps_counts_below_60_only()
+  local d = H.data()
+  -- more DPS, weaker stats
   local better = wand({ INT = 5, SPELL_DAMAGE = 5, RANGED_DPS = 45 })
-  local _, o3, v = judge(mage, { mage }, better)
+  for _, id in ipairs({ "MAGE_ARCANE", "MAGE_FIRE", "MAGE_FROST" }) do
+    lu.assertNil(NS.Data.Specs[id].weights.RANGED_DPS, id)
+    lu.assertEquals(NS.Data.Specs[id].levelingWeights.RANGED_DPS, 7, id)
+    lu.assertFalse(NS.Reputation.UnmeasuredWeapon(better, id, d), id)
+  end
+  -- at 59 the DPS counts: a real upgrade (+11.0%), so no greed
+  local young = wandMage(59)
+  local _, o3, v = judge(young, { young }, better)
   lu.assertEquals(v.bySpec[1].player.name, "Pyra")
-  lu.assertAlmostEquals(v.bySpec[1].gainPct, 11.24, 0.05)
+  lu.assertAlmostEquals(v.bySpec[1].gainPct, 10.98, 0.05)
   lu.assertNil(o3)
-  lu.assertNil(roll(mage, { mage }, better))
-  -- the same stats and one DPS less: -2.4% for her and nobody else gains, so
-  -- the Need is greed (it was unrecorded while wands were unmeasured)
-  local worse = wand({ INT = 6, SPELL_DAMAGE = 7, RANGED_DPS = 39 })
-  local o = roll(mage, { mage }, worse)
+  lu.assertNil(roll(young, { young }, better))
+  -- at 60 only the stats count: -25.3% for her and nobody else gains, so the
+  -- Need is greed
+  local mage = wandMage(60)
+  local o = roll(mage, { mage }, better)
   lu.assertEquals(o and o.type, "NEED_ON_GREED")
-  lu.assertAlmostEquals(o.rollerGain, -2.42, 0.05)
+  lu.assertAlmostEquals(o.rollerGain, -25.26, 0.05)
 end
 
 -- Review scenario A2 (final review, 2026-12-02): an Arms warrior Needs an
@@ -232,7 +238,7 @@ end
 -- for the hunter at +82.6% and the warrior got a BIGGER_UPGRADE record.
 -- Beast Mastery now weighs melee DPS 0.05 (upstream's weight): the hunter's
 -- whole gain is the polearm's 26 more DPS x 0.05 over a stat stick worth
--- about 22, +5.8%, a real upgrade but far from a big one, so no record.
+-- about 21, +6.1%, a real upgrade but far from a big one, so no record.
 function TestRealR53:test_review_a2_arms_polearm_with_bm_hunter_stat_stick()
   local d = H.data()
   local war = player({ name = "Brog3", class = "WARRIOR", lootSpec = "WARRIOR_ARMS", talentSpec = "WARRIOR_ARMS",
@@ -246,19 +252,19 @@ function TestRealR53:test_review_a2_arms_polearm_with_bm_hunter_stat_stick()
   lu.assertAlmostEquals(NS.Rank.GainRange(war, pole, "WARRIOR_ARMS", nil, d, true).consensus.gainPct, 1.18, 0.05)
   lu.assertEquals(#v.bySpec, 1)
   lu.assertEquals(v.bySpec[1].player.name, "Thorn3")
-  lu.assertAlmostEquals(v.bySpec[1].gainPct, 5.83, 0.05)
+  lu.assertAlmostEquals(v.bySpec[1].gainPct, 6.08, 0.05)
   lu.assertTrue(v.bySpec[1].gainPct < NS.Defaults.bigUpgradePct)
   lu.assertNil(o1)
   lu.assertNil(o3)
   lu.assertNil(roll(war, { war, hunt }, pole))
 end
 
--- Review scenario B2: a Marksmanship hunter Needs a bow that is +2.4% for
+-- Review scenario B2: a Marksmanship hunter Needs a bow that is +2.3% for
 -- him while a Fury warrior's worn bow has the same agility and less DPS.
 -- When warriors valued a bow's DPS at their melee rate the bow was "clear"
 -- for the warrior at +94.3% and the hunter got a BIGGER_UPGRADE record. Fury
 -- weighs no ranged DPS: the bow is +0% for him, nobody has a real upgrade,
--- and the hunter's +2.4% Need is judged by rule 3 like any sub-5% sidegrade
+-- and the hunter's +2.3% Need is judged by rule 3 like any sub-5% sidegrade
 -- (as the Fury off-hand sword above).
 function TestRealR53:test_review_b2_mm_bow_with_fury_warrior_bow()
   local d = H.data()
@@ -274,7 +280,7 @@ function TestRealR53:test_review_b2_mm_bow_with_fury_warrior_bow()
   lu.assertEquals(v.outcome, "none")
   lu.assertNil(o1)
   lu.assertEquals(o3 and o3.type, "NEED_ON_GREED")
-  lu.assertAlmostEquals(o3.rollerGain, 2.44, 0.05)
+  lu.assertAlmostEquals(o3.rollerGain, 2.28, 0.05)
   local o = roll(h, { h, w }, b)
   lu.assertEquals(o and o.type, "NEED_ON_GREED")
 end

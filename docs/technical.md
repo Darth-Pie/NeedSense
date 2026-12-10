@@ -81,7 +81,7 @@ check", never guessed at.
 
 Each spec has a weight for each stat. An item's value for a spec is the sum of its stats times
 their weights, and a stat with a cap counts only up to the cap. The weights come from Pawn Forever
-1.4.0 (dated 2026-12-01) and cover 28 specs in 9 classes. Below level 60 a spec uses its leveling
+1.4.2 (dated 2026-12-09) and cover 28 specs in 9 classes. Below level 60 a spec uses its leveling
 weights; at 60, or when the level is unknown, its level-60 weights.
 
 The gain is:
@@ -292,7 +292,8 @@ tracking off too. The mark is for display only; it is never posted or shared.
 The loot simulator loads the addon's own Lua code unchanged and runs it over generated dungeon
 groups and random drops. Nothing in it re-implements one of the addon's rules. The main run (seed 1,
 2026-12-06) covered 11 dungeons for levels 50 to 60, with 2,000 runs each. In total it simulated
-22,000 runs, 110,000 characters, 261,981 rolls and 232,840 Needs.
+22,000 runs, 110,000 characters, 261,981 rolls and 232,840 Needs. It used the Pawn Forever 1.4.0
+weights; it has not been run again on 1.4.2, which judges weapons and wands differently at level 60.
 
 The dungeons were Alcaz Prison, Dire Maul, Maraudon, Stratholme, Sunken Temple, Uldaman,
 Zul'Farrak, Blackmaw Hold, Blackrock Depths, The Shaper's Terrace and Scholomance. Blackrock Spire
