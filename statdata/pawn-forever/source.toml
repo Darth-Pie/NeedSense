@@ -3,7 +3,7 @@
 # `python -m needsense_data pull-pawn-forever --root ..` from tools/ (docs/updating-weights.md),
 # which rewrites sha, version and commit_date here; never edit either file by hand.
 repo = "turlockmike/pawn-forever"
-sha = "a788ded74de8f722d25f01ba5e12fef9f87eee51"
-version = "1.4.0"
-commit_date = "2026-12-01"
+sha = "98c0bfa791c01698fa0fc47587223401b26b72ce"
+version = "1.4.2"
+commit_date = "2026-12-09"
 path = "Pawn_Forever/Weights.lua"
