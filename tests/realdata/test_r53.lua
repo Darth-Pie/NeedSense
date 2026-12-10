@@ -7,8 +7,9 @@ local H = require("realdata.helpers")
 -- RANGED_DPS. Per DPS point at 60 (Pawn Forever 1.4.2): Arms 7.20, Fury
 -- 3.37, Protection 0.77 melee; Beast Mastery and Marksmanship 0.05 melee and
 -- 3.29 ranged, Survival 2.47 and 0.20; every Mage, Priest and Warlock spec
--- no melee, and 7 ranged below 60 only (wands, the owner's choice of
--- upstream's weight; upstream drops it at 60). The unmeasured-weapon guard (a
+-- no melee, and ranged below 60 only: 7, but Discipline 3.72 and Holy 3.98
+-- (wands, the owner's choice of upstream's weight; upstream drops it at 60).
+-- The unmeasured-weapon guard (a
 -- weapon Need by a spec that does not weigh the item's kind of weapon DPS is
 -- never recorded) is live for melee weapons in the 13 specs that weigh melee
 -- DPS 0 (Balance and Restoration Druid, the Mage, Priest and Warlock specs,
@@ -211,9 +212,11 @@ function TestRealR53:test_frost_mage_wand_dps_counts_below_60_only()
   local d = H.data()
   -- more DPS, weaker stats
   local better = wand({ INT = 5, SPELL_DAMAGE = 5, RANGED_DPS = 45 })
-  for _, id in ipairs({ "MAGE_ARCANE", "MAGE_FIRE", "MAGE_FROST" }) do
+  local levelingWand = { MAGE_ARCANE = 7, MAGE_FIRE = 7, MAGE_FROST = 7, PRIEST_DISCIPLINE = 3.7234,
+    PRIEST_HOLY = 3.9773, PRIEST_SHADOW = 7, WARLOCK_AFFLICTION = 7, WARLOCK_DEMONOLOGY = 7, WARLOCK_DESTRUCTION = 7 }
+  for id, w in pairs(levelingWand) do
     lu.assertNil(NS.Data.Specs[id].weights.RANGED_DPS, id)
-    lu.assertEquals(NS.Data.Specs[id].levelingWeights.RANGED_DPS, 7, id)
+    lu.assertAlmostEquals(NS.Data.Specs[id].levelingWeights.RANGED_DPS, w, 0.0001, id)
     lu.assertFalse(NS.Reputation.UnmeasuredWeapon(better, id, d), id)
   end
   -- at 59 the DPS counts: a real upgrade (+11.0%), so no greed
