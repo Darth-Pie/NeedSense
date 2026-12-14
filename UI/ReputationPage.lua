@@ -370,15 +370,9 @@ function ReputationPage.Build(parent)
   page:SetAllPoints(parent)
   page.rows = {}
 
-  local box = CreateFrame("EditBox", nil, page)
-  box:SetSize(290, 22)
+  local box = skin.editbox(page, 290, 22)
   box:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
-  box.frame = skin.box(box, skin.RADIUS.control, "fill", "control")
-  box:SetAutoFocus(false)
   box:SetMaxBytes(120)
-  box:SetTextInsets(6, 6, 0, 0)
-  if GameFontHighlightSmall then box:SetFontObject(GameFontHighlightSmall) end
-  box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   box:SetScript("OnEnterPressed", function(self)
     self:ClearFocus()
     addFromBox(page)

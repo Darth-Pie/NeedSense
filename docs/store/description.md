@@ -38,6 +38,8 @@ It only suggests. It never rolls and never hands out loot: the group still decid
   in your group again. It is never posted, whispered or shared.
 - **Leveling and max level:** Pawn Forever's weights are built in, so there is nothing else to
   install. Leveling weights are used below level 60, max-level weights at 60.
+- **Matches your UI:** with ElvUI or EllesmereUI, the windows take that UI's look, accent color and
+  font, and follow along when you change them. You can also keep NeedSense's own look.
 
 ## What it looks like
 

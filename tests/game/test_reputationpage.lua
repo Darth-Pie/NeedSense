@@ -72,12 +72,7 @@ local function shown(frames)
   return n
 end
 
-local function openMenu()
-  for _, f in ipairs(WOW.frames) do
-    local name = f:GetName()
-    if name and name:match("^NeedSenseSkinMenu") and f:IsShown() then return f end
-  end
-end
+local openMenu = WOW.openedMenu
 
 -- A target: nil for none; `player` says whether UnitIsPlayer is true for it.
 local function setTarget(t)
@@ -341,13 +336,8 @@ function TestReputationPage:test_add_without_a_player_target_picks_from_the_grou
   page.noteBox:SetText("a note")
   page.add:Click()
   lu.assertEquals(db().players, {}, "nothing is written until a member is picked")
-  local menu = openMenu()
-  lu.assertNotNil(menu)
-  local labels = {}
-  for i = 1, 3 do labels[i] = menu.buttons[i]:GetText() end
-  lu.assertEquals(labels, { "Kae", "Rook", "Zed Ironfoot" }, "every member but the player, by name")
-  lu.assertFalse(menu.buttons[4] and menu.buttons[4]:IsShown() or false)
-  menu.buttons[3]:Click()
+  lu.assertEquals(WOW.menuTexts(), { "Kae", "Rook", "Zed Ironfoot" }, "every member but the player, by name")
+  WOW.pick("Zed Ironfoot")
   lu.assertEquals(db().players[ZED].note, "a note")
   lu.assertEquals(db().players[ZED].class, "WARLOCK")
   lu.assertEquals(page.noteBox:GetText(), "", "the note was used")
@@ -356,7 +346,7 @@ function TestReputationPage:test_add_without_a_player_target_picks_from_the_grou
   setTarget(nil)
   page.noteBox:SetText("second")
   page.add:Click()
-  openMenu().buttons[1]:Click()
+  WOW.pick("Kae")
   lu.assertEquals(db().players[KAE].note, "second")
 end
 

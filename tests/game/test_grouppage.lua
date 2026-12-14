@@ -143,33 +143,7 @@ local function shownRows()
   return out
 end
 
-local function openMenu()
-  for _, f in ipairs(WOW.frames) do
-    local name = f:GetName()
-    if name and name:match("^NeedSenseSkinMenu") and f:IsShown() then return f end
-  end
-end
-
-local function menuItems(menu)
-  local out = {}
-  for _, f in ipairs(WOW.frames) do
-    if f:GetParent() == menu and f:IsShown() then out[#out + 1] = f end
-  end
-  return out
-end
-
-local function labels(buttons)
-  local out = {}
-  for i, b in ipairs(buttons) do out[i] = b:GetText() end
-  return out
-end
-
-local function pick(menu, label)
-  for _, b in ipairs(menuItems(menu)) do
-    if b:GetText() == label then b:Click() return end
-  end
-  error("no menu item " .. label)
-end
+local function rgb(t) return { t[1], t[2], t[3] } end
 
 function TestGroupPage:test_dropdown_pick_declares_and_posts()
   local ns = self.ns
@@ -181,11 +155,9 @@ function TestGroupPage:test_dropdown_pick_declares_and_posts()
   lu.assertEquals(WOW.state(button.arrow).texture, DROPDOWN)
   lu.assertTrue(button.arrow:IsShown())
   button:Click()
-  local menu = openMenu()
-  lu.assertNotNil(menu)
-  lu.assertEquals(labels(menuItems(menu)), { "Auto (talents)", "Elemental", "Enhancement", "Restoration" })
-  pick(menu, "Enhancement")
-  lu.assertFalse(menu:IsShown())
+  lu.assertEquals(WOW.menuTexts(), { "Auto (talents)", "Elemental", "Enhancement", "Restoration" })
+  WOW.pick("Enhancement")
+  lu.assertNil(WOW.openedMenu())
   lu.assertEquals({ ns.Roster.Declaration(GROM) }, { "SHAMAN_ENHANCEMENT", "user" })
   lu.assertEquals(#self.posted, 1)
   lu.assertNil(self.posted[1].key)
@@ -193,7 +165,7 @@ function TestGroupPage:test_dropdown_pick_declares_and_posts()
   lu.assertEquals(lootButton(GROM):GetText(), "Enh") -- the page shows it at once
   -- picking the same spec again changes nothing and posts nothing
   lootButton(GROM):Click()
-  pick(openMenu(), "Enhancement")
+  WOW.pick("Enhancement")
   lu.assertEquals(#self.posted, 1)
 end
 
@@ -205,7 +177,7 @@ function TestGroupPage:test_auto_clears_declaration()
   ns.Hub.Show("Group")
   lu.assertEquals(lootButton(GROM):GetText(), "Enh")
   lootButton(GROM):Click()
-  pick(openMenu(), "Auto (talents)")
+  WOW.pick("Auto (talents)")
   lu.assertNil(ns.Roster.Declaration(GROM))
   lu.assertNil(self.posted)
   lu.assertEquals(#WOW.printed, 0)
@@ -226,23 +198,41 @@ end
 
 function TestGroupPage:test_cell_colours()
   local ns = self.ns
-  local skin = ns.skin
+  local Theme = ns.Theme
   ns.Roster.Declare(KAEL, "MAGE_FROST", "user")
   ns.Hub.Show("Group")
   local rows = {}
   for _, row in ipairs(shownRows()) do rows[row.guid] = row end
-  lu.assertEquals(WOW.state(rows[GROM].talents).textColor, { skin.color("dim") })   -- "?"
-  lu.assertEquals(WOW.state(rows[GROM].class).textColor, { skin.color("text") })
-  lu.assertEquals(WOW.state(rows[KAEL].button.label).textColor, { skin.color("accent") })
-  lu.assertEquals(WOW.state(rows[GROM].button.label).textColor, { skin.color("text") })
+  lu.assertEquals(rgb(WOW.state(rows[GROM].talents).textColor), { Theme.Color("dim") })   -- "?"
+  lu.assertEquals(rgb(WOW.state(rows[GROM].class).textColor), { Theme.Color("text") })
+  lu.assertEquals(WOW.labelColor(rows[KAEL].button), { Theme.Color("accent") })
+  lu.assertEquals(WOW.labelColor(rows[GROM].button), { Theme.Color("text") })
   -- the drop-down triangle (a white picture) is tinted the label's colour
-  lu.assertEquals(WOW.state(rows[KAEL].button.arrow).vertexColor, { skin.color("accent") })
-  lu.assertEquals(WOW.state(rows[GROM].button.arrow).vertexColor, { skin.color("text") })
-  -- hovering repaints the button; a declared spec keeps the accent
-  rows[KAEL].button:GetScript("OnEnter")(rows[KAEL].button)
-  rows[KAEL].button:GetScript("OnLeave")(rows[KAEL].button)
-  lu.assertEquals(WOW.state(rows[KAEL].button.label).textColor, { skin.color("accent") })
-  lu.assertEquals(WOW.state(rows[KAEL].button.arrow).vertexColor, { skin.color("accent") })
+  lu.assertEquals(rgb(WOW.state(rows[KAEL].button.arrow).vertexColor), { Theme.Color("accent") })
+  lu.assertEquals(rgb(WOW.state(rows[GROM].button.arrow).vertexColor), { Theme.Color("text") })
+end
+
+-- The player changes their accent colour with the page open: the cells keep what they mean, in the new colours.
+function TestGroupPage:test_cells_follow_a_live_change_of_the_players_ui()
+  local host
+  local ns = WOW.boot(function()
+    host = WOW.installEllesmere()
+    WOW.group = { raid = false, members = {
+      { unit = "player", guid = "Player-1-SELF", first = "Self", classToken = "WARRIOR", level = 60 },
+      { unit = "party1", guid = KAEL, first = "Kael", classToken = "MAGE", level = 60 } } }
+  end)
+  WOW.login()
+  WOW.fire("GROUP_ROSTER_UPDATE")
+  ns.Roster.Declare(KAEL, "MAGE_FROST", "user")
+  ns.Hub.Show("Group")
+  local row
+  for _, r in ipairs(shownRows()) do if r.guid == KAEL then row = r end end
+  host.accent = { 1, 0, 0 }
+  host.looksChanged()
+  lu.assertEquals(WOW.labelColor(row.button), { 1, 0, 0 })
+  lu.assertEquals(rgb(WOW.state(row.button.arrow).vertexColor), { 1, 0, 0 })
+  lu.assertEquals(rgb(WOW.state(row.talents).textColor), { ns.Theme.Color("dim") })
+  lu.assertEquals(#WOW.errors, 0)
 end
 
 -- Class icons (loot recap, Task 10) ------------------------------------------
@@ -460,7 +450,7 @@ local function repHit(guid)
 end
 
 function TestGroupPage:test_rep_cell_text_and_colour()
-  local skin = self.ns.skin
+  local Theme = self.ns.Theme
   loadStore(self)
   record(self, GROM, 2 * DAY, true)
   record(self, GROM, DAY, true)
@@ -468,9 +458,9 @@ function TestGroupPage:test_rep_cell_text_and_colour()
   self.ns.Hub.Show("Group")
   local rows = rowsShown()
   lu.assertEquals(rows[GROM].rep:GetText(), WARN .. " 2")
-  lu.assertEquals(WOW.state(rows[GROM].rep).textColor, { skin.color("warning") })
+  lu.assertEquals(rgb(WOW.state(rows[GROM].rep).textColor), { 1, 0.6, 0.2 })
   lu.assertEquals(rows[KAEL].rep:GetText(), "1")
-  lu.assertEquals(WOW.state(rows[KAEL].rep).textColor, { skin.color("dim") })
+  lu.assertEquals(rgb(WOW.state(rows[KAEL].rep).textColor), { Theme.Color("dim") })
   lu.assertEquals(rows[SELF].rep:GetText(), "")
   lu.assertEquals(rows[ABE].rep:GetText(), "ok")
   -- a pooled row that warned goes back to dim when the record goes
@@ -478,7 +468,7 @@ function TestGroupPage:test_rep_cell_text_and_colour()
   self.ns.Hub.Refresh()
   rows = rowsShown()
   lu.assertEquals(rows[GROM].rep:GetText(), "ok")
-  lu.assertEquals(WOW.state(rows[GROM].rep).textColor, { skin.color("dim") })
+  lu.assertEquals(rgb(WOW.state(rows[GROM].rep).textColor), { Theme.Color("dim") })
 end
 
 -- Master loot (master-loot design 6.7): an active offense as master looter adds " ML" to the cell, warned or dim; a

@@ -5,7 +5,7 @@ local _, ns = ...
 --
 -- Model() -> { rows = { { guid=, name=, class=ClassName|"?", classToken=TOKEN|nil, classIcon={path,l,r,t,b}|nil,
 --   talents=SpecShort|"?",
---   lootSpec=SpecShort|"Auto", lootSource="talents"|"declared"|"user", inspect="ok"|"…"|"?" }, ... } }
+--   lootSpec=SpecShort|"Auto", lootSource="talents"|"declared"|"user", inspect="ok"|an ellipsis|"?" }, ... } }
 --   Pure data from Roster, Players, Inspect and ns.Data (no frames). Rows: the player first, then by name, then GUID.
 --   Rep column (reputation tracker design 6.7): every row also has rep (text), repWarn (bool, the warning colour) and
 --   repLines (the evidence texts of ReputationPage.Lines, for the hover tooltip), from RepStore.Entry whether or not the
@@ -16,7 +16,7 @@ local _, ns = ...
 --   Cells show each spec's `short` name (P38). lootSpec is "Auto" only when no loot spec is known (from talents or a
 --   declaration). A member whose class isn't known yet gets class "?", talents "?", lootSpec "Auto", lootSource "talents"
 --   and no classToken or classIcon (so no dropdown). classIcon: the icon the client gives the class's spec ID (full
---   texture, 0 1 0 1), else the stock class sheet's coordinates, else nil. inspect (P7): "ok" for a complete cache entry, "…" while Inspect.Pending or for
+--   texture, 0 1 0 1), else the stock class sheet's coordinates, else nil. inspect (P7): "ok" for a complete cache entry, an ellipsis while Inspect.Pending or for
 --   an incomplete entry, "?" otherwise.
 -- MenuItems(classToken) -> { {label=, value=}, ... }: "Auto (talents)" then the class's specs (full names, talent-tree
 --   order), for skin.menu.
@@ -38,7 +38,7 @@ local L = {
   auto = "Auto",
   autoItem = "Auto (talents)",
   inspectDone = "ok",
-  inspectBusy = "\226\128\166",          -- "…"
+  inspectBusy = "\226\128\166",          -- an ellipsis
   inspectNone = "?",
   ml = "ML",
 }
@@ -179,19 +179,19 @@ local COLUMNS = {
 }
 local HEADER_H = 24   -- the column labels and the line under them
 local ROW_H, BUTTON_H = 24, 20
--- The loot-spec button's drop-down mark (tools/make-corners.js): a white triangle drawn at twice the size it is shown at.
+-- The loot-spec button's drop-down mark (tools/make-dropdown.js): a white triangle drawn at twice the size it is shown at.
 -- A picture, because the game font may lack the small down triangle (U+25BE), as it lacks the right arrow.
 local DROPDOWN, DROPDOWN_SIZE, DROPDOWN_RIGHT = "Interface/AddOns/NeedSense/Media/dropdown.tga", 8, 6
 local SCROLL_INSET_LEFT, SCROLL_INSET_TOP, SCROLL_INSET_BOTTOM = 12, 10, 10 -- skin.scroll's insets in its parent
 local SCROLL_RIGHT_OUT = 16 -- the scroll box reaches into the hub's right padding, so its bar sits near the edge
 
-local function setColor(fs, name) fs:SetTextColor(ns.skin.color(name)) end
+local function setColor(fs, name) ns.skin.setColor(fs, name) end
 
--- The dropdown's label: the accent for a declared spec, kept through the button's own hover and press repaints. The
--- drop-down triangle takes the label's colour.
+-- The dropdown's label and its triangle: the accent for a declared spec.
 local function recolour(button)
-  if button.declared then setColor(button.label, "accent") end
-  button.arrow:SetVertexColor(button.label:GetTextColor())
+  local color = button.declared and "accent" or "text"
+  ns.Theme.Label(button, "small", color)
+  ns.skin.tint(button.arrow, color)
 end
 
 local function cell(row, column, width)
@@ -228,14 +228,12 @@ local function newRow(parent, index)
   row.repHit:EnableMouse(true)
   row.repHit:SetScript("OnEnter", function(self)
     local lines = row.repLines
-    if not lines or #lines == 0 or not GameTooltip then return end
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    for _, line in ipairs(lines) do GameTooltip:AddLine(line) end
-    GameTooltip:Show()
+    local tip = lines and #lines > 0 and skin.tooltip(self, "ANCHOR_RIGHT")
+    if not tip then return end
+    for _, line in ipairs(lines) do tip:AddLine(line) end
+    tip:Show()
   end)
-  row.repHit:SetScript("OnLeave", function()
-    if GameTooltip then GameTooltip:Hide() end
-  end)
+  row.repHit:SetScript("OnLeave", skin.hideTooltip)
   local button = skin.button(row, "", COLUMNS[4].width, BUTTON_H)
   button:SetPoint("LEFT", row, "LEFT", COLUMNS[4].x, 0)
   button.lootButton = true
@@ -243,13 +241,6 @@ local function newRow(parent, index)
   button.arrow:SetSize(DROPDOWN_SIZE, DROPDOWN_SIZE)
   button.arrow:SetPoint("RIGHT", button, "RIGHT", -DROPDOWN_RIGHT, 0)
   button.arrow:SetTexture(DROPDOWN)
-  for _, script in ipairs({ "OnEnter", "OnLeave", "OnMouseDown", "OnMouseUp" }) do
-    local base = button:GetScript(script)
-    button:SetScript(script, function(self, ...)
-      base(self, ...)
-      recolour(self)
-    end)
-  end
   button:SetScript("OnClick", function(self)
     local guid = self.guid -- the member clicked, even if the rows are redrawn while the menu is open
     skin.menu(self, GroupPage.MenuItems(self.classToken), function(value) GroupPage.Pick(guid, value) end)
@@ -286,7 +277,6 @@ local function fill(row, data)
     button.guid, button.classToken = data.guid, data.classToken
     button.declared = data.lootSource ~= "talents"
     button:SetText(data.lootSpec)
-    setColor(button.label, button.declared and "accent" or "text")
     recolour(button)
     button:Show()
     row.lootText:Hide()

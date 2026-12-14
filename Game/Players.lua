@@ -44,8 +44,8 @@ local function copy(t)
   return c
 end
 
--- P41: what the client says `specID` means, as (name, role) — role mapped to
--- "TANK"|"HEALER"|"DPS" — or nil when the API is missing, raises, gives no
+-- P41: what the client says `specID` means, as (name, role), role mapped to
+-- "TANK"|"HEALER"|"DPS", or nil when the API is missing, raises, gives no
 -- name, or answers for another class than `class`.
 local function specInfo(specID, class)
   if type(GetSpecializationInfoByID) ~= "function" then return nil end

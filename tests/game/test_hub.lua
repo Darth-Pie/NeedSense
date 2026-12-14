@@ -44,7 +44,7 @@ function TestHub:test_window_geometry_and_page_list()
   lu.assertEquals(f.nav[3]:GetText(), "Reputation")
   lu.assertEquals(f.nav[4]:GetText(), "About")
   lu.assertEquals(f.nav[1]:GetWidth(), 150)
-  lu.assertTrue(f.nav[1].navItem)
+
   -- Escape closes it
   local listed = false
   for _, name in ipairs(UISpecialFrames) do
@@ -57,12 +57,12 @@ function TestHub:test_page_list_switches_pages()
   local ns = self.ns
   ns.Hub.Show()
   local f = hub()
-  lu.assertTrue(f.nav[1].skinState.selected) -- Group is the first page
+  lu.assertTrue(f.nav[1].selected) -- Group is the first page
   lu.assertTrue(f.pages.group:IsShown())
   lu.assertFalse(f.pages.about:IsShown())
   f.nav[4]:Click()
-  lu.assertTrue(f.nav[4].skinState.selected)
-  lu.assertFalse(f.nav[1].skinState.selected)
+  lu.assertTrue(f.nav[4].selected)
+  lu.assertFalse(f.nav[1].selected)
   lu.assertTrue(f.pages.about:IsShown())
   lu.assertFalse(f.pages.group:IsShown())
   -- the page is remembered across a close
@@ -139,7 +139,7 @@ function TestHub:test_slash_ns_rep_opens_the_reputation_page()
   WOW.slash("/ns rep")
   local f = hub()
   lu.assertTrue(f:IsShown())
-  lu.assertTrue(f.nav[3].skinState.selected)
+  lu.assertTrue(f.nav[3].selected)
   lu.assertEquals(f.nav[3]:GetText(), "Reputation")
   lu.assertTrue(f.pages.reputation:IsShown())
   lu.assertFalse(f.pages.group:IsShown())
@@ -155,14 +155,9 @@ function TestHub:test_closing_the_hub_closes_an_open_menu()
     if f.lootButton and f.guid == GROM then button = f end
   end
   button:Click()
-  local menu
-  for _, f in ipairs(WOW.frames) do
-    local name = f:GetName()
-    if name and name:match("^NeedSenseSkinMenu") then menu = f end
-  end
-  lu.assertTrue(menu:IsShown())
+  lu.assertNotNil(WOW.openedMenu())
   ns.Hub.Toggle()
-  lu.assertFalse(menu:IsShown())
+  lu.assertNil(WOW.openedMenu())
 end
 
 function TestHub:test_bang_ns_refreshes_the_open_page()

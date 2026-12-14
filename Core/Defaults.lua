@@ -12,6 +12,7 @@ ns.Defaults = {
   maxLevel = 60, -- Pawn Forever bands: below this level a spec reads its leveling weights
   maxLines = 3, maxLineBytes = 255,
   inspectGapSec = 2, inspectStaleSec = 600, inspectRetrySec = 10, -- Game/Inspect.lua queue
+  theme = "auto", -- UI/Theme.lua: "auto" matches ElvUI or EllesmereUI, "own" keeps NeedSense's look beside them
   announce = true, announceNone = true, introLine = true,
   reputation = true, repMaxPlayers = 500, repMaxOffenses = 20, -- the reputation tracker (design 6.3, 6.6)
   announceSeenSec = 30, introDelaySec = 3, -- Game/Announce.lua: seen-line window, intro delay

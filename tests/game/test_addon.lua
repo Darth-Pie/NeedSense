@@ -200,7 +200,7 @@ function TestAddon:test_print_prefixes_icon_and_name()
   WOW.printed = {}
   ns.Print("hello")
   lu.assertEquals(#WOW.printed, 1)
-  lu.assertEquals(WOW.printed[1], "|T" .. ns.ICONS.die .. ":14|t |cff9a9cffNeedSense|r hello")
+  lu.assertEquals(WOW.printed[1], "|T" .. ns.ICONS.die .. ":14|t |cffddc07aNeedSense|r hello")
 end
 
 function TestAddon:test_print_strips_own_name()
@@ -208,8 +208,8 @@ function TestAddon:test_print_strips_own_name()
   WOW.printed = {}
   ns.Print("NeedSense: not scored: x")
   ns.Print("NeedSense commands:")
-  lu.assertEquals(WOW.printed[1], "|T" .. ns.ICONS.die .. ":14|t |cff9a9cffNeedSense|r not scored: x")
-  lu.assertEquals(WOW.printed[2], "|T" .. ns.ICONS.die .. ":14|t |cff9a9cffNeedSense|r commands:")
+  lu.assertEquals(WOW.printed[1], "|T" .. ns.ICONS.die .. ":14|t |cffddc07aNeedSense|r not scored: x")
+  lu.assertEquals(WOW.printed[2], "|T" .. ns.ICONS.die .. ":14|t |cffddc07aNeedSense|r commands:")
 end
 
 -- Final review 8: a verdict line ("[NeedSense] ...", as /ns test and a self !ns reply print it) loses its tag too.
@@ -218,15 +218,15 @@ function TestAddon:test_print_strips_the_bracketed_tag()
   WOW.printed = {}
   ns.Print("[NeedSense] Willow Pants: Kaelith (+22%)", "test")
   ns.Print("[NeedSense recap] stays") -- another tag is text, not the name
-  lu.assertEquals(WOW.printed[1], "|T" .. ns.ICONS.test .. ":14|t |cff9a9cffNeedSense|r Willow Pants: Kaelith (+22%)")
-  lu.assertEquals(WOW.printed[2], "|T" .. ns.ICONS.die .. ":14|t |cff9a9cffNeedSense|r [NeedSense recap] stays")
+  lu.assertEquals(WOW.printed[1], "|T" .. ns.ICONS.test .. ":14|t |cffddc07aNeedSense|r Willow Pants: Kaelith (+22%)")
+  lu.assertEquals(WOW.printed[2], "|T" .. ns.ICONS.die .. ":14|t |cffddc07aNeedSense|r [NeedSense recap] stays")
 end
 
 function TestAddon:test_print_other_icon()
   local ns = self.ns
   WOW.printed = {}
   ns.Print("recap", "loot")
-  lu.assertEquals(WOW.printed[1], "|T" .. ns.ICONS.loot .. ":14|t |cff9a9cffNeedSense|r recap")
+  lu.assertEquals(WOW.printed[1], "|T" .. ns.ICONS.loot .. ":14|t |cffddc07aNeedSense|r recap")
   lu.assertNotEquals(ns.ICONS.loot, ns.ICONS.die)
 end
 

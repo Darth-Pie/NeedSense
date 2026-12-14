@@ -48,7 +48,9 @@ matches a Lua pattern (case-sensitive), and `-x` drops them. A name that does no
     lua5.1 tests/run.lua game TestInspect         # game, one class
     lua5.1 tests/run.lua game -p Loot             # game, tests whose name contains "Loot"
 
-Corner pictures: `node tools/make-corners.js Media` regenerates the four `Media/*.tga` rounded-corner files the skin (`UI/Skin.lua`) uses; no test runs it.
+The look: `UI/Theme.lua` is the only file that gives text a font or paints a native part. It picks EllesmereUI, ElvUI or NeedSense's own look once, a frame after login. The fake client has stand-ins for both UIs (`WOW.installEllesmere`, `WOW.installElvUI`).
+
+Drop-down mark: `node tools/make-dropdown.js Media` regenerates `Media/dropdown.tga`, the triangle on the Group page's loot-spec button; no test runs it.
 
 **Packaging.** The release zip is built by the [BigWigs packager](https://github.com/BigWigsMods/packager)
 from `.pkgmeta`. It holds `NeedSense.toc`, the Lua files the TOC lists, the pictures in `Media/`,

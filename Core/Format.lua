@@ -44,7 +44,7 @@ local function nameList(names, nameOf)
   return table.concat(out, ", ")
 end
 
-local ELLIPSIS = "\226\128\166" -- "…"
+local ELLIPSIS = "\226\128\166" -- an ellipsis
 
 -- The longest prefix of `s` of at most n bytes that ends on a UTF-8
 -- character boundary (the next byte is not a continuation byte).
@@ -58,7 +58,7 @@ local function prefixBytes(s, n)
 end
 
 -- R50 last step: cut a too-long line's tail at a character boundary and end
--- it with "…". It runs after step 3, so the line holds no link (the item
+-- it with an ellipsis. It runs after step 3, so the line holds no link (the item
 -- reference is the bare "[name]", plain text); the prefix and the item
 -- reference stay whole whenever they fit.
 local function cutTail(line, maxBytes)

@@ -83,7 +83,7 @@ end
 
 function LootNotice.Link()
   if not install() then return L.fallback end
-  return "|cff9a9cff|H" .. LINK_DATA .. "|h[" .. L.linkText .. "]|h|r"
+  return "|cffddc07a|H" .. LINK_DATA .. "|h[" .. L.linkText .. "]|h|r"
 end
 
 install()

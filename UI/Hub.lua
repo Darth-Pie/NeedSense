@@ -11,7 +11,7 @@ local _, ns = ...
 -- Toggle(): hides the window when shown, else Show().
 -- Refresh(): redraws the current page, only while the window is shown. Roster.OnChange and Inspect.OnUpdate call it, and
 --   so does a loot-spec change (Commands.SetLootSpec, the Group page's "Auto").
--- Hiding the window closes an open dropdown menu.
+-- Hiding the window closes a menu opened on it (the game's menus close with their owner).
 -- For tests and later pages the window frame (global NeedSenseHub) carries .nav (the page list items, in order),
 -- .pages[key] (each page's frame) and .reportLink (the header link).
 local Hub = {}
@@ -58,12 +58,7 @@ local About = {}
 local function issuesBox(page)
   local skin = ns.skin
   local url = ns.Report.REPO .. "/issues"
-  local box = CreateFrame("EditBox", nil, page)
-  box:SetSize(360, 22)
-  box.frame = skin.box(box, skin.RADIUS.control, "fill", "control")
-  box:SetAutoFocus(false)
-  box:SetTextInsets(6, 6, 0, 0)
-  if GameFontHighlightSmall then box:SetFontObject(GameFontHighlightSmall) end
+  local box = skin.editbox(page, 360, 22)
   box:SetText(url)
   box:SetScript("OnTextChanged", function(self, user)
     if user then
@@ -72,7 +67,6 @@ local function issuesBox(page)
     end
   end)
   box:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
-  box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   return box
 end
 
@@ -80,7 +74,7 @@ function About.Build(parent)
   local skin = ns.skin
   local page = CreateFrame("Frame", nil, parent)
   page:SetAllPoints(parent)
-  page.version = skin.text(page, "normal", "bright", AREA_W)
+  page.version = skin.text(page, "normal", "text", AREA_W)
   page.version:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
   page.weights = skin.text(page, "small", "dim", AREA_W)
   page.weights:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -24)
@@ -143,8 +137,8 @@ local function build()
   link.label:SetJustifyH("RIGHT")
   link:SetFontString(link.label)
   link:SetText(L.reportProblem)
-  link:SetScript("OnEnter", function(self) self.label:SetTextColor(skin.color("accentLight")) end)
-  link:SetScript("OnLeave", function(self) self.label:SetTextColor(skin.color("accent")) end)
+  link:SetScript("OnEnter", function(self) skin.setColor(self.label, "text") end)
+  link:SetScript("OnLeave", function(self) skin.setColor(self.label, "accent") end)
   link:SetScript("OnClick", function() ns.ReportBox.OpenProblem() end)
   f.reportLink = link
 
@@ -158,7 +152,7 @@ local function build()
     f.nav[i] = item
   end
   local rule = page:CreateTexture(nil, "BORDER")
-  rule:SetColorTexture(skin.color("divider"))
+  skin.paint(rule, "divider")
   rule:SetWidth(1)
   rule:SetPoint("TOPLEFT", page, "TOPLEFT", NAV_WIDTH, 0)
   rule:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", NAV_WIDTH, 0)
@@ -179,8 +173,6 @@ local function build()
     p:Hide()
     f.pages[entry.key] = p
   end
-  -- a dropdown menu left open would outlive the window
-  f:SetScript("OnHide", function() skin.menu(f, nil) end)
   return f
 end
 

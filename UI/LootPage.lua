@@ -38,7 +38,7 @@ local _, ns = ...
 --   least +22%" or "Needed when it was no upgrade for anyone". The Gains rows are not read, so a mark never contradicts
 --   the offense it records; a pardon in the reputation store does not remove it. others: every other player's gain and
 --   choice, best first ("Kaelith +22% (Need)"), wrapped on the page.
--- PostLines() -> { line, ... }: "[NeedSense recap] <boss>: [item] — <winner>, ..." per section of the newest run, oldest
+-- PostLines() -> { line, ... }: "[NeedSense recap] <boss>: [item] (an em dash) <winner>, ..." per section of the newest run, oldest
 --   boss first, Trash last; each under 255 bytes (what doesn't fit becomes "+N more"), at most 6 lines: past that the
 --   oldest sections are left out and the first line says how many entries ("+N earlier"). No marks, no gains. Boss
 --   and winner names go through LootChat.Clean (no "|" escape code or control character from stored text reaches chat;
@@ -525,7 +525,7 @@ local function copyPopup()
   f:SetPoint("CENTER")
   f:SetFrameStrata("FULLSCREEN_DIALOG")
   f:EnableMouse(true)
-  f.box = skin.box(f, skin.RADIUS.window, "fill", "border")
+  ns.Theme.Add("panel", f)
   f.label = skin.text(f, "normal", "accent", 400)
   f.label:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -12)
   f.label:SetText(L.copyLabel)
@@ -536,7 +536,7 @@ local function copyPopup()
   local edit = CreateFrame("EditBox", nil, scroll)
   edit:SetMultiLine(true)
   edit:SetAutoFocus(false)
-  if GameFontHighlightSmall then edit:SetFontObject(GameFontHighlightSmall) end
+  ns.Theme.Text(edit, "small")
   edit:SetWidth(390)
   scroll:SetScrollChild(edit)
   edit:SetScript("OnTextChanged", function(self, user)
@@ -584,18 +584,14 @@ local SCROLL_RIGHT_OUT = 16
 
 local builtPage -- the page Build made (for the redraw coalescing at the end of this file)
 
-local function setColor(fs, name) fs:SetTextColor(ns.skin.color(name)) end
+local function setColor(fs, name) ns.skin.setColor(fs, name) end
 
 local function showTooltip(self)
   local link = self.link
-  if not readable(link) or not GameTooltip or not GameTooltip.SetHyperlink then return end
-  GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-  local ok = pcall(GameTooltip.SetHyperlink, GameTooltip, link)
-  if ok then GameTooltip:Show() end
-end
-
-local function hideTooltip()
-  if GameTooltip then GameTooltip:Hide() end
+  local tip = readable(link) and ns.skin.tooltip(self, "ANCHOR_RIGHT")
+  if not tip then return end
+  local ok = pcall(tip.SetHyperlink, tip, link)
+  if ok then tip:Show() end
 end
 
 -- The Report link: the roll the row draws, nameless, found in the log as it is now. The page redraws at most once per
@@ -631,7 +627,7 @@ local function newReportLink(row)
   link.label:SetJustifyH("RIGHT")
   link:SetFontString(link.label)
   link:SetText(L.report)
-  link:SetScript("OnEnter", function(self) setColor(self.label, "accentLight") end)
+  link:SetScript("OnEnter", function(self) setColor(self.label, "text") end)
   link:SetScript("OnLeave", function(self) setColor(self.label, "accent") end)
   link:SetScript("OnClick", openReport)
   return link
@@ -647,7 +643,7 @@ local function newRow(page)
   row.hit:SetPoint("TOPLEFT", row, "TOPLEFT", 6, 0)
   row.hit:SetSize(230, FIRST_H)
   row.hit:SetScript("OnEnter", showTooltip)
-  row.hit:SetScript("OnLeave", hideTooltip)
+  row.hit:SetScript("OnLeave", skin.hideTooltip)
   row.report = newReportLink(row)
   row.winner = skin.text(row, "normal", "text", CHILD_W - WINNER_X)
   row.winner:SetPoint("TOPLEFT", row, "TOPLEFT", WINNER_X, 0)
@@ -757,7 +753,7 @@ function LootPage.Build(parent)
   page.fold = {}
   page.rows, page.heads = {}, {}
 
-  page.title = skin.text(page, "normal", "bright", 330)
+  page.title = skin.text(page, "normal", "text", 330)
   page.title:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
   page.summary = skin.text(page, "small", "dim", 360)
   page.summary:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -18)
@@ -827,12 +823,12 @@ function LootPage.Render(page)
   if not none then sections(model.sections, 0) end
   for _, run in ipairs(model.older) do
     local label = run.title .. L.dot .. run.summary:match("^(.-)" .. L.dot)
-    if head(label, run.key, true, 0, "accentDim") then sections(run.sections, INDENT) end
+    if head(label, run.key, true, 0, "dim") then sections(run.sections, INDENT) end
   end
-  if #model.past > 0 and head(L.pastRuns:format(#model.past), PAST_KEY, true, 0, "accentDim") then
+  if #model.past > 0 and head(L.pastRuns:format(#model.past), PAST_KEY, true, 0, "dim") then
     for _, run in ipairs(model.past) do
       local label = run.title .. L.dot .. listed(run.count, L.roll, L.rolls)
-      if head(label, run.key, true, INDENT, "accentDim") then
+      if head(label, run.key, true, INDENT, "dim") then
         for _, roll in ipairs(run.rolls or {}) do
           nRow = nRow + 1
           y = drawRoll(page, nRow, roll, 2 * INDENT, y)

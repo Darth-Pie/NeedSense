@@ -11,7 +11,7 @@ end
 
 -- The local chat line ns.Print makes of `text` (already without a leading "NeedSense: ").
 local function iconned(ns, text, key)
-  return "|T" .. ns.ICONS[key or "die"] .. ":14|t |cff9a9cffNeedSense|r " .. text
+  return "|T" .. ns.ICONS[key or "die"] .. ":14|t |cffddc07aNeedSense|r " .. text
 end
 
 -- A group line ("[NeedSense] ...") as ns.Print shows it: the tag is not said twice (final review 8).

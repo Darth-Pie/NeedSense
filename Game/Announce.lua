@@ -1,7 +1,7 @@
 local _, ns = ...
 
 -- The announcer: picks the group chat channel, posts NeedSense's lines, and
--- makes sure one NeedSense copy in the group posts (design §5.6).
+-- makes sure one NeedSense copy in the group posts (design section 5.6).
 --
 -- Channel() -> "INSTANCE_CHAT"|"RAID"|"PARTY"|nil, in that order (P45: the instance
 --   group first, when LE_PARTY_CATEGORY_INSTANCE exists; nil when not in a group).

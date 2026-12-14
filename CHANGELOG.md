@@ -1,5 +1,18 @@
 # NeedSense changelog
 
+## 0.3.0
+
+NeedSense matches your UI.
+
+- With ElvUI or EllesmereUI, NeedSense's windows take that UI's look, accent color and font, and
+  follow along when you change them.
+- Without either one, NeedSense has a new dark green look.
+- New in the minimap button's menu: "Match ElvUI or EllesmereUI". Untick it to keep NeedSense's own
+  look. It takes effect after a `/reload`.
+- The windows, buttons, text boxes, scroll bars and menus are now the game's own, so they behave as
+  they do elsewhere.
+- Clicking the `[Loot recap]` link no longer changes how the game handles other chat links.
+
 ## 0.2.0
 
 First packaged build, and a work in progress: please use the **Report** link (below) on any roll

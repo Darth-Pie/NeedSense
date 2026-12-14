@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 MEDIA = Path(__file__).resolve().parents[2] / "Media"
-FILES = ["fill4.tga", "fill8.tga", "ring4.tga", "ring8.tga"]
+FILES = ["dropdown.tga", "icon.tga"]
 
 
 @pytest.mark.parametrize("name", FILES)

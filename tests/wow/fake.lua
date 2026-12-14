@@ -138,6 +138,29 @@
 --                          (#lootSlots) and GetLootSlotLink(i) (the link; nil for false or no slot). Reset to
 --                          {}. LOOT_OPENED / LOOT_CLOSED are fired by tests. A test may nil C_PartyInfo,
 --                          GetLootThreshold, GetNumLootItems or GetLootSlotLink, or replace one to raise.
+--   Native parts, themes and menus:
+--   CreateFrame(kind, name, parent, template)  a template's named parts exist, as Blizzard_SharedXML's XML defines them:
+--                          ButtonFrameTemplate, InsetFrameTemplate, UIPanelButtonTemplate, UICheckButtonTemplate,
+--                          InputBoxTemplate, SearchBoxTemplate and MinimalScrollBar. They are not listed in WOW.frames.
+--   WOW.labelColor(button) The color a button's label shows now: the disabled font's while disabled, else the normal one's.
+--   WOW.textures           Count of textures the addon created since the last reset.
+--   WOW.badFonts[path] = true   Font files the client cannot load. Reset to {}.
+--   WOW.tooltipForbidden   What GameTooltip:IsForbidden() returns. Reset to false.
+--   WOW.dragBar(bar, pct)  The player drags a MinimalScrollBar's thumb to pct (0 to 1). WOW.barHeld is the bar while its
+--                          callbacks run; moving the bar from a callback is an error (it would fight the player's hand).
+--   WOW.menu               The menu MenuUtil.CreateContextMenu opened last: { owner =, items = { { kind =, text =,
+--                          checked = fn, enabled = bool, pick = fn }, ... }, open = bool }. WOW.openedMenu() gives it only
+--                          while it is on screen: not closed, and its owner still visible. WOW.menuTexts() lists its texts.
+--                          WOW.pick(text) picks the row with that text, and closes the menu as the client does: a
+--                          button closes it unless it answers otherwise, a check box or radio only when it answers CloseAll.
+--                          WOW.menuItem(text) is the row on the open menu with that text, or nil. WOW.closeMenu() is Escape
+--                          or a click elsewhere.
+--   WOW.run(frame, kind, ...)  Runs a frame's script of that kind and then what was hooked onto it, as the client does.
+--   WOW.installEllesmere(opts)  EllesmereUI's published skinning calls. opts.off: the player turned skinning off.
+--                          opts.without = { Button = true }: calls this version lacks. Returns its handle: .calls, .font,
+--                          .flags, .accent, .S, .looksChanged(), .closeOptions().
+--   WOW.installElvUI(opts) ElvUI's calls as openly licensed addons use them. Same opts. Its handle: .calls, .E.
+--   WOW.login()            ADDON_LOADED, EllesmereUI's hand-over, PLAYER_LOGIN, then one frame.
 --   WOW.realPrint          The real print, for debugging a test.
 --   (LuaUnit keeps the real print on its own; tests/run.lua's header explains,
 --   and documents RUNNER.tocFiles / RUNNER.listDir for test files.)
@@ -234,7 +257,7 @@
 --                           the modern client does. WOW.clickLink(link) calls
 --                           SetItemRef(link, "[link]", "LeftButton") as a click on a chat hyperlink
 --                           does and returns its results. A test may nil SetItemRef (in WOW.boot's
---                           prepare) to model a client without it. The fake has no hooksecurefunc.
+--                           prepare) to model a client without it.
 --   ChatFrame_OpenChat(text, chatFrame)  The client's "open the edit box with this text" call (minimap menu,
 --                           Task 12). Records { text = text, chatFrame = chatFrame } in WOW.chatOpened (reset to
 --                           {}). A test may nil it to model a client without it.
@@ -259,11 +282,16 @@ local state = setmetatable({}, { __mode = "k" })
 
 -- Methods come from a per-kind table; any other capitalised method is a no-op
 -- returning nothing; lowercase keys the addon did not set stay nil.
+-- A frame has these fields only when its template made them.
+local PART_NAMES = {}
+for name in ("Left Middle Right Text Bg NineSlice TopTileStreaks PortraitContainer TitleContainer CloseButton Inset "
+  .. "Instructions Track"):gmatch("%a+") do PART_NAMES[name] = true end
+
 local function widgetMeta(methods)
   return {
     __index = function(_, k)
       local m = methods[k]
-      if m then return m end
+      if m or PART_NAMES[k] then return m end
       if type(k) == "string" and k:match("^%u") then return function() end end
     end,
   }
@@ -284,7 +312,19 @@ function regionMethods:IsVisible()
   end
   return true
 end
-function regionMethods:SetPoint(...) state[self].point = { ... } end
+-- SetPoint records the last call as `point` and every anchor as `points` (one per anchor name, a repeat replaces the
+-- earlier one as the client does); ClearAllPoints empties `points` (the last `point` stays, for older tests).
+function regionMethods:SetPoint(...)
+  local st = state[self]
+  local p = { ... }
+  st.point = p
+  st.points = st.points or {}
+  for i, q in ipairs(st.points) do
+    if q[1] == p[1] then st.points[i] = p; return end
+  end
+  st.points[#st.points + 1] = p
+end
+function regionMethods:ClearAllPoints() state[self].points = {} end
 function regionMethods:SetSize(w, h) state[self].width, state[self].height = w, h end
 function regionMethods:SetWidth(w) state[self].width = w end
 function regionMethods:SetHeight(h) state[self].height = h end
@@ -292,6 +332,10 @@ function regionMethods:GetWidth() return state[self].width end
 function regionMethods:GetHeight() return state[self].height end
 function regionMethods:GetName() return state[self].name end
 function regionMethods:GetParent() return state[self].parent end
+function regionMethods:GetObjectType() return state[self].kind end
+function regionMethods:SetAlpha(a) state[self].alpha = a end
+function regionMethods:GetAlpha() return state[self].alpha or 1 end
+function regionMethods:IsForbidden() return state[self].forbidden == true end
 
 local fontStringMethods = setmetatable({}, { __index = regionMethods })
 function fontStringMethods:SetText(text) state[self].text = text end
@@ -304,16 +348,33 @@ function fontStringMethods:GetStringHeight()
   local per = st.width and math.max(1, math.floor(st.width / 6)) or #text
   return 12 * math.ceil(#text / per)
 end
+-- SetFont answers false for a file the client cannot load (WOW.badFonts).
+function fontStringMethods:SetFont(path, size, flags)
+  if WOW.badFonts[path] then return false end
+  state[self].font = { path, size, flags }
+  return true
+end
 function fontStringMethods:SetTextColor(r, g, b, a) state[self].textColor = { r, g, b, a } end
 function fontStringMethods:GetTextColor()
   local c = state[self].textColor
   if c then return c[1], c[2], c[3], c[4] end
 end
 
+-- SetFontObject(object): the string takes the object's font, color and shadow, whatever it had of its own before.
+function fontStringMethods:SetFontObject(object)
+  assert(type(object) == "table" and object.members, "SetFontObject needs a font object")
+  local st = state[self]
+  st.fontObject, st.textColor, st.shadowColor, st.shadowOffset, st.font = object, nil, nil, nil, nil
+end
+function fontStringMethods:GetFontObject() return state[self].fontObject end
+function fontStringMethods:SetTextScale(scale) state[self].textScale = scale end
+
 local textureMethods = setmetatable({}, { __index = regionMethods })
+function textureMethods:SetDesaturated(on) state[self].desaturated = on end
 function textureMethods:SetTexture(file) state[self].texture = file end
 function textureMethods:SetTexCoord(l, r, t, b) state[self].texCoord = { l, r, t, b } end
 function textureMethods:SetVertexColor(r, g, b, a) state[self].vertexColor = { r, g, b, a } end
+function textureMethods:SetColorTexture(r, g, b, a) state[self].color = { r, g, b, a } end
 
 local function makeRegion(kind, meta, parent, name, layer)
   local obj = setmetatable({}, meta)
@@ -336,25 +397,61 @@ function frameMethods:IsEventRegistered(event) return state[self].events[event] 
 function frameMethods:UnregisterAllEvents() state[self].events = {} end
 function frameMethods:SetScript(kind, fn) state[self].scripts[kind] = fn end
 function frameMethods:GetScript(kind) return state[self].scripts[kind] end
+-- HookScript(kind, fn): fn(self, ...) runs after the frame's own script of that kind, as the client does.
+function frameMethods:HookScript(kind, fn)
+  local st = state[self]
+  st.hooks = st.hooks or {}
+  st.hooks[kind] = st.hooks[kind] or {}
+  table.insert(st.hooks[kind], fn)
+end
+local function runScript(self, kind, ...)
+  local st = state[self]
+  if st.scripts[kind] then st.scripts[kind](self, ...) end
+  for _, fn in ipairs(st.hooks and st.hooks[kind] or {}) do fn(self, ...) end
+end
+WOW.run = runScript
 function frameMethods:Show()
   local st = state[self]
   local was = st.shown
   st.shown = true
-  if not was and st.scripts.OnShow then st.scripts.OnShow(self) end
+  if not was then runScript(self, "OnShow") end
 end
 function frameMethods:Hide()
   local st = state[self]
   local was = st.shown
   st.shown = false
-  if was and st.scripts.OnHide then st.scripts.OnHide(self) end
+  if was then runScript(self, "OnHide") end
 end
 function frameMethods:SetFontString(fs) state[self].fontString = fs end
 function frameMethods:SetText(text)
   local st = state[self]
   st.text = text
   if st.fontString then state[st.fontString].text = text end
+  -- as the client: SetText on an edit box runs OnTextChanged(self, false) (false: not typed by the user)
+  if st.kind == "EditBox" then runScript(self, "OnTextChanged", false) end
 end
-function frameMethods:GetText() return state[self].text end
+function frameMethods:GetText()
+  local st = state[self]
+  if st.text == nil and st.kind == "EditBox" then return "" end
+  return st.text
+end
+function frameMethods:ClearFocus() state[self].focused = false end
+-- A scroll frame: the range is how much taller its child is (WOW.state(child).height) than the frame. Changing either is told
+-- to OnScrollRangeChanged through WOW.layoutScroll(scroll), as the client does on its next layout.
+function frameMethods:SetScrollChild(child) state[self].scrollChild = child end
+function frameMethods:GetVerticalScrollRange()
+  local st = state[self]
+  local child = st.scrollChild and state[st.scrollChild]
+  return math.max(0, (child and child.height or 0) - (st.height or 0))
+end
+function frameMethods:GetVerticalScroll() return state[self].scroll or 0 end
+function frameMethods:SetVerticalScroll(offset)
+  local st = state[self]
+  if math.abs((st.scroll or 0) - offset) < 1e-6 then return end -- nothing moved, so nobody is told
+  st.scroll = offset
+  runScript(self, "OnVerticalScroll", offset)
+end
+function WOW.layoutScroll(scroll) runScript(scroll, "OnScrollRangeChanged", 0, scroll:GetVerticalScrollRange()) end
 function frameMethods:HighlightText() state[self].highlighted = true end
 function frameMethods:RegisterForClicks(...) state[self].clicks = { ... } end
 function frameMethods:SetFocus() state[self].focused = true end
@@ -365,9 +462,9 @@ function frameMethods:IsEnabled() return not state[self].disabled end
 function frameMethods:Click(mouseButton)
   local st = state[self]
   if st.disabled then return end
-  local onClick = st.scripts.OnClick
-  if onClick then onClick(self, mouseButton or "LeftButton", false) end
+  runScript(self, "OnClick", mouseButton or "LeftButton", false)
 end
+
 local function addRegion(frame, region)
   local st = state[frame]
   st.regions = st.regions or {}
@@ -378,15 +475,127 @@ function frameMethods:CreateFontString(name, layer)
   return addRegion(self, makeRegion("FontString", FONTSTRING_META, self, name, layer))
 end
 function frameMethods:CreateTexture(name, layer)
+  WOW.textures = WOW.textures + 1
   return addRegion(self, makeRegion("Texture", TEXTURE_META, self, name, layer))
 end
 
 local FRAME_META = widgetMeta(frameMethods)
 
-local function makeFrame(kind, name, parent)
+-- An edit box has its text's font calls itself; a button keeps one font object for each of its states.
+for _, name in ipairs({ "SetFontObject", "GetFontObject", "SetTextColor", "GetTextColor" }) do
+  frameMethods[name] = fontStringMethods[name]
+end
+function frameMethods:SetNormalFontObject(o) state[self].normalFont = o end
+function frameMethods:SetHighlightFontObject(o) state[self].highlightFont = o end
+function frameMethods:SetDisabledFontObject(o) state[self].disabledFont = o end
+function frameMethods:GetNormalTexture() return state[self].normalTexture end
+function frameMethods:GetCheckedTexture() return state[self].checkedTexture end
+
+function WOW.labelColor(button)
+  local st = state[button]
+  local font = st.disabled and st.disabledFont or st.normalFont
+  return font and font.color
+end
+
+local function part(kind, parent)
+  if kind == "Texture" then return makeRegion(kind, TEXTURE_META, parent) end
+  if kind == "FontString" then return makeRegion(kind, FONTSTRING_META, parent) end
+  local f = setmetatable({}, FRAME_META)
+  state[f] = { kind = kind, parent = parent, events = {}, scripts = {}, shown = true }
+  return f
+end
+
+local PARTS = {}
+function PARTS.InsetFrameTemplate(f)
+  f.Bg, f.NineSlice = part("Texture", f), part("Frame", f)
+end
+function PARTS.ButtonFrameTemplate(f)
+  f.Bg, f.TopTileStreaks = part("Texture", f), part("Texture", f)
+  f.NineSlice, f.PortraitContainer, f.TitleContainer = part("Frame", f), part("Frame", f), part("Frame", f)
+  f.TitleContainer.TitleText = part("FontString", f.TitleContainer)
+  f.CloseButton = part("Button", f)
+  f.CloseButton:SetSize(24, 24)
+  state[f.CloseButton].normalTexture = part("Texture", f.CloseButton)
+  f.Inset = part("Frame", f)
+  PARTS.InsetFrameTemplate(f.Inset)
+end
+function PARTS.UIPanelButtonTemplate(f)
+  f.Left, f.Middle, f.Right = part("Texture", f), part("Texture", f), part("Texture", f)
+  f.Text = part("FontString", f)
+  state[f].fontString = f.Text
+end
+function PARTS.UICheckButtonTemplate(f)
+  f.Text = part("FontString", f)
+  state[f].normalTexture, state[f].checkedTexture = part("Texture", f), part("Texture", f)
+end
+function PARTS.InputBoxTemplate(f)
+  f.Left, f.Middle, f.Right = part("Texture", f), part("Texture", f), part("Texture", f)
+  state[f].scripts.OnEscapePressed = function(self) self:ClearFocus() end
+end
+-- The template's own OnTextChanged shows the hint and the clear button; SetScript would lose both.
+function PARTS.SearchBoxTemplate(f)
+  PARTS.InputBoxTemplate(f)
+  f.Instructions, f.clearButton = part("FontString", f), part("Button", f)
+  state[f.Instructions].text = "Search"
+  state[f].scripts.OnEnterPressed = function(self) self:ClearFocus() end
+  state[f].scripts.OnTextChanged = function(self)
+    if self:GetText() == "" then self.Instructions:Show() else self.Instructions:Hide() end
+  end
+end
+
+-- MinimalScrollBar (Blizzard_SharedXML/Shared/Scroll/ScrollBar.lua): every move, by the player or by code, tells the
+-- OnScroll callbacks. It hides itself when nothing is out of sight, once SetHideIfUnscrollable(true) was called.
+local Bar = {}
+local function between(v) return math.max(0, math.min(1, v)) end
+local function updateBar(bar)
+  local st = state[bar]
+  local scrollable = st.extent > 0.00001 and st.extent < 0.99999
+  if st.hideIfUnscrollable then if scrollable then bar:Show() else bar:Hide() end end
+end
+local function moveBar(bar, pct)
+  local st = state[bar]
+  st.pct = between(pct)
+  for _, c in ipairs(st.callbacks) do c.fn(c.owner, st.pct) end
+end
+function Bar:RegisterCallback(event, fn, owner)
+  assert(event == "OnScroll" or event == "OnAllowScrollChanged", "no such event: " .. tostring(event))
+  assert(owner ~= nil, "RegisterCallback needs an owner")
+  if event == "OnScroll" then table.insert(state[self].callbacks, { fn = fn, owner = owner }) end
+end
+function Bar:SetHideIfUnscrollable(on) state[self].hideIfUnscrollable = on updateBar(self) end
+function Bar:SetVisibleExtentPercentage(v) state[self].extent = between(v) updateBar(self) end
+function Bar:SetPanExtentPercentage(v) state[self].pan = v end
+function Bar:GetScrollPercentage() return state[self].pct end
+function Bar:SetScrollPercentage(pct)
+  assert(WOW.barHeld ~= self, "the bar was moved while the player holds it")
+  moveBar(self, pct)
+end
+function Bar:ScrollStepInDirection(direction) moveBar(self, state[self].pct + direction * (state[self].pan or 0)) end
+function WOW.dragBar(bar, pct)
+  assert(bar:IsShown(), "the bar is hidden")
+  WOW.barHeld = bar
+  moveBar(bar, pct)
+  WOW.barHeld = nil
+end
+function PARTS.MinimalScrollBar(f)
+  for name, fn in pairs(Bar) do f[name] = fn end
+  local st = state[f]
+  st.pct, st.extent, st.callbacks = 0, 0, {}
+  f.Track = part("Frame", f)
+  f.Track.Thumb = part("Frame", f.Track)
+  for _, owner in ipairs({ f.Track, f.Track.Thumb }) do
+    owner.Begin, owner.Middle, owner.End = part("Texture", owner), part("Texture", owner), part("Texture", owner)
+  end
+end
+
+local function makeFrame(kind, name, parent, template)
   local f = setmetatable({}, FRAME_META)
   state[f] = { kind = kind, name = name, parent = parent, events = {}, scripts = {}, shown = true }
   WOW.frames[#WOW.frames + 1] = f
+  state[f].template = template
+  for part in (template or ""):gmatch("[^,%s]+") do
+    if PARTS[part] then PARTS[part](f) end
+  end
   if name then
     _G[name] = f
     namedFrames[#namedFrames + 1] = name
@@ -398,11 +607,132 @@ end
 -- point, width, height, text, events, scripts), for tests to inspect.
 function WOW.state(obj) return state[obj] end
 
+-- Fonts: the game's own files and heights for each alphabet (Blizzard_Fonts). A font string in a color of its own keeps
+-- it until it is given a font object again.
+local ALPHABETS = { roman = { "Fonts\\FRIZQT__.TTF", 12 }, russian = { "Fonts\\FRIZQT___CYR.TTF", 12 },
+  korean = { "Fonts\\2002.TTF", 12 }, simplifiedchinese = { "Fonts\\ARKai_T.ttf", 15 },
+  traditionalchinese = { "Fonts\\blei00d.TTF", 13 } }
+local Font = {}
+Font.__index = Font
+function Font:GetFontObjectForAlphabet(alphabet)
+  local m = self.members[alphabet]
+  return { GetFont = function() return m.file, m.height, m.flags end }
+end
+function Font:SetTextColor(r, g, b) self.color = { r, g, b } end
+local function gameFont(scale)
+  local members = {}
+  for alphabet, m in pairs(ALPHABETS) do members[alphabet] = { file = m[1], height = m[2] * scale, flags = "" } end
+  return setmetatable({ members = members, color = { 1, 1, 1 } }, Font)
+end
+
+local function closeMenu(menu) menu.open = false end
+function WOW.closeMenu() closeMenu(WOW.menu) end
+function WOW.openedMenu()
+  local m = WOW.menu
+  if m and m.open and m.owner:IsVisible() then return m end
+end
+function WOW.menuTexts()
+  local out = {}
+  for i, item in ipairs((WOW.openedMenu() or { items = {} }).items) do out[i] = item.text or "---" end
+  return out
+end
+function WOW.menuItem(text)
+  local m = WOW.openedMenu()
+  for _, item in ipairs(m and m.items or {}) do
+    if item.text == text then return item end
+  end
+end
+function WOW.pick(text)
+  local item = assert(WOW.menuItem(text), "no such row on an open menu: " .. tostring(text))
+  assert(item.pick, "this row cannot be picked: " .. text)
+  if not item.enabled then return end
+  local response = item.pick()
+  if response == MenuResponse.CloseAll or (response == nil and item.kind == "button") then closeMenu(WOW.menu) end
+end
+
+local function defineLooks()
+  GameFontHighlight, GameFontHighlightSmall, GameFontHighlightLarge = gameFont(1), gameFont(10 / 12), gameFont(16 / 12)
+  WOW.fontNames = {}
+  CreateFontFamily = function(name, members)
+    assert(not WOW.fontNames[name], "a second font family named " .. name)
+    WOW.fontNames[name] = true
+    local byAlphabet = {}
+    for _, m in ipairs(members) do
+      if WOW.badFonts[m.file] then error("invalid font file " .. m.file) end
+      byAlphabet[m.alphabet] = { file = m.file, height = m.height, flags = m.flags }
+    end
+    return setmetatable({ name = name, members = byAlphabet, color = { 1, 1, 1 } }, Font)
+  end
+  hooksecurefunc = function(owner, name, fn)
+    if type(owner) == "string" then owner, name, fn = _G, owner, name end
+    local original = assert(owner[name], name)
+    owner[name] = function(...)
+      local results = { original(...) }
+      fn(...)
+      return unpack(results)
+    end
+  end
+  -- ScrollUtil.InitScrollFrameWithScrollBar (Blizzard_SharedXML/Shared/Scroll/ScrollUtil.lua): bar and frame move each other.
+  ScrollUtil = {
+    InitScrollFrameWithScrollBar = function(scroll, bar)
+      local function onVerticalScroll(self, offset)
+        local range = self:GetVerticalScrollRange()
+        moveBar(bar, range > 0 and offset / range or 0) -- the game's own echo, which the drag check does not mean
+      end
+      scroll:SetScript("OnVerticalScroll", onVerticalScroll)
+      function scroll:SetPanExtent(v) self.panExtent = v end
+      function scroll:GetPanExtent() return self.panExtent end
+      scroll:SetPanExtent(30)
+      scroll:SetScript("OnScrollRangeChanged", function(self, _, vertical)
+        onVerticalScroll(self, self:GetVerticalScroll())
+        local height = self:GetHeight() or 0
+        bar:SetVisibleExtentPercentage(height > 0 and height / (vertical + height) or 0)
+        local range = self:GetVerticalScrollRange()
+        bar:SetPanExtentPercentage(range > 0 and between(self:GetPanExtent() / range) or 0)
+      end)
+      scroll:SetScript("OnMouseWheel", function(_, delta) bar:ScrollStepInDirection(-delta) end)
+      bar:RegisterCallback("OnScroll", function(_, pct) scroll:SetVerticalScroll(pct * scroll:GetVerticalScrollRange()) end, scroll)
+    end,
+  }
+  ButtonFrameTemplate_HidePortrait = function() end
+  ButtonFrameTemplate_HideButtonBar = function() end
+  -- Blizzard_Menu: MenuUtil.lua and Menu.lua.
+  MenuResponse = { Open = 1, Refresh = 2, Close = 3, CloseAll = 4 }
+  MenuUtil = {
+    CreateContextMenu = function(owner, generator)
+      if WOW.menu then closeMenu(WOW.menu) end
+      local menu = { owner = owner, items = {}, open = true }
+      local root = {}
+      local function add(item)
+        item.enabled = true
+        table.insert(menu.items, item)
+        return { SetEnabled = function(_, on) item.enabled = on end }
+      end
+      function root:CreateTitle(text) return add({ kind = "title", text = text }) end
+      function root:CreateDivider() return add({ kind = "divider" }) end
+      function root:CreateButton(text, fn, data)
+        return add({ kind = "button", text = text, pick = function() return fn(data) end })
+      end
+      local function marked(kind)
+        return function(_, text, isSelected, setSelected, data)
+          return add({ kind = kind, text = text, checked = function() return isSelected(data) end,
+            pick = function() return setSelected(data) end })
+        end
+      end
+      root.CreateCheckbox, root.CreateRadio = marked("check"), marked("radio")
+      generator(owner, root)
+      WOW.menu = menu
+      return menu
+    end,
+  }
+end
+
 local function defineGlobals()
   CreateFrame = makeFrame
   UIParent = makeFrame("Frame", "UIParent")
   table.remove(WOW.frames) -- UIParent is the client's, not a frame the addon created
   UISpecialFrames = {}
+  defineLooks()
 
   Minimap = makeFrame("Frame", "Minimap", UIParent)
   table.remove(WOW.frames)
@@ -417,6 +747,7 @@ local function defineGlobals()
     end,
     AddLine = function(_, text) WOW.tooltip.lines[#WOW.tooltip.lines + 1] = text end,
     SetHyperlink = function(_, link) WOW.tooltip.hyperlink = link end,
+    IsForbidden = function() return WOW.tooltipForbidden end,
     Show = function() WOW.tooltip.shown = true end,
     Hide = function() WOW.tooltip.shown = false end,
   }
@@ -673,6 +1004,10 @@ function WOW.reset()
   timerSeq = 0
   WOW.now = 0
   WOW.frames = {}
+  WOW.textures = 0
+  WOW.badFonts = {}
+  WOW.menu = nil
+  WOW.tooltipForbidden = false
   WOW.sent = {}
   WOW.addonSent = {}
   WOW.addonPrefixes = {}
@@ -703,6 +1038,7 @@ function WOW.reset()
   NeedSenseDB = nil
   Enum = nil
   EventRegistry = nil
+  EllesmereUI, ElvUI = nil, nil
   defineGlobals()
 end
 
@@ -791,6 +1127,61 @@ function WOW.advance(sec)
     t = popDue(target)
   end
   WOW.now = target
+end
+
+local function recorder(calls, name) return function(object, ...) table.insert(calls, { name, object, ... }) end end
+
+function WOW.installEllesmere(opts)
+  opts = opts or {}
+  local host = { calls = {}, font = "Interface\\EUI\\Expressway.ttf", flags = "OUTLINE, SLUG", accent = { 0, 0.8, 0.6 } }
+  local looks, onHide, pending, S = {}, {}, {}, { apiVersion = 4 }
+  for _, name in ipairs({ "Shell", "Panel", "Inset", "Button", "EditBox", "Checkbox", "ScrollBar", "CloseButton" }) do
+    if not (opts.without and opts.without[name]) then S[name] = recorder(host.calls, name) end
+  end
+  S.GetAccentColor = function() return unpack(host.accent) end
+  S.GetPanelColor = function() return 0.07, 0.07, 0.07, 1 end
+  S.GetFont = function() return host.font, host.flags end
+  S.OnLooksChanged = function(fn) table.insert(looks, fn) end
+  host.S = S
+  function host.looksChanged() for _, fn in ipairs(looks) do fn() end end
+  function host.closeOptions() for _, fn in ipairs(onHide) do fn() end end
+  function host.login() for _, fn in ipairs(pending) do fn(S) end end
+  EllesmereUI = {
+    RegisterSkin = function(name, fn)
+      assert(name == "NeedSense", "register under the addon's folder name")
+      if not opts.off then table.insert(pending, fn) end
+    end,
+    RegisterOnHide = function(_, fn) table.insert(onHide, fn) end,
+    host = host,
+  }
+  return host
+end
+
+function WOW.installElvUI(opts)
+  opts = opts or {}
+  local host = { calls = {} }
+  local S = {}
+  for _, name in ipairs({ "HandlePortraitFrame", "HandleFrame", "HandleButton", "HandleCloseButton", "HandleEditBox",
+    "HandleCheckBox", "HandleTrimScrollBar" }) do
+    if not (opts.without and opts.without[name]) then
+      S[name] = function(_, object, ...) table.insert(host.calls, { name, object, ... }) end
+    end
+  end
+  host.E = {
+    media = { normFont = "Interface\\ElvUI\\PTSansNarrow.ttf", rgbvaluecolor = { 0.1, 0.5, 0.8 },
+      bordercolor = { 0, 0, 0 }, backdropcolor = { 0.1, 0.1, 0.1 }, backdropfadecolor = { 0.06, 0.06, 0.06, 0.8 } },
+    GetModule = function(_, name) if name == "Skins" and not opts.noSkins then return S end end,
+    UpdateMedia = function() end,
+  }
+  ElvUI = { host.E }
+  return host
+end
+
+function WOW.login()
+  WOW.fire("ADDON_LOADED", "NeedSense")
+  if EllesmereUI then EllesmereUI.host.login() end
+  WOW.fire("PLAYER_LOGIN")
+  WOW.advance(0)
 end
 
 function WOW.slash(text)

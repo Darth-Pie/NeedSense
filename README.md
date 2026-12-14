@@ -69,6 +69,9 @@ NeedSense noted. Noted rolls are deleted after 90 days, and nothing here is ever
   the **Reputation** page (`/ns rep`) and **About**.
 - Right-click the minimap button for a menu: the pages, "Test an item…", which spec you roll for,
   and switches for posting advice and for the notices.
+- With **ElvUI** or **EllesmereUI**, the windows take that UI's look, accent color and font, and
+  follow along when you change them. To keep NeedSense's own look, untick "Match ElvUI or
+  EllesmereUI" in the same menu and type `/reload`.
 - `/ns test <item>` works out an item for your group and shows the result to you alone.
 - Anyone in the group, with or without the addon, can type `!ns <spec>` in group chat to say which
   spec they roll for, or `!ns auto` to clear it. You can also set it with `/ns set <name> <spec>` or

@@ -458,9 +458,10 @@ function TestLootPage:test_page_draws_rows_marks_and_folds()
   lu.assertEquals(ripper.said:GetText(), "NeedSense: Kaelith is the best fit (+22%)")
   lu.assertEquals(ripper.winner:GetText(), "Zed " .. DOT .. " Need 46 " .. DOT .. " +2%")
   lu.assertEquals(ripper.marks[1]:GetText(), "Zed: Needed at most +2% while Kaelith gained at least +22%")
-  lu.assertEquals(WOW.state(ripper.marks[1]).textColor, { self.ns.skin.color("warning") })
+  local function rgb(fs) local c = WOW.state(fs).textColor return { c[1], c[2], c[3] } end
+  lu.assertEquals(rgb(ripper.marks[1]), { 1, 0.6, 0.2 })
   lu.assertEquals(ripper.others:GetText(), "Kaelith +22% (Greed), Grok +19%, Leaf ? (Pass)")
-  lu.assertEquals(WOW.state(ripper.others).textColor, { self.ns.skin.color("dim") })
+  lu.assertEquals(rgb(ripper.others), { self.ns.Theme.Color("dim") })
   -- unfolding Trash adds its row; a second click folds it again
   heads[3]:Click()
   lu.assertEquals(#shown(p.rows), 4)

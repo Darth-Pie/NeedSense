@@ -59,7 +59,7 @@ local function noticesOf() -- the printed lines that mention the recap
 end
 
 local function lineWith(self, text)
-  return "|T" .. self.ns.ICONS.loot .. ":14|t |cff9a9cffNeedSense|r " .. text
+  return "|T" .. self.ns.ICONS.loot .. ":14|t |cffddc07aNeedSense|r " .. text
 end
 
 function TestLootNotice:setUp()
@@ -366,7 +366,7 @@ function TestLootNotice:test_notice_carries_fallback_text()
   WOW.fire("ENCOUNTER_END", 425, "Celebras the Cursed", 1, 5, 1)
   bossRoll(1, 100, PANTS, 425)
   WOW.advance(ns.Defaults.recapSettleSec + 1)
-  lu.assertEquals(noticesOf(), { "|T" .. ns.ICONS.loot .. ":14|t |cff9a9cffNeedSense|r Celebras the Cursed: 1 item, 0 to you. (/ns loot)" })
+  lu.assertEquals(noticesOf(), { "|T" .. ns.ICONS.loot .. ":14|t |cffddc07aNeedSense|r Celebras the Cursed: 1 item, 0 to you. (/ns loot)" })
 end
 
 -- A master-loot award (master-loot design 6.4) after a boss kill has no encounter: it is not one of that boss's items.

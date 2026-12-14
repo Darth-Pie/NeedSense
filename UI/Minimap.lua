@@ -22,10 +22,10 @@ local _, ns = ...
 -- State() -> NeedSenseDB.minimap with its values made readable, or nil before the saved data is loaded.
 -- TooltipLines() -> the tooltip's lines, in order.
 -- MenuItems() -> the right-click menu's items for skin.menu, in the design's order. The "You roll for" section (a
---   label, an "Auto (<guess>)" radio, the guess from talents even while a spec is picked, and one radio per spec of
+--   title, an "Auto (<guess>)" radio, the guess from talents even while a spec is picked, and one radio per spec of
 --   the player's class) is there only in a group where the player's class is known. Settings rows are checks over
---   ns.Settings (announce, recapBossNotice, recapLeaveNotice).
--- OpenMenu() -> the menu frame (skin.menu anchored "left" to the button), or nil without a button. Picking a row acts as
+--   ns.Settings (announce, recapBossNotice, recapLeaveNotice, reputation, and theme: "auto" when ticked, "own" when not).
+-- OpenMenu() -> the menu (skin.menu), or nil without a button. Picking a row acts as
 --   the design's table says: pages through ns.Hub.Show, "Test an item" through ChatFrame_OpenChat("/ns test ") (else the
 --   usage line), specs through ns.GroupPage.Pick, settings through ns.Settings.Set, hide through Toggle.
 local Button = {}
@@ -52,6 +52,8 @@ local L = {
   menuBoss = "Boss loot notice",
   menuLeave = "Leaving-instance notice",
   menuRep = "Track Need rolls",
+  menuTheme = "Match ElvUI or EllesmereUI",
+  themeReload = "type /reload to see the change",
   menuHide = "Hide minimap button",
   menuAbout = "About and help",
   testChat = "/ns test ",
@@ -152,14 +154,10 @@ function Button.TooltipLines()
 end
 
 local function showTooltip(self)
-  if not GameTooltip then return end
-  GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-  for _, line in ipairs(Button.TooltipLines()) do GameTooltip:AddLine(line) end
-  GameTooltip:Show()
-end
-
-local function hideTooltip()
-  if GameTooltip then GameTooltip:Hide() end
+  local tip = ns.skin.tooltip(self, "ANCHOR_LEFT")
+  if not tip then return end
+  for _, line in ipairs(Button.TooltipLines()) do tip:AddLine(line) end
+  tip:Show()
 end
 
 -- The menu ---------------------------------------------------------------------------------------------------------
@@ -169,7 +167,7 @@ local SETTINGS = { announce = true, recapBossNotice = true, recapLeaveNotice = t
 function Button.MenuItems()
   local icons = ns.ICONS
   local items = {
-    { label = L.title:format(ns.Addon.Version()), kind = "header", icon = icons.die },
+    { label = L.title:format(ns.Addon.Version()), kind = "title", icon = icons.die },
     { label = L.menuGroup, value = "group", icon = icons.group },
     { label = L.menuLoot, value = "loot", icon = icons.loot },
     { label = L.menuTest, value = "test", icon = icons.test, hint = L.menuTestHint },
@@ -177,7 +175,7 @@ function Button.MenuItems()
   local guid, player = playerNow()
   if player then
     local declared, source = ns.Roster.Declaration(guid)
-    items[#items + 1] = { label = L.menuRoll, kind = "label" }
+    items[#items + 1] = { label = L.menuRoll, kind = "title" }
     local guess = guessOf(guid)
     items[#items + 1] = { label = guess and L.menuAutoGuess:format(guess) or L.menuAuto, value = ns.GroupPage.AUTO,
       kind = "radio", checked = declared == nil }
@@ -194,6 +192,7 @@ function Button.MenuItems()
     checked = ns.Settings.Get("recapLeaveNotice") }
   items[#items + 1] = { label = L.menuRep, value = "reputation", kind = "check",
     checked = ns.Settings.Get("reputation") }
+  items[#items + 1] = { label = L.menuTheme, value = "theme", kind = "check", checked = ns.Settings.Get("theme") ~= "own" }
   items[#items + 1] = { label = L.menuHide, value = "hide", icon = icons.hide }
   items[#items + 1] = { label = L.menuAbout, value = "about", icon = icons.info }
   return items
@@ -206,6 +205,9 @@ end
 local function pick(guid, value)
   if SETTINGS[value] then
     ns.Settings.Set(value, not ns.Settings.Get(value))
+  elseif value == "theme" then
+    ns.Settings.Set("theme", ns.Settings.Get("theme") == "own" and "auto" or "own")
+    ns.Print(L.themeReload, "info")
   elseif value == "group" then
     showPage("Group")
   elseif value == "loot" then
@@ -223,9 +225,9 @@ end
 
 function Button.OpenMenu()
   if not button then return nil end
-  hideTooltip()
+  ns.skin.hideTooltip()
   local guid = UnitGUID and UnitGUID("player") -- the player drawn now, whatever the roster does while the menu is open
-  return ns.skin.menu(button, Button.MenuItems(), function(value) pick(guid, value) end, "left")
+  return ns.skin.menu(button, Button.MenuItems(), function(value) pick(guid, value) end)
 end
 
 function Button.Build()
@@ -256,7 +258,7 @@ function Button.Build()
   button:SetScript("OnDragStart", function(self) self:SetScript("OnUpdate", follow) end)
   button:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
   button:SetScript("OnEnter", showTooltip)
-  button:SetScript("OnLeave", hideTooltip)
+  button:SetScript("OnLeave", ns.skin.hideTooltip)
   place()
   if st.hidden then button:Hide() end
   return button
@@ -273,4 +275,7 @@ function Button.Toggle()
   ns.Print(st.hidden and L.hidden or L.shown, "hide")
 end
 
-ns.Addon.On("PLAYER_LOGIN", function() Button.Build() end)
+ns.Addon.On("PLAYER_LOGIN", function()
+  ns.Theme.Start(ns.Settings.Get("theme"))
+  Button.Build()
+end)

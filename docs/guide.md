@@ -37,8 +37,13 @@ NeedSense users in the group; it still works out each roll and keeps your own re
 - `/ns` (or `/needsense`), or a click on the minimap button, opens the window. Its Group page shows
   each member's class, spec and inspect state; its Loot page is the loot recap.
 - Right-click the minimap button for a menu: the Group and Loot pages, "Test an item…", which spec
-  you roll for, switches for posting advice and for the two loot notices, hide the button, and
-  About. Drag the button to move it; `/ns minimap` hides or shows it.
+  you roll for, switches for posting advice and for the two loot notices, "Match ElvUI or
+  EllesmereUI", hide the button, and About. Drag the button to move it; `/ns minimap` hides or
+  shows it.
+- With ElvUI or EllesmereUI, the windows take that UI's look, accent color and font, and follow
+  along when you change them. With neither, NeedSense has a dark green look of its own. To keep that
+  look beside them, untick "Match ElvUI or EllesmereUI" and type `/reload`. EllesmereUI has a switch
+  of its own for skinning other addons; when it is off for NeedSense, NeedSense uses its own look.
 - `/ns test <item>` works out an item for your group and prints the result to you only, followed by
   any tooltip lines NeedSense couldn't score (`NeedSense: not scored: …`).
 - `/ns set <name> <spec>` sets the spec a group member is rolling for.

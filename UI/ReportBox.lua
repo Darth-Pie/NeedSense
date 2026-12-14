@@ -188,14 +188,8 @@ end
 
 -- A one-line edit box across the frame at `y`, skinned like the Reputation page's note box; Escape closes the frame.
 local function editBox(f, y)
-  local skin = ns.skin
-  local box = CreateFrame("EditBox", nil, f)
-  box:SetSize(INNER_W, 22)
+  local box = ns.skin.editbox(f, INNER_W, 22)
   box:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, y)
-  box.frame = skin.box(box, skin.RADIUS.control, "fill", "control")
-  box:SetAutoFocus(false)
-  box:SetTextInsets(6, 6, 0, 0)
-  if GameFontHighlightSmall then box:SetFontObject(GameFontHighlightSmall) end
   box:SetScript("OnEscapePressed", function() f:Hide() end)
   return box
 end
@@ -207,7 +201,7 @@ local function build()
   f:SetPoint("CENTER")
   f:SetFrameStrata("FULLSCREEN_DIALOG")
   f:EnableMouse(true)
-  f.box = skin.box(f, skin.RADIUS.window, "fill", "border")
+  ns.Theme.Add("panel", f)
   f.title = skin.text(f, "normal", "accent", INNER_W)
   f.title:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -12)
   f.label = skin.text(f, "small", "dim", INNER_W)

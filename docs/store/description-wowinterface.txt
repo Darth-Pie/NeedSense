@@ -20,6 +20,7 @@ Need or Greed? Most loot friction in a group comes from not knowing who an item 
 [*][b]Test any item:[/b] [b]/ns test <item>[/b] shows what NeedSense would say, to you alone, and names any effect it does not score.
 [*][b]A private Need-roll record:[/b] NeedSense notes, on your PC only, Need rolls that went clearly against how the loot should have gone, and tells you, and only you, when one of those players is in your group again. It is never posted, whispered or shared.
 [*][b]Leveling and max level:[/b] Pawn Forever's weights are built in, so there is nothing else to install. Leveling weights are used below level 60, max-level weights at 60.
+[*][b]Matches your UI:[/b] with ElvUI or EllesmereUI, the windows take that UI's look, accent color and font, and follow along when you change them. You can also keep NeedSense's own look.
 [/list]
 
 [size=4][b]What it looks like[/b][/size]

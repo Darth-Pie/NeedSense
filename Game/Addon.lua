@@ -76,7 +76,7 @@ end
 -- (a verdict line's tag; final review 8) on `text` is dropped, so the name is not said twice.
 function ns.Print(text, iconKey)
   text = tostring(text):gsub("^%[NeedSense%] ", ""):gsub("^NeedSense:? ", "")
-  print("|T" .. ns.ICONS[iconKey or "die"] .. ":14|t |cff9a9cffNeedSense|r " .. text)
+  print("|T" .. ns.ICONS[iconKey or "die"] .. ":14|t |cffddc07aNeedSense|r " .. text)
 end
 
 -- The TOC's ## Version, or "dev" when the client offers no metadata API.
