@@ -152,6 +152,20 @@ function TestTheme:test_an_error_inside_a_host_is_reported_and_the_rest_is_paint
   lu.assertEquals(called(host, "CloseButton", made.window.CloseButton), 1)
 end
 
+function TestTheme:test_an_error_while_signing_up_for_changes_leaves_the_window_painted()
+  local host
+  local ns = WOW.boot(function()
+    host = WOW.installEllesmere()
+    host.S.OnLooksChanged = function() error("host bug") end
+    EllesmereUI.RegisterOnHide = function() error("host bug") end
+  end)
+  local made = widgets(ns)
+  WOW.login()
+  lu.assertEquals(called(host, "Shell", made.window), 1)
+  lu.assertEquals(called(host, "Button", made.button), 1)
+  lu.assertEquals(#WOW.errors, 2)
+end
+
 -- ---------------------------------------------------------------- text
 
 local function fileOf(fs, alphabet) return WOW.state(fs).fontObject.members[alphabet or "roman"].file end
@@ -194,6 +208,25 @@ function TestTheme:test_a_font_that_cannot_load_falls_back_to_the_games()
   ns.Theme.Text(fs, "body")
   lu.assertEquals(fileOf(fs), "Fonts\\FRIZQT__.TTF")
   lu.assertEquals(#WOW.errors, 0)
+end
+
+function TestTheme:test_a_host_that_raises_or_has_no_answer_leaves_our_colors_and_the_games_font()
+  for errors, answer in pairs({ [1] = function() error("host bug") end, [0] = function() end }) do
+    local host
+    local ns = WOW.boot(function()
+      host = WOW.installEllesmere()
+      host.S.GetAccentColor, host.S.GetPanelColor, host.S.GetFont = answer, answer, answer
+    end)
+    WOW.login()
+    local made = widgets(ns)
+    local fs = UIParent:CreateFontString()
+    ns.Theme.Text(fs, "body", "accent")
+    near(rgbOf(fs), "ddc07a")
+    near({ ns.Theme.Color("well") }, "101613")
+    lu.assertEquals(fileOf(fs), "Fonts\\FRIZQT__.TTF")
+    lu.assertEquals(called(host, "Shell", made.window), 1)
+    lu.assertEquals(#WOW.errors, errors) -- said once, however often it is asked
+  end
 end
 
 function TestTheme:test_a_button_label_has_a_color_and_the_font_in_each_state()
@@ -259,6 +292,17 @@ function TestTheme:test_a_color_put_on_a_string_by_hand_survives_a_change()
   lu.assertEquals(rgbOf(class), { 0.2, 0.4, 0.6 })
   lu.assertEquals(fileOf(class), "Interface\\EUI\\Other.ttf")
   lu.assertEquals(rgbOf(role), { 1, 0, 0 })
+end
+
+function TestTheme:test_text_keeps_its_side_through_a_change()
+  local host
+  local ns = WOW.boot(function() host = WOW.installEllesmere() end)
+  WOW.login()
+  local fs = UIParent:CreateFontString()
+  ns.Theme.Text(fs, "body")
+  fs:SetJustifyH("LEFT")
+  host.looksChanged()
+  lu.assertEquals(fs:GetJustifyH(), "LEFT")
 end
 
 function TestTheme:test_a_listener_that_raises_does_not_stop_the_others()

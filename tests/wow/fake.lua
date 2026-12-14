@@ -365,7 +365,10 @@ function fontStringMethods:SetFontObject(object)
   assert(type(object) == "table" and object.members, "SetFontObject needs a font object")
   local st = state[self]
   st.fontObject, st.textColor, st.shadowColor, st.shadowOffset, st.font = object, nil, nil, nil, nil
+  st.justifyH = nil
 end
+function fontStringMethods:SetJustifyH(side) state[self].justifyH = side end
+function fontStringMethods:GetJustifyH() return state[self].justifyH or "CENTER" end
 function fontStringMethods:GetFontObject() return state[self].fontObject end
 function fontStringMethods:SetTextScale(scale) state[self].textScale = scale end
 
@@ -482,7 +485,7 @@ end
 local FRAME_META = widgetMeta(frameMethods)
 
 -- An edit box has its text's font calls itself; a button keeps one font object for each of its states.
-for _, name in ipairs({ "SetFontObject", "GetFontObject", "SetTextColor", "GetTextColor" }) do
+for _, name in ipairs({ "SetFontObject", "GetFontObject", "SetTextColor", "GetTextColor", "SetJustifyH", "GetJustifyH" }) do
   frameMethods[name] = fontStringMethods[name]
 end
 function frameMethods:SetNormalFontObject(o) state[self].normalFont = o end
@@ -1137,6 +1140,14 @@ function WOW.installEllesmere(opts)
   local looks, onHide, pending, S = {}, {}, {}, { apiVersion = 4 }
   for _, name in ipairs({ "Shell", "Panel", "Inset", "Button", "EditBox", "Checkbox", "ScrollBar", "CloseButton" }) do
     if not (opts.without and opts.without[name]) then S[name] = recorder(host.calls, name) end
+  end
+  -- Its Button fades every texture the button has by then, except those it is told to keep.
+  local button = S.Button
+  S.Button = button and function(b)
+    button(b)
+    for _, region in ipairs(state[b].regions or {}) do
+      if state[region].kind == "Texture" then region:SetAlpha(0) end
+    end
   end
   S.GetAccentColor = function() return unpack(host.accent) end
   S.GetPanelColor = function() return 0.07, 0.07, 0.07, 1 end

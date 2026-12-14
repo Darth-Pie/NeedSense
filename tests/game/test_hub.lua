@@ -247,6 +247,22 @@ function TestHub:test_about_shows_the_work_in_progress_line_and_issues_link()
   lu.assertEquals(#WOW.errors, 0)
 end
 
+-- Pages place their lines by the height of the text, so another font needs a new drawing.
+function TestHub:test_a_new_font_redraws_the_open_window_only()
+  local host
+  local ns = WOW.boot(function() host = WOW.installEllesmere() end)
+  WOW.login()
+  local renders, render = 0, ns.LootPage.Render
+  ns.LootPage.Render = function(...) renders = renders + 1 return render(...) end
+  ns.Hub.Show("Loot")
+  local before = renders
+  host.looksChanged()
+  lu.assertEquals(renders, before + 1)
+  ns.Hub.Toggle()
+  host.looksChanged()
+  lu.assertEquals(renders, before + 1)
+end
+
 -- P47: the About page names the events this client rejected.
 function TestHub:test_about_lists_rejected_events()
   local ns = self.ns

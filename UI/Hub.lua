@@ -214,3 +214,4 @@ end
 -- Through the table, so a replaced Hub.Refresh is the one called.
 ns.Roster.OnChange(function() Hub.Refresh() end)
 ns.Inspect.OnUpdate(function() Hub.Refresh() end)
+ns.Theme.OnChange(function() Hub.Refresh() end) -- another font gives the text another height

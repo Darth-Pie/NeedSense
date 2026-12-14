@@ -11,7 +11,7 @@ ns.skin = skin
 -- A colour by name: one of the theme's roles and how strongly it shows, or a fixed colour whose meaning no theme changes.
 -- Hover, pressed and selected are see-through, so they work on whatever ground the player's UI has.
 local PALETTE = {
-    divider = { "edge", 0.5 },
+    divider = { "faint", 0.5 }, -- not "edge": ElvUI's is black on near black
     accent = { "accent" }, selected = { "accent", 0.18 }, pressed = { "accent", 0.3 },
     text = { "text" }, hover = { "text", 0.08 }, dim = { "dim" }, textDisabled = { "faint" },
     warning = { { 1, 0.6, 0.2 } },
@@ -166,7 +166,10 @@ end
 
 Theme.OnChange(function()
     for texture, name in pairs(painted) do texture:SetColorTexture(skin.color(name)) end
-    for picture, name in pairs(tinted) do picture:SetVertexColor(skin.color(name)) end
+    for picture, name in pairs(tinted) do
+        picture:SetVertexColor(skin.color(name))
+        picture:SetAlpha(1) -- one made before the look was decided can have been faded with its button
+    end
 end)
 
 -- The game's tooltip, empty and placed at `owner`, or nil when the client does not let an addon touch it.

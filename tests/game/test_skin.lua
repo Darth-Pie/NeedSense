@@ -12,7 +12,7 @@ local function shown(obj) return WOW.state(obj).shown == true end
 local function firstThree(t) return { t[1], t[2], t[3] } end
 
 function TestSkin:test_named_colours_come_from_the_theme()
-  local roles = { divider = "edge", accent = "accent", selected = "accent", pressed = "accent", text = "text",
+  local roles = { divider = "faint", accent = "accent", selected = "accent", pressed = "accent", text = "text",
     hover = "text", dim = "dim", textDisabled = "faint" }
   for name, role in pairs(roles) do
     lu.assertEquals(firstThree({ self.skin.color(name) }), { self.ns.Theme.Color(role) }, name)
@@ -70,6 +70,14 @@ function TestSkin:test_a_button_is_the_games_own_and_clicks()
   b:SetEnabled(false)
   b:Click()
   lu.assertEquals(clicked, 1)
+end
+
+-- ElvUI's borders are black, on grounds that are nearly black.
+function TestSkin:test_a_divider_can_be_seen_under_elvui()
+  local ns = WOW.boot(function() WOW.installElvUI() end)
+  WOW.login()
+  local r, g, b = ns.skin.color("divider")
+  lu.assertTrue(r + g + b > 1)
 end
 
 function TestSkin:test_nav_item_states()
@@ -206,7 +214,7 @@ function TestSkin:test_drawn_art_follows_a_live_change()
   ns.skin.paint(rule, "accent")
   ns.skin.tint(picture, "accent")
   WOW.login()
-  lu.assertEquals(WOW.state(line).color, { 0.25, 0.25, 0.25, 0.5 })
+  lu.assertEquals(WOW.state(line).color, { 0.45, 0.45, 0.45, 0.5 })
   host.accent = { 1, 0, 0 }
   host.looksChanged()
   lu.assertEquals(WOW.state(rule).color, { 1, 0, 0, 1 })

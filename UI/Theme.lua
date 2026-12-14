@@ -33,6 +33,19 @@ local function guarded(fn, ...)
   if not ok then geterrorhandler()(err) end
 end
 
+local reported = {}
+
+-- Asks another addon for a value. An error in it is reported once, and then there is no answer.
+local function ask(fn)
+  if type(fn) ~= "function" then return end
+  local ok, a, b, c = pcall(fn)
+  if ok then return a, b, c end
+  if not reported[fn] then
+    reported[fn] = true
+    geterrorhandler()(a)
+  end
+end
+
 -- ---------------------------------------------------------------- colors
 
 -- A color table from another addon, written { r, g, b } or { r =, g =, b = }.
@@ -56,12 +69,8 @@ function Theme.Color(color)
   if provider == "ellesmere" then
     local fixed = ELLESMERE_COLORS[color]
     if fixed then return fixed[1], fixed[2], fixed[3] end
-    if color == "accent" then
-      if skin.GetAccentColor then return skin.GetAccentColor() end
-    elseif skin.GetPanelColor then
-      local r, g, b = skin.GetPanelColor()
-      return r, g, b
-    end
+    local r, g, b = ask(skin[color == "accent" and "GetAccentColor" or "GetPanelColor"])
+    if type(r) == "number" and type(g) == "number" and type(b) == "number" then return r, g, b end
   elseif provider == "elvui" then
     local fixed = ELV_COLORS[color]
     if fixed then return fixed[1], fixed[2], fixed[3] end
@@ -74,12 +83,13 @@ end
 
 -- The player's global font in their UI: file, outline. nil means the game's own.
 local function hostFont()
-  if provider == "ellesmere" and skin.GetFont then
-    local file, flags = skin.GetFont()
-    return file, flags or ""
-  elseif provider == "elvui" and elv.media then
-    return elv.media.normFont, ""
+  local file, flags
+  if provider == "ellesmere" then
+    file, flags = ask(skin.GetFont)
+  elseif provider == "elvui" then
+    file = elv.media and elv.media.normFont
   end
+  if type(file) == "string" then return file, type(flags) == "string" and flags or "" end
 end
 
 -- Other alphabets keep the game's own files: a Latin font would draw a Korean player's name as empty boxes.
@@ -141,7 +151,9 @@ local function applyText(fs, t)
   local r, g, b, a = fs:GetTextColor()
   local set = t.set
   local kept = set and not (r == set[1] and g == set[2] and b == set[3])
+  local side = fs:GetJustifyH() -- a font object has a side of its own
   fs:SetFontObject(Theme.Font(t.role, t.color))
+  fs:SetJustifyH(side)
   if kept then
     fs:SetTextColor(r, g, b, a)
   else
@@ -330,14 +342,14 @@ local function decide(choice)
   if choice ~= "own" then
     if skin then
       provider = "ellesmere"
-      if skin.OnLooksChanged then skin.OnLooksChanged(refresh) end
+      if skin.OnLooksChanged then guarded(skin.OnLooksChanged, refresh) end
       -- A changed font arrives when EllesmereUI's options close.
-      if type(EllesmereUI.RegisterOnHide) == "function" then EllesmereUI:RegisterOnHide(refresh) end
+      if EllesmereUI.RegisterOnHide then guarded(EllesmereUI.RegisterOnHide, EllesmereUI, refresh) end
     else
       elv, elvSkins = findElvUI()
       if elv then
         provider = "elvui"
-        if type(elv.UpdateMedia) == "function" then hooksecurefunc(elv, "UpdateMedia", refresh) end
+        if elv.UpdateMedia then guarded(hooksecurefunc, elv, "UpdateMedia", refresh) end
       end
     end
   end
