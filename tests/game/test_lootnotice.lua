@@ -63,7 +63,7 @@ local function lineWith(self, text)
 end
 
 function TestLootNotice:setUp()
-  self.ns = WOW.boot()
+  self.ns = WOW.boot(function() WOW.useEventRegistry() end)
   WOW.fire("ADDON_LOADED", "NeedSense")
   WOW.zone.instance, WOW.zone.name = "Maraudon", "Maraudon"
   join({ SELF, ZED, KAE })
@@ -131,7 +131,7 @@ function TestLootNotice:test_boss_notice_not_repeated_after_reload()
   WOW.advance(self.settle + 1)
   lu.assertEquals(#noticesOf(), 1)
   local saved = NeedSenseDB
-  self.ns = WOW.boot(function() end)
+  self.ns = WOW.boot(function() WOW.useEventRegistry() end)
   NeedSenseDB = saved
   WOW.printed = {}
   WOW.fire("ADDON_LOADED", "NeedSense")
@@ -284,40 +284,15 @@ function TestLootNotice:test_link_click_without_hub_is_harmless()
 end
 
 function TestLootNotice:test_link_fallback_text()
-  local ns = WOW.boot(function() SetItemRef = nil end)
-  lu.assertEquals(ns.LootNotice.Link(), "(/ns loot)")
-  lu.assertNil(SetItemRef, "nothing installed in its place")
-end
-
-function TestLootNotice:test_click_swallowed_and_stock_function_not_reached()
-  local shown = {}
-  self.ns.Hub = { Show = function(name) shown[#shown + 1] = name end }
-  local data = self.ns.LootNotice.Link():match("|H(.-)|h")
-  lu.assertEquals(data, "addon:NeedSense:loot")
-  WOW.clickLink(data) -- the stock function raises on an unknown type: must not be reached
-  lu.assertEquals(shown, { "Loot" })
-  lu.assertEquals(WOW.itemRefCalls, {})
-  lu.assertEquals(WOW.errors, {})
-  lu.assertErrorMsgContains("Unknown link type", WOW.clickLink, data .. "x") -- near miss: not ours
-  lu.assertEquals(shown, { "Loot" })
-  lu.assertEquals(#WOW.itemRefCalls, 1)
-end
-
-function TestLootNotice:test_other_links_pass_through_with_arguments_and_returns()
-  local r1, r2 = SetItemRef("item:6540::::::::60", "[Willow Pants]", "RightButton", "frame")
-  lu.assertEquals(WOW.itemRefCalls, { { "item:6540::::::::60", "[Willow Pants]", "RightButton", "frame" } })
-  lu.assertEquals({ r1, r2 }, { "shown", "item:6540::::::::60" })
-end
-
-function TestLootNotice:test_installing_twice_does_not_stack()
-  local shown = 0
-  self.ns.Hub = { Show = function() shown = shown + 1 end }
-  self.ns.LootNotice.Link()
-  self.ns.LootNotice.Link()
-  WOW.clickLink("addon:NeedSense:loot")
-  lu.assertEquals(shown, 1)
-  WOW.clickLink("item:1::::::::60")
-  lu.assertEquals(#WOW.itemRefCalls, 1, "one wrapper layer: the original saw the item link once")
+  for _, registry in ipairs({ "none", "empty" }) do
+    local stock
+    local ns = WOW.boot(function()
+      if registry == "empty" then EventRegistry = {} end
+      stock = SetItemRef
+    end)
+    lu.assertEquals(ns.LootNotice.Link(), "(/ns loot)", registry)
+    lu.assertIs(SetItemRef, stock, "never replaced")
+  end
 end
 
 function TestLootNotice:test_click_with_failing_hub_is_reported_not_raised()
@@ -380,31 +355,10 @@ function TestLootNotice:test_unreadable_link_is_never_compared()
   WOW.clickLink("addon:NeedSense:loot")
   lu.assertEquals(shown, {})
   lu.assertEquals(WOW.errors, {})
-  -- the wrapper (no registry) hands it on to the stock function untouched
-  ns = WOW.boot()
-  ns.Hub = { Show = function(name) shown[#shown + 1] = name end }
-  WOW.secrets["addon:NeedSense:loot"] = true
-  lu.assertErrorMsgContains("Unknown link type", WOW.clickLink, "addon:NeedSense:loot")
-  lu.assertEquals(shown, {})
-  lu.assertEquals(#WOW.itemRefCalls, 1)
-end
-
-function TestLootNotice:test_registry_without_register_callback_uses_the_wrapper()
-  local stock
-  local ns = WOW.boot(function()
-    EventRegistry = {}
-    stock = SetItemRef
-  end)
-  local shown = {}
-  ns.Hub = { Show = function(name) shown[#shown + 1] = name end }
-  lu.assertNotIs(SetItemRef, stock)
-  WOW.clickLink("addon:NeedSense:loot")
-  lu.assertEquals(shown, { "Loot" })
-  lu.assertEquals(WOW.itemRefCalls, {})
 end
 
 function TestLootNotice:test_notice_carries_fallback_text()
-  local ns = WOW.boot(function() SetItemRef = nil end)
+  local ns = WOW.boot() -- a client without EventRegistry
   WOW.fire("ADDON_LOADED", "NeedSense")
   WOW.zone.instance, WOW.zone.name = "Maraudon", "Maraudon"
   join({ SELF, ZED, KAE })

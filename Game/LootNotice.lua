@@ -25,19 +25,13 @@ local addonName, ns = ...
 --
 -- The link. The chat frame sends every clicked hyperlink to the global SetItemRef,
 -- and the "addon" link type is the one Blizzard documents for addons. The link is
--- |Haddon:NeedSense:loot|h[Loot recap]|h. Installed once, one of two ways (final
--- review 7):
---   With EventRegistry.RegisterCallback (a client whose SetItemRef hands "addon:"
---     links to EventRegistry's "SetItemRef" callbacks): a callback opens the Loot
---     page for exactly that link, and SetItemRef is never replaced (a replaced
---     global can taint what the chat frame runs after it, such as the player-name menu).
---   Without it: a pass-through wrapper of SetItemRef swallows a click on exactly
---     that link and hands every other link to the original with its arguments and
---     returns. A post-hook is not enough there: the stock function treats an
---     unknown type as an item link and may raise or open an empty tooltip.
--- Either way the page opens with ns.Hub.Show("Loot") under pcall, and a link that
--- is not Readable (a secret value) is never compared. Without either, Link()
--- returns "(/ns loot)" instead. Unverified in game: see the checklist.
+-- |Haddon:NeedSense:loot|h[Loot recap]|h. The client hands a clicked "addon" link to
+-- EventRegistry's "SetItemRef" callbacks; ours, installed once, opens the Loot page for
+-- exactly that link. SetItemRef itself is never replaced: a replaced global can taint
+-- what the chat frame runs after it, such as the player-name menu. The page opens with
+-- ns.Hub.Show("Loot") under pcall, and a link that is not Readable (a secret value) is
+-- never compared. Without EventRegistry, Link() returns "(/ns loot)" instead.
+-- Unverified in game: see the checklist.
 --
 -- Link() -> the clickable "[Loot recap]" text, or "(/ns loot)".
 local LootNotice = {}
@@ -77,24 +71,12 @@ end
 
 local function install()
   if hooked then return true end
-  if type(EventRegistry) == "table" and type(EventRegistry.RegisterCallback) == "function" then
-    -- the callback gets (owner, link, text, button, chatFrame); the link is also
-    -- accepted first, in case this client passes no owner
-    EventRegistry:RegisterCallback("SetItemRef", function(owner, link)
-      if ours(link) or ours(owner) then openPage() end
-    end)
-    hooked = true
-    return true
-  end
-  if type(SetItemRef) ~= "function" then return false end
-  local orig = SetItemRef
-  SetItemRef = function(link, ...)
-    if ours(link) then
-      openPage()
-      return
-    end
-    return orig(link, ...)
-  end
+  if type(EventRegistry) ~= "table" or type(EventRegistry.RegisterCallback) ~= "function" then return false end
+  -- the callback gets (owner, link, text, button, chatFrame); the link is also
+  -- accepted first, in case this client passes no owner
+  EventRegistry:RegisterCallback("SetItemRef", function(owner, link)
+    if ours(link) or ours(owner) then openPage() end
+  end)
   hooked = true
   return true
 end
