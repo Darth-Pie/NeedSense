@@ -213,6 +213,24 @@ local function fill(frame, color, sublevel)
   return t
 end
 
+local thin = setmetatable({}, { __mode = "k" }) -- texture -> { side =, size = }
+
+local function fit(texture, line)
+  texture[line.side](texture, PixelUtil.GetNearestPixelSize(line.size, texture:GetEffectiveScale(), 1))
+end
+
+-- Thin(texture, side, size): gives a line its thickness in whole screen pixels. side is "SetHeight" or "SetWidth". One
+-- unit is rarely one pixel, and a line of 1.2 pixels is drawn one thick in some places and two in others.
+function Theme.Thin(texture, side, size)
+  thin[texture] = { side = side, size = size }
+  fit(texture, thin[texture])
+end
+
+-- Run when a window opens: the player can have changed the scale of their UI since its lines were made.
+function Theme.FitLines()
+  for texture, line in pairs(thin) do fit(texture, line) end
+end
+
 local SIDES = { { "TOPLEFT", "TOPRIGHT", "SetHeight" }, { "BOTTOMLEFT", "BOTTOMRIGHT", "SetHeight" },
   { "TOPLEFT", "BOTTOMLEFT", "SetWidth" }, { "TOPRIGHT", "BOTTOMRIGHT", "SetWidth" } }
 
@@ -223,7 +241,7 @@ function Theme.Outline(frame)
     local t = frame:CreateTexture(nil, "BORDER")
     t:SetPoint(side[1], frame, side[1], 0, 0)
     t:SetPoint(side[2], frame, side[2], 0, 0)
-    t[side[3]](t, 1)
+    Theme.Thin(t, side[3], 1)
     lines[i] = t
   end
   return lines

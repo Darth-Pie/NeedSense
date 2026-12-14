@@ -54,12 +54,12 @@ end
 -- Gives a skin.text another named colour. A colour set with SetTextColor instead (a class colour) is left alone by the theme.
 function skin.setColor(fs, name) Theme.Recolor(fs, PALETTE[name][1]) end
 
--- A one-pixel line across the parent in the divider colour.
-function skin.divider(parent, width)
+-- A one-pixel line in the divider colour, across the parent or, with `upright`, down it.
+function skin.divider(parent, length, upright)
     local line = parent:CreateTexture(nil, "BORDER")
     skin.paint(line, "divider")
-    line:SetHeight(1)
-    if width then line:SetWidth(width) end
+    Theme.Thin(line, upright and "SetWidth" or "SetHeight", 1)
+    if length then line[upright and "SetHeight" or "SetWidth"](line, length) end
     return line
 end
 
@@ -106,7 +106,7 @@ function skin.navItem(parent, text, width, height)
     row.bg:SetAllPoints(row)
     row.bar = row:CreateTexture(nil, "ARTWORK")
     skin.paint(row.bar, "accent")
-    row.bar:SetWidth(2)
+    Theme.Thin(row.bar, "SetWidth", 2)
     row.bar:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
     row.bar:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
     local label = skin.text(row, "normal", "text", width - 20)
@@ -236,6 +236,7 @@ function skin.window(name, width, height, title)
         end
         if not listed then table.insert(UISpecialFrames, name) end
     end
+    f:HookScript("OnShow", Theme.FitLines)
     f:Hide()
     return f
 end

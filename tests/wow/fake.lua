@@ -204,6 +204,9 @@
 --                          With no time it formats time() (the fake clock), never the machine's (report box).
 --   GetBuildInfo()          -> "1.60.1", "71139", "Nov 24 2026", 16001 (the Forever client's, client notes #1).
 --   GetLocale()             -> "enUS". A test may nil either.
+--   GetPhysicalScreenSize() -> WOW.screen[1], WOW.screen[2] (reset to 1024, 768, where one unit is one pixel), and
+--                          PixelUtil.GetNearestPixelSize(size, scale, minPixels), the client's own sum. A frame's SetScale
+--                          counts in GetEffectiveScale() of everything in it.
 --   EditBox frames (Loot page copy popup, Task 9): SetText / GetText as on any frame; HighlightText()
 --                          sets WOW.state(box).highlighted = true and SetFocus() sets .focused = true. Other
 --                          EditBox methods (SetMultiLine, SetAutoFocus, ...) are no-ops like any capitalised method.
@@ -328,6 +331,13 @@ function regionMethods:ClearAllPoints() state[self].points = {} end
 function regionMethods:SetSize(w, h) state[self].width, state[self].height = w, h end
 function regionMethods:SetWidth(w) state[self].width = w end
 function regionMethods:SetHeight(h) state[self].height = h end
+-- GetEffectiveScale() is the region's own scale times that of every parent.
+function regionMethods:SetScale(s) state[self].scale = s end
+function regionMethods:GetEffectiveScale()
+  local st, scale = state[self], 1
+  while st do scale, st = scale * (st.scale or 1), st.parent and state[st.parent] end
+  return scale
+end
 function regionMethods:GetWidth() return state[self].width end
 function regionMethods:GetHeight() return state[self].height end
 function regionMethods:GetName() return state[self].name end
@@ -961,6 +971,17 @@ local function defineGlobals()
   date = function(format, at) return os.date("!" .. format, at or time()) end
   GetBuildInfo = function() return "1.60.1", "71139", "Nov 24 2026", 16001 end
   GetLocale = function() return "enUS" end
+  -- As in Blizzard_SharedXML/PixelUtil.lua: the screen is 768 units high at scale 1, whatever its pixels.
+  GetPhysicalScreenSize = function() return WOW.screen[1], WOW.screen[2] end
+  PixelUtil = {
+    GetNearestPixelSize = function(size, scale, minPixels)
+      if size == 0 and (not minPixels or minPixels == 0) then return 0 end
+      local unit = 768 / select(2, GetPhysicalScreenSize())
+      local pixels = math.floor(size * scale / unit + 0.5)
+      if minPixels then pixels = math.max(pixels, minPixels) end
+      return pixels * unit / scale
+    end,
+  }
 
   -- The Forever client's form: each global begins with the history link. LOOT_ROLL_WON and LOOT_ROLL_GREED
   -- are the client's own text (/dump, 2026-12-03); the rest are assumed to follow them.
@@ -1031,6 +1052,7 @@ function WOW.reset()
   WOW.inCombat = false
   WOW.cursor = { 0, 0 }
   WOW.minimapScale = 1
+  WOW.screen = { 1024, 768 } -- one unit is one pixel
   WOW.tooltip = { lines = {}, shown = false }
   WOW.zone = { name = "Desolace", continent = "Kalimdor" }
   WOW.epoch = 1796169600

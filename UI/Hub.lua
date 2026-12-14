@@ -151,9 +151,7 @@ local function build()
     item:SetScript("OnClick", function() Hub.Show(entry.key) end)
     f.nav[i] = item
   end
-  local rule = page:CreateTexture(nil, "BORDER")
-  skin.paint(rule, "divider")
-  rule:SetWidth(1)
+  local rule = skin.divider(page, nil, true)
   rule:SetPoint("TOPLEFT", page, "TOPLEFT", NAV_WIDTH, 0)
   rule:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", NAV_WIDTH, 0)
 

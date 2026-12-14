@@ -203,6 +203,70 @@ function TestSkin:test_a_tooltip_the_client_forbids_is_left_alone()
   lu.assertTrue(WOW.tooltip.shown)
 end
 
+-- Thin lines -----------------------------------------------------------------------------------------------------------
+
+-- A 1440 line screen where a unit is 1.2 pixels: a line one unit high covers one pixel row in some places and two in others.
+local function unevenScreen()
+  WOW.screen = { 2560, 1440 }
+  UIParent:SetScale(0.64)
+end
+
+-- How many pixels of the screen a side of a region covers.
+local function pixels(region, side)
+  return WOW.state(region)[side] * region:GetEffectiveScale() * WOW.screen[2] / 768
+end
+
+function TestSkin:test_thin_lines_are_whole_pixels()
+  unevenScreen()
+  local skin = self.skin
+  lu.assertAlmostEquals(pixels(skin.divider(UIParent), "height"), 1, 1e-9)
+  lu.assertAlmostEquals(pixels(skin.divider(UIParent, nil, true), "width"), 1, 1e-9)
+  for i, line in ipairs(self.ns.Theme.Outline(CreateFrame("Frame", nil, UIParent))) do
+    lu.assertAlmostEquals(pixels(line, i <= 2 and "height" or "width"), 1, 1e-9)
+  end
+  lu.assertAlmostEquals(pixels(skin.navItem(UIParent, "x", 80, 20).bar, "width"), 2, 1e-9)
+end
+
+function TestSkin:test_a_divider_takes_its_length_along_the_way_it_runs()
+  lu.assertEquals(WOW.state(self.skin.divider(UIParent, 50)).width, 50)
+  lu.assertEquals(WOW.state(self.skin.divider(UIParent, 50, true)).height, 50)
+end
+
+-- Every line the window draws, whoever drew it.
+function TestSkin:test_every_thin_line_in_the_window_is_whole_pixels()
+  unevenScreen()
+  for _, page in ipairs({ "group", "loot", "reputation", "about" }) do self.ns.Hub.Show(page) end
+  local seen = 0
+  for _, frame in ipairs(WOW.frames) do
+    for _, region in ipairs(WOW.state(frame).regions or {}) do
+      for _, side in ipairs({ "width", "height" }) do
+        local size = WOW.state(region)[side]
+        if region:GetObjectType() == "Texture" and size and size <= 2.5 then
+          seen = seen + 1
+          local px = pixels(region, side)
+          lu.assertAlmostEquals(px, math.floor(px + 0.5), 1e-9)
+        end
+      end
+    end
+  end
+  lu.assertTrue(seen > 10, "only " .. seen .. " lines found")
+end
+
+function TestSkin:test_a_thin_line_never_vanishes_on_a_small_scale()
+  UIParent:SetScale(0.3)
+  lu.assertAlmostEquals(pixels(self.skin.divider(UIParent), "height"), 1, 1e-9)
+end
+
+function TestSkin:test_a_window_fits_its_lines_again_when_it_opens_after_the_scale_changed()
+  local w = self.skin.window("NeedSenseTestWindow", 400, 300, "NeedSense")
+  local line = self.skin.divider(w)
+  w:Show()
+  w:Hide()
+  unevenScreen()
+  w:Show()
+  lu.assertAlmostEquals(pixels(line, "height"), 1, 1e-9)
+end
+
 -- A change of the player's UI while the window is open ------------------------------------------------------------------
 
 function TestSkin:test_drawn_art_follows_a_live_change()

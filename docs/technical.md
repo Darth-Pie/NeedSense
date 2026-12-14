@@ -6,7 +6,7 @@ the biggest upgrade for and suggests that in group chat. The group still decides
 rolls, passes or hands out loot for anyone.
 
 This document is for players who want to know how far to trust a suggestion, for raid and guild
-leaders deciding whether to use it, and for fellow addon developers. It covers version 0.3.0.
+leaders deciding whether to use it, and for fellow addon developers. It covers version 0.3.1.
 Behaviour is described from the code, and the thresholds come from its
 settings (`Core/Defaults.lua`). Every number in section 5 comes from the simulator runs named there.
 

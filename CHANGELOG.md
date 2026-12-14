@@ -1,5 +1,10 @@
 # NeedSense changelog
 
+## 0.3.1
+
+- Thin lines are now the same thickness everywhere in the window. At many UI scales some were drawn
+  one pixel thick and others two.
+
 ## 0.3.0
 
 NeedSense matches your UI.
