@@ -12,6 +12,7 @@ NeedSense matches your UI.
 - The windows, buttons, text boxes, scroll bars and menus are now the game's own, so they behave as
   they do elsewhere.
 - Clicking the `[Loot recap]` link no longer changes how the game handles other chat links.
+- Newer stat weights, from Pawn Forever 1.4.2, so some drops are judged differently than before.
 
 ## 0.2.0
 
